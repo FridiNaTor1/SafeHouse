@@ -1,6 +1,6 @@
 # Jetpack-HUD en vertalingen
 
-Open **Jetpack bewerken** in het projectoverzicht of kies **Tools → Gameplay en HUD → Eigen gadgets…**. Bovenaan zie je een voorbeeld van de brandstofmeter. Met **Brandstofpercentage** en **Hittemeter** bepaal je wat de speler ziet. De HUD toont de actuele knop en volgt ook de toetsenbordinstellingen.
+Open **Project → Modvoorbeelden → Outback Survey Jetpack**. Kies in het projectoverzicht **Varianten en HUD** of ga naar **Tools → Gameplay en HUD → Eigen gadgets…**. Bovenaan zie je een voorbeeld van de brandstofmeter. Met **Brandstofpercentage** en **Hittemeter** bepaal je wat de speler ziet. De HUD toont de actuele knop en volgt ook de toetsenbordinstellingen.
 
 Stel daaronder de capaciteit, het verbruik, het brandstofherstel, de hitte, de afkoeling, de stuwkracht, de maximale stijgsnelheid en optionele geluiden in. De geluidsnummers komen uit de geluidsbank van het level.
 

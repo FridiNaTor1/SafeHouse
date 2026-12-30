@@ -188,6 +188,10 @@ def folder_tests(launcher, work):
         code, out = run(binary, ['--check-update'], {**env, 'SAFEHOUSE_UPDATE_TEST_VERSION': current})
         check(code == 0 and '\n' + expected + ',' in out, f'check: 0.1.57 against {current}: {expected}')
 
+    for current in ('0.1.57', '0.1.100', 'v0.2.0', '0.1.57.0', '0.1.', '0.1.999999999999999999999'):
+        code, out = run(binary, ['--update'], {**env, 'SAFEHOUSE_UPDATE_TEST_VERSION': current})
+        check(code == 0 and 'up to date' in out and 'staged' not in out, f'no downgrade or repair from {current}')
+        unchanged(f'no changes for {current}')
     code, out = run(binary, ['--check-update'], {**env, 'SAFEHOUSE_UPDATE_URL': 'http://127.0.0.1:9/releases/latest'}, timeout=60)
     check(code == 1 and 'no connection' in out, 'offline: a short error, exit 1')
 

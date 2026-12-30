@@ -1,7 +1,7 @@
 #pragma once
 // The update check and the in-place update of the launcher's own package.
 //
-// Check: GitHub's API for the latest release of FridiNaTor1/SafeHouse (a generic User-Agent, nothing else is sent).
+// Check: GitHub's API for the latest release on this build's channel (a generic User-Agent, nothing else is sent).
 // Every release carries SafeHouse-update.json (scripts/release-manifest.py): its version, commit, UTC build date and
 // each package's file name, size and SHA-256, plus which package updates which kind of installation.
 //
@@ -48,8 +48,13 @@
 #endif
 
 namespace cane::update {
+#if SAFEHOUSE_SHAKOS_CHANNEL
+inline constexpr const char* defaultApiUrl = "https://api.github.com/repos/Mr-Shakos/SafeHouse/releases/latest";
+inline constexpr const char* releasesPage = "https://github.com/Mr-Shakos/SafeHouse/releases/latest";
+#else
 inline constexpr const char* defaultApiUrl = "https://api.github.com/repos/FridiNaTor1/SafeHouse/releases/latest";
 inline constexpr const char* releasesPage = "https://github.com/FridiNaTor1/SafeHouse/releases/latest";
+#endif
 inline constexpr const char* manifestName = "SafeHouse-update.json";
 // Test hooks: another API address (a local server or, on Linux / macOS, a file:// URL), and with it a pretended
 // version / build date of this build (so a development build can be tested). Never used without the address.
@@ -107,23 +112,29 @@ inline std::vector<int> versionParts(std::string v) {
     size_t i = 0;
     while (i < v.size()) {
         if (!std::isdigit(static_cast<unsigned char>(v[i]))) return {};
-        long n = 0;
-        while (i < v.size() && std::isdigit(static_cast<unsigned char>(v[i]))) n = std::min(n * 10 + (v[i++] - '0'), 1000000000L);
-        parts.push_back(static_cast<int>(n));
+        // Reject unrecognised channels, empty fields and integer overflow.
+        if (parts.size() >= 4) return {};
+        int n = 0;
+        while (i < v.size() && std::isdigit(static_cast<unsigned char>(v[i]))) {
+            const int d = v[i++] - '0';
+            if (n > (1000000000 - d) / 10) return {};
+            n = n * 10 + d;
+        }
+        parts.push_back(n);
         if (i == v.size()) break;
-        if (v[i] != '.') break;  // "0.1.42-rc1": the numbers before the suffix
-        ++i;
+        if (v[i++] != '.' || i == v.size()) return {};
     }
     return parts;
 }
-// <0, 0, >0 like strcmp; missing parts count as 0.
-inline int compareVersions(const std::string& a, const std::string& b) {
-    const auto x = versionParts(a), y = versionParts(b);
+// Old releases may have two components, Windows metadata may add a trailing zero.
+inline bool isUpgrade(const std::string& candidate, const std::string& installed) {
+    const auto x = versionParts(candidate), y = versionParts(installed);
+    if (x.size() < 2 || y.size() < 2) return false;
     for (size_t i = 0; i < std::max(x.size(), y.size()); ++i) {
         const int p = i < x.size() ? x[i] : 0, q = i < y.size() ? y[i] : 0;
-        if (p != q) return p < q ? -1 : 1;
+        if (p != q) return p > q;
     }
-    return 0;
+    return false;
 }
 // Days since 1970-01-01 of an ISO date ("2026-11-05..."), or nothing.
 inline std::optional<long> dayNumber(const std::string& iso) {
@@ -481,7 +492,8 @@ inline Release fetchLatest(const std::atomic<bool>* cancel = nullptr) {
     body.clear();
     httpGet({.url = manifestUrl->second, .body = &body, .api = false, .cancel = cancel});
     const json m = json::parse(body, nullptr, false);
-    if (!m.is_object() || versionParts(text(m, "version")).empty()) throw std::runtime_error(tr("The latest release's update information is damaged"));
+    if (!m.is_object() || versionParts(text(m, "version")).size() < 2 ||
+        (!r.tag.empty() && !text(m, "tag").empty() && r.tag != text(m, "tag"))) throw std::runtime_error(tr("The latest release's update information is damaged"));
     r.version = text(m, "version");
     r.commit = text(m, "commit");
     if (!text(m, "date").empty()) r.date = text(m, "date");
@@ -675,6 +687,7 @@ inline void unzip(const fs::path& zip, const fs::path& dir, const std::atomic<bo
 #endif
 // Downloads, checks and unpacks the package beside the installation. Nothing of the installation changes.
 inline Plan stage(const Release& r, const Install& in, const Progress& progress, const std::atomic<bool>* cancel, const LogFunction& log) {
+    if (!isUpgrade(r.version, current().version)) throw std::runtime_error(tr("Invalid update plan"));
     const auto package = packageFor(r, in);
     if (!package) throw std::runtime_error(tr("The latest release has no package for this kind of installation"));
     std::error_code ec;
@@ -875,6 +888,9 @@ inline void updateUninstallEntry(const Plan& plan, const LogFunction& log) {
 #endif
 // Swaps the files. Throws with a message for the player; the previous version stays in place on failure.
 inline void apply(const Plan& plan, const LogFunction& log, int attempts = 40) {
+    // The Windows helper runs separately and may see an obsolete update plan.
+    if (!isUpgrade(plan.version, plan.fromVersion) || !isUpgrade(plan.version, current().version))
+        throw std::runtime_error(tr("Invalid update plan"));
 #if defined(__ANDROID__)
     // (Android: the system installs the APK over this app after the player confirms; the app's data stays)
     if (plan.kind == Kind::AndroidApk) {

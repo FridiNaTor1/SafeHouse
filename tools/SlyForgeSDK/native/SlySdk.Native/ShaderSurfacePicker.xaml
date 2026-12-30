@@ -1,0 +1,113 @@
+<Window x:Class="SlySdk.Native.ShaderSurfacePicker" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Width="1010" Height="630" MinWidth="694" MinHeight="480" Background="{DynamicResource Panel}" Foreground="{DynamicResource Text}">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="ViewTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,9"/>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="230"/>
+                <ColumnDefinition Width="260"/>
+            </Grid.ColumnDefinitions>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Border x:Name="PickFrame" Background="{DynamicResource WindowBackground}" BorderThickness="2" Focusable="True"
+                    PreviewKeyDown="PickKey" MouseLeftButtonDown="PickClick" Stylus.IsPressAndHoldEnabled="False">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid x:Name="Stage" SizeChanged="ResizeStage" ClipToBounds="True" Background="Transparent">
+                        <Image x:Name="View" Stretch="Uniform" IsHitTestVisible="False"/>
+                        <Canvas IsHitTestVisible="False" ClipToBounds="True">
+                            <Grid x:Name="Cross" Width="29" Height="29">
+                                <Path Data="M0,14.5 H10 M19,14.5 H29 M14.5,0 V10 M14.5,19 V29" Stroke="#CF041019" StrokeThickness="4"/>
+                                <Path Data="M0,14.5 H10 M19,14.5 H29 M14.5,0 V10 M14.5,19 V29" Stroke="White" StrokeThickness="1.5"/>
+                                <Ellipse x:Name="TargetRing" Width="11" Height="11" Stroke="#A1F2D3" StrokeThickness="2"/>
+                            </Grid>
+                        </Canvas>
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Row="1" Margin="0,8,2,0">
+                    <DockPanel>
+                        <CheckBox x:Name="ViewLight" VerticalAlignment="Center" Margin="0,0,9,0"
+                                  Foreground="{DynamicResource Text}" ToolTipService.ShowOnDisabled="True"/>
+                        <Grid>
+                            <!-- Keep the picking coordinates steady when the preview message wraps. -->
+                            <TextBlock x:Name="LightStatusSpace" TextWrapping="Wrap" Visibility="Hidden"/>
+                            <TextBlock x:Name="LightStatus" TextWrapping="Wrap" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource AccentHover}" AutomationProperties.LiveSetting="Polite"/>
+                        </Grid>
+                    </DockPanel>
+                    <TextBlock x:Name="Instruction" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Grid>
+            <ScrollViewer x:Name="Inspector" Grid.Column="1" Margin="12,0,0,0" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" SizeChanged="FitTools">
+                <StackPanel Margin="0,0,7,0">
+                    <DockPanel>
+                        <Border x:Name="ZoomBox" Width="90" Height="90" Background="{DynamicResource WindowBackground}"
+                                BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="0,0,9,0">
+                            <Viewbox Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor">
+                            <Grid Width="88" Height="88">
+                                <Image x:Name="Magnifier" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                                <Canvas IsHitTestVisible="False">
+                                    <Border x:Name="MagnifiedPixel" BorderBrush="Black" BorderThickness="1">
+                                        <Border BorderBrush="White" BorderThickness="1"/>
+                                    </Border>
+                                </Canvas>
+                            </Grid>
+                            </Viewbox>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="Pixel" TextWrapping="Wrap" Margin="0,0,0,5"/>
+                            <Button x:Name="MeasurePixel" Click="MeasureHere" Padding="4,3"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock x:Name="SurfaceTitle" Foreground="#A1F2D3" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,12,0,2"/>
+                    <TextBlock x:Name="SurfaceValues" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    <StackPanel x:Name="Suggestion" Margin="0,12,0,0">
+                        <TextBlock x:Name="LampTitle" Foreground="{DynamicResource Warning}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <DockPanel x:Name="OffsetRow" Margin="0,5,0,6">
+                            <TextBox x:Name="Lift" DockPanel.Dock="Right" MinWidth="58" MaxLength="5" Margin="6,0,0,0" Text="50"
+                                VerticalContentAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=LiftTitle}"/>
+                            <TextBlock x:Name="LiftTitle" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </DockPanel>
+                        <TextBlock x:Name="LampValues" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                        <DockPanel x:Name="StyleRow" Margin="0,11,0,2">
+                            <Border x:Name="Swatch" DockPanel.Dock="Right" Width="44" Height="18" CornerRadius="3" Margin="6,0,0,0"/>
+                            <TextBlock x:Name="LightTitle" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <StackPanel x:Name="LightFields"/>
+                        <TextBlock x:Name="LightInfo" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+        <Grid Grid.Row="2" Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="Destination" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+            <Button x:Name="Cancel" Grid.Column="1" IsCancel="True" Margin="0,0,7,0" Padding="8,4"/>
+            <Button x:Name="SelectLamp" Grid.Column="2" Click="UsePosition" Margin="0,0,7,0" Padding="8,4"/>
+            <Button x:Name="SelectSurface" Grid.Column="3" Click="UsePosition" Style="{StaticResource Primary}" Padding="8,4"/>
+        </Grid>
+    </Grid>
+</Window>

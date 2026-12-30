@@ -53,9 +53,10 @@ struct INITINTERACTMETHODS
             if (SLY* psly = PslyGlobal(); psly && psly->inter.ploTarget == plo) ref.SetBasic(psly->palo);
             return ref;
         });
-        // orig: 0x001FFD98, EOPID 751 (option 342): the actor's vt slot 89
-        // returns its current jump kind (Sly 0x0018D620), including 1 in flight.
-        RegisterObjectGetter(751, [](LO* plo) {
+        // USA option 525 / PAL 526, EOPID 787: the player's generic state from
+        // vt slot 100 (Sly 0x1AF200). Sly 2's 751 has no automatic alias.
+        // o_quarry's marksmen check for kind 3 while Sly reacts to a hit.
+        RegisterObjectGetter3(787, [](LO* plo) {
             CRef ref;
             if (ACTOR* pa = PactorFromLo(plo)) ref.SetS32(ActorJumpKind(pa));
             return ref;

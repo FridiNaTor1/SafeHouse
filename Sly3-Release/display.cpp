@@ -13,7 +13,8 @@
 #include "sound.h"
 
 #include "../platform/sly3_settings.h"
-#ifdef _WIN32
+#include "graphics_quality.h"
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 #include "mod_shader_options.h"
 #endif
 #include "../platform/display_pacing.h"
@@ -77,7 +78,7 @@ void FromGameOptions(const st::Sly2GameOptions& o)
     g_saveopts.fTextureStreaming = o.textureStreaming != 0;
     SetTextureModStreamingEnabled(g_saveopts.fTextureStreaming);
     for (int k = 0; k < 8; ++k)
-        for (int a = 0; a < 2; ++a) g_saveopts.afCamReverse[k][a] = o.camReverse[k][a] != 0;
+        for (int a = 0; a < 2; ++a) g_saveopts.camPreference[k][a] = o.camReverse[k][a];
     g_saveopts.f3dMode = o.mode3d != 0;
     g_display.fNativeOpenGLPresentation = o.nativeOpenGLPresentation != 0;
     ApplySoundOptions();
@@ -97,7 +98,7 @@ void ToGameOptions(st::Sly2GameOptions& o)
     o.textureCache = g_saveopts.fTextureCache ? 1 : 0;
     o.textureStreaming = g_saveopts.fTextureStreaming ? 1 : 0;
     for (int k = 0; k < 8; ++k)
-        for (int a = 0; a < 2; ++a) o.camReverse[k][a] = g_saveopts.afCamReverse[k][a] ? 1 : 0;
+        for (int a = 0; a < 2; ++a) o.camReverse[k][a] = g_saveopts.camPreference[k][a];
     o.mode3d = g_saveopts.f3dMode ? 1 : 0;
 }
 
@@ -179,12 +180,54 @@ static void ToUpscaleOptions(st::Sly2UpscaleOptions& o)
     o.sharpness = g_display.upscaleSharpness;
 }
 
+namespace sly3::quality {
+static Display custom{};
+
+static void rememberCustom() {
+    if (active == Mode::Custom) customLimits = limits;
+    custom = {g_display.internalHeight, g_display.msaaSamples > 1, std::max(1, g_display.msaaSamples),
+              g_display.fLongShadows, g_display.fFastShadows, g_display.drawDistance,
+              g_display.fUpscale, g_display.upscalePreset};
+}
+
+// Promote the currently displayed values as a group. A single adjustment
+// must not bring back unrelated settings from a different preset.
+void beginCustomEdit() {
+    if (active != Mode::Custom) {
+        requested = active = Mode::Custom;
+        selectionChanged = true;
+        rememberPrevious = true;
+    }
+    customEdited = true;
+}
+
+static void apply() {
+    const auto value = custom.with(active);
+    g_display.internalHeight = value.height;
+    g_display.msaaSamples = value.aaEnabled ? value.samples : 0;
+    g_display.drawDistance = value.distance;
+    g_display.fLongShadows = value.longShadows != 0;
+    g_display.fFastShadows = value.fastShadows != 0;
+    g_display.fUpscale = value.upscale != 0;
+    g_display.upscalePreset = std::clamp(value.fsr, 0, 3);
+}
+
+void change(int direction) {
+    if (active == Mode::Custom) rememberCustom();
+    const auto last = resources.cinematic() ? Mode::Cinematic : Mode::Ultra;
+    select(direction > 0 ? cycle(active, resources) :
+           active == Mode::Custom ? last : Mode(int(active) - 1));
+    selectionChanged = true;
+    apply();
+}
+} // namespace sly3::quality
+
 bool FLoadDisplaySettings(const std::filesystem::path& userDir, std::string* pmessage)
 {
     st::Sly3Settings s;
     std::vector<std::string> invalid;
     const st::Sly2Load result = st::loadSly3(userDir, s, &invalid);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     slyforge::shaderOptions = slyforge::shader_ini::read(s.unknown);
     if (result == st::Sly2Load::Missing || result == st::Sly2Load::Migrated)
         slyforge::shader_ini::write(s.unknown, slyforge::shaderOptions);
@@ -193,7 +236,7 @@ bool FLoadDisplaySettings(const std::filesystem::path& userDir, std::string* pme
     FromGameOptions(s.game);
     FromVrOptions(s.vr);
     FromUpscaleOptions(s.upscale);
-    g_display.outlineThickness = std::clamp(s.outlineThickness, st::kOutlineThicknessMin, st::kOutlineThicknessMax);
+    g_display.outlineThickness = std::clamp(s.outlineThickness, st::kSly3OutlineThicknessMin, st::kOutlineThicknessMax);
     g_display.hudPlacement = std::clamp(s.hudPlacement, 0, st::kHudPlacementCount - 1);
     g_display.gamma = s.sly1.gamma;            // (the launcher's rows only: FSaveDisplaySettings keeps the file's)
     g_pcinput.deadZone = s.sly1.deadZone;
@@ -215,6 +258,11 @@ bool FLoadDisplaySettings(const std::filesystem::path& userDir, std::string* pme
     if (g_display.internalHeight > 1080) g_display.internalHeight = 0;
 #endif
 #endif
+    // Retain this device's own valid Custom values, even after switching back
+    // from a preset in the same session.
+    sly3::quality::start(s);
+    sly3::quality::rememberCustom();
+    if (sly3::quality::active != sly3::quality::Mode::Custom) sly3::quality::apply();
     g_saveopts.fStore = result != st::Sly2Load::Unreadable;
     std::string message;
     switch (result)
@@ -236,16 +284,25 @@ bool FSaveDisplaySettings(const std::filesystem::path& userDir)
     // (the file read again: keys this build does not know, and the pending migration, are kept)
     st::Sly3Settings s;
     if (st::loadSly3(userDir, s) == st::Sly2Load::Unreadable) return false;
+    namespace q = sly3::quality;
+    const auto original = q::Display::capture(s.system, s.upscale);
+    if (q::rememberPrevious) q::rememberCustomSettings(s);
     ToSettings(s.system);
     ToGameOptions(s.game);
     ToVrOptions(s.vr);
     ToUpscaleOptions(s.upscale);
+    if (q::active == q::Mode::Custom) q::rememberCustom();
+    else (q::customEdited ? q::custom : original).apply(s.system, s.upscale);
+    if (q::customEdited) q::writeLimits(s.unknown, q::section, q::customLimits);
+    if (q::selectionChanged) s.unknown.set(q::section, q::key, q::names[int(q::requested)]);
     s.outlineThickness = g_display.outlineThickness;
     s.hudPlacement = g_display.hudPlacement;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     slyforge::shader_ini::write(s.unknown, slyforge::shaderOptions);
 #endif
-    return st::saveSly3(userDir, s);
+    if (!st::saveSly3(userDir, s)) return false;
+    q::selectionChanged = q::customEdited = q::rememberPrevious = false;
+    return true;
 }
 
 bool FSaveOptionsPending()
@@ -309,16 +366,22 @@ void LayoutDisplay(int outputWidth, int outputHeight)
     d.presentX = (d.outputWidth - dx) / 2;
     d.presentY = (d.outputHeight - dy) / 2;
     int dxRender = dx, dyRender = dy;
-    if (d.fUpscale && g_gl.window && fsr::FAvailable())
+    const bool usingFsr = d.fUpscale && g_gl.window && fsr::FAvailable();
+    if (usingFsr)
         fsr::RenderSizeForPreset(d.upscalePreset, dx, dy, &dxRender, &dyRender);   // (gl.h BeginNativeUi scales it up)
     else if (d.internalHeight > 0)
     {
-        dyRender = d.internalHeight;
+        dyRender = sly3::quality::active == sly3::quality::Mode::Custom
+            ? d.internalHeight : std::min(d.internalHeight, dy);
 #if defined(__SWITCH2__)
         // (at 120 fps, at most the picture's height; the setting applies again at 60)
         if (d.frameRate > 60) dyRender = std::min(dyRender, dy);
 #endif
         dxRender = std::max(1, int(std::lround(double(dyRender) * double(dx) / double(dy))));
+    }
+    const auto& tuning = sly3::quality::limits;
+    if (!usingFsr && tuning.scale != 100) {
+        sly3::quality::scaleScene(dxRender, dyRender, tuning.scale, d.msaaSamples);
     }
     d.renderWidth = dxRender;
     d.renderHeight = dyRender;
@@ -336,10 +399,31 @@ void LayoutDisplay(int outputWidth, int outputHeight)
             msaa = std::min(msaa, int(cmax));
             if (msaa < 2) msaa = 0;
         }
-        if (dxRender != g_gl.renderWidth || dyRender != g_gl.renderHeight || msaa != g_gl.msaa || !g_gl.fbo)
+        const bool resized = dxRender != g_gl.renderWidth || dyRender != g_gl.renderHeight || msaa != g_gl.msaa || !g_gl.fbo;
+        if (resized)
         {
             g_gl.msaa = msaa;
             g_gl.CreateFramebuffers(dxRender, dyRender);
+        }
+        // Native resolution can reuse the window's initial framebuffer.
+        static const bool traceQuality = std::getenv("SLY3_QUALITY_TRACE") != nullptr;
+        if (traceQuality)
+        {
+            static int previous = -1;
+            const int mode = int(sly3::quality::active);
+            static int lastOutline = -1;
+            static float lastDistance = -1.f;
+            if (resized || previous != mode || lastOutline != d.outlineThickness || lastDistance != d.drawDistance) {
+                std::printf("quality: output=%dx%d scene=%dx%d msaa=%d fsr=%d distance=%.2f long=%d fast=%d\n",
+                            dx, dy, g_gl.renderWidth, g_gl.renderHeight, g_gl.msaa, int(d.fUpscale && fsr::FAvailable()),
+                            double(d.drawDistance), int(d.fLongShadows), int(d.fFastShadows));
+                std::printf("quality: scale=%d outline=%d mipfilter=%d mipbias=%d maxmip=%d aniso=%d range=%d fade=%d\n",
+                            tuning.scale, d.outlineThickness, tuning.mipFilter, tuning.mipBias, tuning.maxMip,
+                            tuning.anisotropy, tuning.pomRange, tuning.pomFade);
+            }
+            lastOutline = d.outlineThickness;
+            lastDistance = d.drawDistance;
+            previous = mode;
         }
     }
 }

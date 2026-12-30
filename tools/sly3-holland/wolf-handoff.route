@@ -1,0 +1,45 @@
+after-warp 0
+waittask 3208 1 5400
+aim 375 -3040 6200 run -
+wait 125
+move -3120 6100 70 200 -1000 1000 walk strength=0.66
+input 42 R3@6+4
+point 258 0 0 0 R1@245+10 lo=94494:105 aimed=0.035
+input 30 R3@1+4
+move -2470 6780 90 185 -1000 1000 run
+move -2030 6410 70 105 -100 1100 run
+move -1490 6190 70 115 -100 1100 run
+move -510 5960 70 170 -100 1100 run
+move -150 5550 65 100 -100 1100 run
+move -300 5200 65 90 -100 1100 run
+move -1150 4970 75 155 -100 1100 run
+aim 60 -1650 5450 run RX=255@1+50
+move -1650 6020 52 94 -100 1100 run
+aim 8 -1205 5470 walk - strength=0.55
+look 85 0 0 0 - lo=94494:100
+input 33 R3@1+4
+point 55 0 0 0 R1@4+6 lo=94494:104 every=9 aimed=0.020
+input 30 R3@1+4
+aim 108 -2590 6630 run CROSS@46+5,CROSS@68+6
+aim 105 -3160 5590 run CROSS@27+5,CROSS@46+5
+aim 98 -4040 4620 run CROSS@8+6,CROSS@28+6
+aim 55 -4040 4250 run -
+aim 111 -2140 4410 run -
+move -3560 4455 80 255 -500 1100 run
+look 33 0 0 0 - lo=94494:135
+input 33 R3@1+4
+point 79 0 0 0 R1@1+8 lo=94494:135 every=10 aimed=0.019
+input 30 R3@1+4
+move -4380 3500 65 192 -500 1100 run
+move -4710 2880 65 178 -500 1100 run
+move -4250 3510 80 164 -500 1100 run
+wait 592
+aim 61 -4590 3910 run CROSS@3+6,CROSS@21+6
+wait 25
+look 106 0 0 0 - lo=94494:108
+input 33 R3@1+4
+point 192 0 0 0 R1@165+14 lo=94494:108 aimed=0.022
+waitcmd 3216 4 120 ever
+waitcmd 3216 43 2500 ever
+waitpo 29 240
+move 1110 5445 55 145 100 1100 walk

@@ -56,10 +56,13 @@ public partial class RigWorkshop
     // Imported rigid parts can have coincident origins. Select by the visible face as well as by the joint handle.
     private void PickPart(object sender,MouseButtonEventArgs e)
     {
-        if (e.ClickCount != 1 || ShowMesh.IsChecked != true || View.Viewport is not { } view) return;
+        if (e.ClickCount != 1 || View.Viewport is not { } view) return;
         Guard(() =>
         {
-            var clicked = PartAt(view,e.GetPosition(view));
+            var point = e.GetPosition(view);
+            if (BeginJointDrag(point)) { e.Handled = true; return; }
+            if (ShowMesh.IsChecked != true) return;
+            var clicked = PartAt(view,point);
             if (clicked == null) return;
             PickBone(clicked);
             e.Handled = true;
@@ -232,6 +235,7 @@ public partial class RigWorkshop
             else ShowMesh.IsChecked = true;
         }
         Model.Content = ShowMesh.IsChecked == true ? group : null;
+        UpdateMoveTools();
         DrawRig();
     }
 
@@ -241,7 +245,9 @@ public partial class RigWorkshop
         Overlay.Visibility = ShowRig.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         if (ShowRig.IsChecked != true) return;
         DrawSelection(view,camera);
-        var visible = doc.Bones.Where(b => b.Id == node || doc.Bones.Length <= 512 || b.Joint).Take(2048).ToArray();
+        // A selected joint must always get a drag handle, even on large imported rigs.
+        var visible = doc.Bones.Where(b => b.Id != node && (doc.Bones.Length <= 512 || b.Joint)).Take(2047)
+            .Append(doc.Bones.First(b => b.Id == node)).ToArray();
         var world = visible.Select(b => frame.WorldTransforms[b.Id].Transform(new Point3D())).ToArray();
         var projected = view.Point3DtoPoint2D(world);
         var points = visible.Zip(projected).Zip(world)
@@ -268,13 +274,7 @@ public partial class RigWorkshop
             }
             if (n == handles.Count)
             {
-                var dot = new Ellipse { Stroke = Brushes.Black, StrokeThickness = 1.5, Cursor = Cursors.Hand };
-                dot.MouseLeftButtonDown += (_,args) =>
-                {
-                    if (dot.Tag is not RigWorkshopDocument.Bone clicked) return;
-                    PickBone(clicked);
-                    args.Handled = true;
-                };
+                var dot = new Ellipse { Stroke = Brushes.Black, StrokeThickness = 1.5 };
                 Overlay.Children.Add(dot);
                 handles.Add(dot);
             }

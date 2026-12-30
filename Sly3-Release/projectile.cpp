@@ -74,8 +74,6 @@ struct PROJ
     CTRL* motionController = nullptr;  // +0x268
     float arrivalTime = 0.0f;      // homing missile +0x278
     ALO* attachment = nullptr;    // +0x1E8, the entry owner to which a sticky projectile attached
-    LO* owner = nullptr;          // +0x168, when assigned by a script
-    bool ownerAssigned = false;
     std::vector<SWEEP> sweep;     // +0x1F8 / +0x1FC, at most four authored sweep entries
 };
 std::unordered_map<const LO*, PROJ>& MpProj()
@@ -120,11 +118,16 @@ float GField(const LO* plo, uint32_t ib, float gDefault)
     return g;
 }
 
-LO* ProjectileOwner(LO* plo)
+// Sly 3 0x14D008 passes the numeric effect OID to the lookup at impact.
+// The China oil drum reuses one charge, first with -1 and then with its local PE.
+OID OidImpactEffect(const LO* plo)
 {
-    PROJ& p = Proj(plo);
-    if (p.ownerAssigned) return p.owner;
-    const OID oid = static_cast<OID>(UField(plo, 0x168, 0xFFFFFFFFu));
+    return static_cast<OID>(UField(plo, 0x168, 0xFFFFFFFFu));
+}
+
+LO* ProjectileEffect(LO* plo)
+{
+    const OID oid = OidImpactEffect(plo);
     if (oid == -1 || oid == 0) return nullptr;
     // Loaded object options resolve in the projectile's instance namespace.
     if (g_splicegame.pfnFindObject)
@@ -201,31 +204,59 @@ void OnProjectileWaterMessage(LO* plo, int msgk, void* pv)
 }
 NATIVEFN3(0x14C0B8, OnProjectileWaterMessage);
 
+// RC event 12 sees the entry owner before the contact climbs its parents.
+// Only the guard, the enabled turret and the towable van can accept a hook.
+// The chassis, guard equipment and breakable ice can share their collision body.
+ALO* RcHookReceiver(const OXA& body)
+{
+    ALO* root = body.pso;
+    if (!root || !root->fInWorld) return nullptr;
+    if (root->Cid() == 0x3A) return root;
+    if (root->Cid() != 0x2F) return nullptr;
+    if (root->oid == sly3::OidFromUsa(68698))
+        return GrfAloXpBytes(root, 0x100) == 2 ? root : nullptr;
+    for (const SOE* entry : body.apsoe)
+        if (!entry->f50 && entry->palo && entry->palo->oid == sly3::OidFromUsa(92371) &&
+            GrfAloXpBytes(entry->palo, 0x100) == 2)
+            return entry->palo;
+    return nullptr;
+}
+
 // orig: 0x0013B5E8: the objects near the impact the end hits: the world's entries within the larger radius (0x20FC60
 // with the filter 0x20FA10: not bit 48, not the thrown object's own), not of tag 1 nor of the thrower's attachment,
 // those with a tree touched by the sphere (0x1A93C8: a player's radius +0x160, else +0x15C); each object once
 std::vector<LO*> AploVictims(ALO* palo, const glm::vec3& pos)
 {
+    // A scripted detonation can run between physics ticks. Refresh moved
+    // targets before the radius test (USA 0x25D144, PAL 0x25D7B4).
+    FlushSwOxaDirty1();
     const float r15C = GField(palo, 0x15C, 200.0f), r160 = GField(palo, 0x160, 200.0f);  // (0x13A9E8: D_002BC9C8)
     const float r = std::max(r15C, r160);
+    const bool rcHook = palo->oid == sly3::OidFromUsa(88859);
     std::vector<LO*> apo;
     OXA* poxaSelf = Poxa(palo);
     // (Sly 3's 0x14CBB8 asks the world's partition (0x25D0D8) for every entry in the radius, the still ones too (the
     // Ep4 heist's alarm boxes: breakables nothing updates); the active list alone missed them)
     for (OXA* poxa : g_physw.apoxa)
     {
-        if (poxa == poxaSelf || !poxa->pso || !poxa->pso->fInWorld) continue;
+        // USA 0x25CE90 / PAL 0x25D500 also exclude attachments with contacts disabled.
+        if (poxa == poxaSelf || (poxa->grf & 4) || !poxa->pso || !poxa->pso->fInWorld) continue;
         const glm::vec3 d = poxa->posCenter - pos;
         const float s = poxa->sRadius + r;
         if (glm::dot(d, d) > s * s) continue;
+        const size_t first = apo.size();
         for (SOE* psoe : poxa->apsoe)
         {
             if (psoe->f48 || psoe->tag == 1 || !psoe->palo) continue;
+            if (rcHook && psoe->f50) continue;
             ALO* po = psoe->palo;
             if (!FPcCarmShotHits(palo, po)) continue;   // (PC addition, debug menu only: Carmelita's shot spares her player)
             if (!psoe->bsp.abspn.empty())
             {
-                const float rTest = FCidDerivedFrom(PloRoot(po)->Cid(), S3CID(0x34)) ? r160 : r15C;
+                // 0x14CC80 selects the radius by the collision attachment,
+                // even when a player has a separate scene parent.
+                const float rTest = FCidDerivedFrom(poxa->pso->Cid(), S3CID(0x34)) ? r160 : r15C;
+                UpdateSoeWorld(psoe);
                 std::vector<glm::vec3> apos;
                 std::vector<glm::vec4> aplane;
                 std::vector<int> akind;
@@ -234,6 +265,11 @@ std::vector<LO*> AploVictims(ALO* palo, const glm::vec3& pos)
             }
             if (std::find(apo.begin(), apo.end(), po) == apo.end()) apo.push_back(po);
         }
+        // A hit on the same body is required. Keep the original radius and
+        // let the hook script reject dead guards, repeat throws and locked props.
+        if (rcHook && apo.size() != first)
+            if (ALO* receiver = RcHookReceiver(*poxa); receiver && std::find(apo.begin(), apo.end(), receiver) == apo.end())
+                apo.push_back(receiver);
     }
     return apo;
 }
@@ -255,11 +291,13 @@ void EndProjectile(ALO* palo)
     }
     RecordHit(palo, PosAloCenter(palo), AXIS_Z);
     PROJ& p = Proj(palo);
-    if (std::getenv("SLY2N_HITDEBUG"))
-        std::printf("projend %d: hit at %.0f %.0f %.0f +0x164 %u radii %.0f %.0f victims %zu\n", palo->oid, p.posHit.x, p.posHit.y, p.posHit.z, UField(palo, 0x164, 0),
-                    GField(palo, 0x15C, 200.0f), GField(palo, 0x160, 200.0f), AploVictims(palo, p.posHit).size());
     if (!UField(palo, 0x164, 0))
-        for (LO* po : AploVictims(palo, p.posHit))
+    {
+        const auto victims = AploVictims(palo, p.posHit);
+        if (std::getenv("SLY2N_HITDEBUG"))
+            std::printf("projend %d: hit at %.0f %.0f %.0f +0x164 0 radii %.0f %.0f victims %zu\n", palo->oid, p.posHit.x, p.posHit.y, p.posHit.z,
+                        GField(palo, 0x15C, 200.0f), GField(palo, 0x160, 200.0f), victims.size());
+        for (LO* po : victims)
         {
             CTMSG ctm;
             ctm.ploSender = palo;
@@ -267,6 +305,8 @@ void EndProjectile(ALO* palo)
             ctm.grfFilter = p.grfFilterSet ? p.grfFilterSet : UField(palo, 0x1EC, 0x100);  // (0x13A9E8 defaults: 0x100, -10)
             // (orig3 0x14CE20 sends +0x1D4 as it is, positive; the receivers here take Sly 2's negative amounts)
             ctm.nState = -std::abs(static_cast<int>(UField(palo, 0x1F0, static_cast<uint32_t>(-10))));
+            // PAL/USA 0x14CF68: the sixth contact argument is EOPID 440 (+0x1D8).
+            ctm.nKill3 = static_cast<int>(palo->U32Field3(0, 0x1D8, 0));
             ctm.pos = p.posHit;
             ctm.vec = Normal(PosAi(po) - p.posHit, AXIS_Z) * 500.0f;  // (D_002BC9E0)
             if (std::getenv("SLY2N_HITDEBUG"))
@@ -274,12 +314,13 @@ void EndProjectile(ALO* palo)
                             ctm.nState, Proj(palo).plaunch ? Proj(palo).plaunch->oid : -1);
             PaloAcceptContact(&ctm);  // 0x1F7598
         }
+    }
     if (STEP* pstep = PstepFromLo(palo)) SetStepPos(pstep, p.posHit - glm::vec3(pstep->vecBase));
     else SetAloPos(palo, p.posHit);
     SetAloRotation(palo, p.matHit);
     SetAloVelocityTo(palo, p.vHit);
     SetAloAngVelocityTo(palo, p.wHit);
-    LO* owner = ProjectileOwner(palo);
+    LO* owner = ProjectileEffect(palo);
     if (owner && FCidDerivedFrom(owner->Cid(), sly3::CID_PE))
     {
         // PAL 0x14D020 -> 0x25DFB0 starts a PE on its own emission frame before removal.
@@ -363,10 +404,13 @@ void SweepProjectile(ALO* palo)
     }
 }
 
+// PAL/USA 0x14C1E4 and 0x14C42C both check the separate sweep option (EOPID 436).
+bool FProjectileSweep(const ALO* palo) { return palo->U32Field3(0, 0x1DC, 0) != 0; }
+
 // orig: 0x0013ADE8 (slot 60; its base 0x1F5990 is empty, and the other tree arguments are unused here) (orig3: 0x14C408, the same C in the Sly 3 decomp)
 void MarkProjectileSweep(ALO* palo, SOE* entry, int, const BSPREF&, int, XP** contacts)
 {
-    if (!UField(palo, 0x1F4, 0) || !entry || !entry->palo || palo->asoe.empty()) return;
+    if (!FProjectileSweep(palo) || !entry || !entry->palo || palo->asoe.empty()) return;
     OXA* other = Poxa(entry->palo);
     for (const PROJ::SWEEP& hit : Proj(palo).sweep)
         if (other && hit.owner == other->pso)
@@ -390,7 +434,7 @@ void UpdateProjectile(LO* plo)
     }
     if (Proj(palo).tEnd <= g_clock.t || glm::length(VelAloPos(palo)) < GField(palo, 0x158, 0.0f))
         EndProjectile(palo);
-    else if (UField(palo, 0x1F4, 0)) SweepProjectile(palo);
+    else if (FProjectileSweep(palo)) SweepProjectile(palo);
 }
 
 // orig: 0x0013B1C8 (excluded attachment classes and their descendants, through the candidate's ancestor chain)
@@ -527,16 +571,19 @@ struct INITPROJECTILE
             result.SetBasic(Proj(plo).waterImpact);
             return result;
         });
-        RegisterObjectGetter(394, [](LO* plo) { CRef r; r.SetBasic(ProjectileOwner(plo)); return r; });
+        // EOPID 437 is a plain integer field. The normal seto! path writes +0x148.
+        RegisterObjectGetter3(437, [](LO* plo) { CRef r; r.SetS32(OidImpactEffect(plo)); return r; });
         // Sly 2's EOPID 397 = Sly 3's 442 (option 552): the launcher that threw it (+0x200, Sly 3 +0x1E8: 0x14D1F0 from the
         // launch 0x212770). E.g. the turf war's wave guards' s12 (job 2139's s6087): a hit from a projectile (class 0x59)
         // whose launcher belongs to the jet-pack cop (s6046) counts 0; unset, every one of 36093's bursts took 5 off the
         // wave guards' health (2163: ~90 such hits a fight natively; the reference's wave guards keep 200)
         RegisterObjectGetter(397, [](LO* plo) { CRef r; r.SetBasic(PloProjectileLauncher(plo)); return r; });
-        RegisterObjectSetter(394, [](LO* plo, const CRef& r) {
-            PROJ& p = Proj(plo);
-            p.owner = dynamic_cast<LO*>(r.m_pbasic);
-            p.ownerAssigned = true;
+        // Pooled shots can be fired by Splice without passing through LaunchFrom.
+        // m_robot_car assigns the firing drone after attaching each shell. Refresh
+        // the overlap filter just as a native launch does (0x14D1F0).
+        RegisterObjectSetter3(442, [](LO* plo, const CRef& r) {
+            if (r.m_tagk != TAGK_Basic || !FCidDerivedFrom(plo->Cid(), S3CID(0x4F))) return;
+            SetProjectileLauncher(static_cast<ALO*>(plo), dynamic_cast<LO*>(r.m_pbasic));
         });
         // Sly 3's EOPID 439 (option 549, the hit's amount): its setter 0x14D228 stores +0x1D4 (Sly 2's +0x1F0 here, the
         // default 10 from 0x14BFB0), its getter reads the field. It was dropped: every projectile hit for 10 (e.g. the turf
@@ -762,16 +809,10 @@ int OverlapKindProjectile(ALO* pa, ALO* pb)
     const LO* plaunch = Proj(pa).plaunch;
     if (plaunch && PloRoot(pb) == PloRoot(const_cast<LO*>(plaunch))) return std::max(r, 1);  // 0x134310
 
-    // Holland's RC hook is relaunched by Splice without a proxy reset. Its
-    // fixed constraints and the tank's fixed root make the broad phase skip
-    // the pair. Only request a geometry test while npc_tank has enabled the
-    // turret's hook response (option 127). Event 12 still decides the catch.
-    // (h_ext: rc_chopper's hook, npc_tank's turret)
+    // Both choppers relaunch the hook without resetting its fixed proxy.
+    // Request a geometry test even when the target is momentarily fixed too.
     if (r == 1 && pa->oid == sly3::OidFromUsa(88859))
-        if (const OXA* other = Poxa(pb))
-            for (const SOE* entry : other->apsoe)
-                if (entry->palo && entry->palo->oid == sly3::OidFromUsa(92371) && GrfAloXpBytes(entry->palo, 0x100) == 2)
-                    return 2;
+        if (const OXA* other = Poxa(pb); other && RcHookReceiver(*other)) return 2;
     return r;
 }
 // orig: 0x001B1F40 (classes 0x50..0x52, vt slot 61): 0x13BBF8, and at least 1 with the objects of the oid list
@@ -799,8 +840,7 @@ NATIVEFN(0x13B2F0, FAcceptContactProjectile);
 void ExpireProjectileIn(ALO* palo, float g) { ExpireIn(palo, g); }
 void SetProjectileFilter(ALO* palo, uint32_t grf) { Proj(palo).grfFilterSet = grf; }
 
-// orig: 0x1A6730 (CloneLo copies the object): a copy keeps what the load's options set in the class's state (e.g.
-// setter 394, the owner); natively it lives in MpProj, so a copied projectile had none
+// orig: 0x1A6730 (CloneLo copies the object): copy the class state stored outside the option fields.
 void CloneProjectileData(const LO* source, LO* target)
 {
     auto& mp = MpProj();

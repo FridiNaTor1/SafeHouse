@@ -9,6 +9,7 @@
 // screen objects themselves run in screenrt.h. Not yet: the shop (0x3DA150), the menus (0x3D9ED0, 0x3DA3C0,
 // 0x3DA530), the memory card dialogs (0x2E6550 / 0x2E65A0) and the timed message (0x3DA4F0).
 
+struct LO;
 struct SW;
 
 // The player's values the gauge follows (orig PO +0xE00 -> hits, +0xDFC the most; +0x12FC -> / +0x1300 the gadget
@@ -56,6 +57,8 @@ extern int g_iviewHud3;
 // (s3-lightning) where a fade (FADE, orig3 0x17D270) draws in the frame, by its mode (hudwidget.cpp FadephOf): the sky's
 // (in the scene pass, after the sky: render.cpp), under the screen objects, over everything
 enum FADEPH { FADEPH_Sky, FADEPH_Under, FADEPH_Over };
+// True until the fade reaches its middle colour, optionally including the hold at that colour.
+bool FFadePending3(LO* plo, bool fIncludeHold);
 // the sky's fades' colours (GS units) for the scene view g_iviewScene3 (-1: the whole picture; the split screen's view)
 int CFadesSky3(glm::vec4* argba, int cmax);
 extern int g_iviewScene3;

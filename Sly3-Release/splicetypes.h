@@ -1,5 +1,7 @@
 #pragma once
 
+#include "smoothing.h"
+
 // The small value types the splice runtime carries (Sly1-Release util.h's CLQ / LM / SMP, same layouts).
 // When the engine's util.h arrives, these move there (keep the field names and order).
 
@@ -23,14 +25,6 @@ struct CLQ
     float g1;
     float g2;
     float gUnused;
-};
-
-// Smoothing parameters.
-struct SMP
-{
-    float svFast;
-    float svSlow;
-    float dtFast;
 };
 
 struct BASIC;

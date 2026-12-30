@@ -83,7 +83,9 @@ internal static class GuestBehavior
     internal static byte[] Read(ZipArchive zip,string name,int limit)
     {
         var entry=zip.GetEntry(name) ?? throw new InvalidDataException("Missing package entry "+name);
-        if(entry.Length<=0 || entry.Length>limit || entry.Length>Math.Max(1L,entry.CompressedLength)*128 ||
+        if(entry.Length<=0 || entry.Length>limit)
+            throw new InvalidDataException($"Invalid package entry size ({entry.Length} bytes, expected 1 to {limit} bytes): {name}");
+        if(entry.Length>Math.Max(1L,entry.CompressedLength)*128 ||
            (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint)!=0 || ((uint)entry.ExternalAttributes>>28)==10)
             throw new InvalidDataException("Invalid package entry: "+name);
         using var input=entry.Open();
@@ -95,7 +97,7 @@ internal static class GuestBehavior
 
     internal static ProjectArchive FromSample(string kind,string original,string? customName=null,GuestGarage? garage=null)
     {
-        if(new FileInfo(original).Length>16*1024*1024) throw new InvalidDataException("Oversized sample.");
+        GuestLibrary.CheckPackageSize(new FileInfo(original).Length,hasLevels:false);
         using var zip=ZipFile.OpenRead(original);
         string id=kind=="jetpack"?"outback-survey-jetpack":"canal-coupe";
         var metadata=JsonNode.Parse(Read(zip,"mod.json",65536))!.AsObject();

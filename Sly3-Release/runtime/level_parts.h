@@ -11,11 +11,11 @@
 namespace slyforge::library {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
-constexpr size_t levelFileLimit = 8 * 1024 * 1024;
-constexpr size_t placementFileLimit = 10 * 1024 * 1024;
+constexpr size_t levelFileLimit = 8 * 1024 * 1024; // original .world.json index
+constexpr size_t objectFileLimit = 64 * 1024 * 1024; // whole group, including shared placements
 constexpr size_t groupTableLimit = 256 * 1024;
 constexpr unsigned maxPlacements = 64;
-constexpr size_t levelTotalLimit = 12 * 1024 * 1024;
+constexpr size_t levelTotalLimit = 256 * 1024 * 1024; // one budget for all editions
 
 inline std::string foldedPath(std::string path) {
     for (char& ch : path)
@@ -92,14 +92,11 @@ inline void parseLevelParts(Package& pkg, const Json& parts) {
     for (const char* edition : {"Europe","USA"}) parseLevelSet(pkg,parts.at(edition),edition);
 }
 
-inline size_t levelReadLimit(const Package& pkg, const LevelPart& part) {
-    if (part.group == -1) return groupTableLimit;
-    for (const auto& table : pkg.levelParts)
-        if (table.group == -1 && table.edition == part.edition && table.index == part.index) return placementFileLimit;
-    return levelFileLimit;
+inline size_t levelReadLimit(const LevelPart& part) {
+    return part.group == -1 ? groupTableLimit : objectFileLimit;
 }
 
-inline void checkLevelBytes(const std::vector<uint8_t>& bytes, size_t limit = levelFileLimit) {
+inline void checkLevelBytes(const std::vector<uint8_t>& bytes, size_t limit = objectFileLimit) {
     auto check = preflight::Reader::require;
     check(bytes.size() >= 2 && bytes.size() <= limit, "invalid Objects.bin size");
     const unsigned count = bytes[0] | (unsigned(bytes[1]) << 8);
@@ -151,8 +148,8 @@ inline void checkPair(const LevelPart& table, const LevelPart& objects, const Js
     const auto first = tableOffset(expected);
     check(expected.size() == table.bytes.size() && u16(expected,first-2) == groups.size(), "group table mismatch");
 
-    const auto stock = ReadGuestFile(source.installation / objects.path, placementFileLimit);
-    checkLevelBytes(stock, placementFileLimit);
+    const auto stock = ReadGuestFile(source.installation / objects.path, objectFileLimit);
+    checkLevelBytes(stock);
     const unsigned original = u16(stock,0);
     check(data.size() > stock.size() && u16(data,0) > original, "missing new proxy records");
     const unsigned added = u16(data,0) - original;

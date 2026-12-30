@@ -43,6 +43,7 @@ struct Object {
     unsigned cid, oid;
     std::uint8_t selector;
     std::int16_t script_module;
+    unsigned graph{}; // direct child = 0
 };
 
 std::vector<Object> table(Reader& reader) {
@@ -119,8 +120,11 @@ std::vector<Object> clips_of(Bytes bytes, const std::vector<Object>& children) {
         if (child.cid == 0x82) clips.push_back(child);
         if (child.cid == 0x84 && child.selector <= 1) {
             Reader graph{bytes, child.body, child.end};
-            for (const auto& entry : table(graph))
-                if (entry.cid == 0x82) clips.push_back(entry);
+            for (auto entry : table(graph))
+                if (entry.cid == 0x82) {
+                    entry.graph = child.oid;
+                    clips.push_back(entry);
+                }
         }
         check(clips.size() <= 4096, "Too many clips.");
     }
@@ -130,7 +134,8 @@ std::vector<Object> clips_of(Bytes bytes, const std::vector<Object>& children) {
 // Accessories and child actors each have their own node numbering. Decode the
 // complete record first, then project it onto the selected body's OID and
 // validate each retained joint before any sampling.
-PalAsegClip decode(Bytes bytes, const Object& row, unsigned oid, const PalAsegRig& rig) {
+PalAsegClip decode(Bytes bytes, const Object& row, unsigned oid, const PalAsegRig& rig,
+                   std::vector<std::size_t>* references = nullptr) {
     // LoadSwObjsFromBrx reads an optional Splice module index here. It is not
     // a skeletal target. Verify its exact serialized value without executing scripts.
     check(row.end - row.body <= 512 * 1024 && row.script_module >= -1, "Unsupported clip envelope.");
@@ -139,17 +144,57 @@ PalAsegClip decode(Bytes bytes, const Object& row, unsigned oid, const PalAsegRi
     auto clip = read_pal_aseg_record(bytes, row.end, row.start, row.oid, oid,
         static_cast<std::uint16_t>(rig.rest.size()), {}, &envelope, false,
         PalAsegAuxiliaryScalars::read_constant_and_animated, &options);
+    if (references) {
+        // Offsets are relative to the verified ASEG payload. Only fields that
+        // were actually parsed as object references may be compared regionally.
+        for (const auto& c : clip.channels) references->push_back(c.source_offset - row.body);
+        // See game/aseg3.cpp and asegevent.cpp. These event operands are
+        // object, mesh group, collision, effect or eye shader identifiers.
+        // Leave event times, floating values and all other operands opaque.
+        for (std::size_t group = 0; group < clip.events.size(); ++group) {
+            for (const auto& event : clip.events[group]) {
+                const auto field = event.source_offset - row.body + (group == 1 ? 3u : 1u);
+                switch (event.kind) {
+                case 4: case 7: case 8:
+                    references->push_back(field);
+                    break;
+                case 13: case 14: case 15: case 16: case 17: case 20:
+                    references->push_back(field);
+                    references->push_back(field + 4);
+                    break;
+                default: break;
+                }
+            }
+        }
+    }
+    const bool anyTarget = !clip.channels.empty();
     std::erase_if(clip.channels, [oid](const auto& channel) { return channel.target_oid != oid; });
     for (const auto& channel : clip.channels)
         check(channel.node < rig.rest.size(), "Channel exceeds selected body rig.");
-    check(clip.end_offset == row.end && clip.duration_ticks && clip.duration_ticks <= 3600 &&
+    check(clip.duration_ticks != 0, "Zero tick interval.");
+    check(clip.end_offset == row.end && clip.duration_ticks <= 3600 &&
           clip.playback_multiplier > 0 && clip.playback_multiplier <= 100 &&
           clip.channels.size() <= 1024 && (clip.duration_ticks + 1u) * rig.rest.size() <= 120000,
           "Unsupported clip duration, rate or dimensions.");
+    if (clip.channels.empty()) {
+        check(!anyTarget, "Other object tracks.");
+        check(clip.auxiliary_scalars.empty(), "Parameter tracks only.");
+        check(std::ranges::all_of(clip.events, [](const auto& g) { return g.empty(); }), "Event tracks only.");
+        throw std::runtime_error("No tracks.");
+    }
     check(std::ranges::any_of(clip.channels, [](const auto& c) {
-        return !c.flags && (c.vector_kind >= 4 || c.scalar_kind == 1);
+        return !c.flags && (c.vector_kind >= 0 || c.scalar_kind >= 0);
     }), "No enabled motion channels.");
     return clip;
+}
+
+// trk3.cpp binds vector kinds 0..3 and scalar kind 0 to real constant tracks.
+// A keyed curve that happens to match on integer ticks may still vary between
+// samples. Do not silently turn one of those into a held pose.
+bool fixed_body(const PalAsegClip& clip) {
+    return std::ranges::all_of(clip.channels, [](const auto& c) {
+        return c.flags || (c.vector_kind <= 3 && c.scalar_kind <= 0);
+    });
 }
 
 template<class T>
@@ -177,22 +222,40 @@ void pose(std::string* out, const std::vector<NodeAffineTransform>& nodes) {
     if (out) out->push_back(']');
 }
 
-void sample(const PalAsegRig& rig, const PalAsegClip& clip, std::string* out) {
+bool sample(const PalAsegRig& rig, const PalAsegClip& clip, std::string* out) {
     std::vector<NodeAffineTransform> first;
     bool changed = false;
-    for (unsigned t = 0; t <= clip.duration_ticks; ++t) {
+    const bool fixed = fixed_body(clip);
+    // Indexing literal constants needs one native evaluation. Decoding still
+    // asks the source sampler for every tick in the original inclusive range.
+    const unsigned last = fixed && !out ? 0u : unsigned(clip.duration_ticks);
+    for (unsigned t = 0; t <= last; ++t) {
         const auto frame = sample_pal_aseg_pose(rig, clip, static_cast<float>(t));
         if (out && t) out->push_back(',');
         pose(out, frame);
         if (!t) first = frame;
-        else if (!changed) {
+        else if (!fixed && !changed) {
             for (std::size_t i = 0; i < frame.size() && !changed; ++i)
                 for (unsigned r = 0; r < 4; ++r)
                     for (unsigned c = 0; c < 3; ++c)
                         if (std::abs(frame[i].rows[r][c] - first[i].rows[r][c]) > 1e-6f) changed = true;
         }
     }
-    check(changed, "The selected rig does not move.");
+    if (!fixed) {
+        check(changed, "The selected rig does not move.");
+        return false;
+    }
+    // Compare the evaluated pose against this rig's own bind transforms.
+    // Use a conservative tolerance above the editor's metre/TRS noise floor.
+    bool differs = false;
+    for (std::size_t i = 0; i < first.size(); ++i)
+        for (unsigned r = 0; r < 4; ++r)
+            for (unsigned c = 0; c < 3; ++c) {
+                const float d = std::abs(first[i].rows[r][c] - rig.rest[i].rows[r][c]);
+                if (d > (r == 3 ? 0.0002f : 0.00001f)) return true;
+                differs |= d != 0.f;
+            }
+    throw std::runtime_error(differs ? "Pose below precision limit." : "Exact bind pose.");
 }
 
 void describe(std::string& out, const PalAsegClip& clip) {
@@ -217,8 +280,8 @@ std::string inspect(Bytes bytes, unsigned oid, unsigned cid, std::optional<unsig
         auto clip = decode(bytes, *selected, oid, rig);
         describe(out, clip);
         out += ",\"frames\":[";
-        sample(rig, clip, &out);
-        out += "]}";
+        const bool fixed = sample(rig, clip, &out);
+        out += fixed ? "],\"pose\":true}" : "]}";
         return out;
     }
 
@@ -231,23 +294,55 @@ std::string inspect(Bytes bytes, unsigned oid, unsigned cid, std::optional<unsig
     }
     out += "],\"clips\":[";
     std::size_t kept = 0, work = 0;
+    // Keep unavailable entries discoverable by number and exact record offset.
+    // Codes only, never raw parser output or bytes embedded in a game asset.
+    std::string notices;
+    auto skip = [&](const Object& row, unsigned reason) {
+        if (!notices.empty()) notices.push_back(',');
+        notices += "{\"id\":"; number(notices, row.oid);
+        notices += ",\"offset\":"; number(notices, row.start);
+        notices += ",\"reason\":"; number(notices, reason);
+        notices.push_back('}');
+    };
     for (const auto& row : rows) {
-        if (work > 32000000) break;
+        if (work > 32000000) { skip(row, 4); continue; }
         try {
-            auto clip = decode(bytes, row, oid, rig);
-            work += (rig.rest.size() + clip.channels.size()) * (1u + clip.duration_ticks);
+            std::vector<std::size_t> references;
+            auto clip = decode(bytes, row, oid, rig, &references);
+            work += (rig.rest.size() + clip.channels.size()) * (fixed_body(clip) ? 1u : 1u + clip.duration_ticks);
             check(work <= 32000000, "Preview work limit exceeded.");
-            sample(rig, clip, nullptr);
+            const bool fixed = sample(rig, clip, nullptr);
             if (kept++) out.push_back(',');
             describe(out, clip);
+            if (fixed) out += ",\"pose\":true";
             out += ",\"offset\":"; number(out, row.start);
+            out += ",\"graph\":"; number(out, row.graph);
+            out += ",\"references\":[";
+            for (std::size_t i = 0; i < references.size(); ++i) {
+                if (i) out.push_back(',');
+                number(out, references[i]);
+            }
+            out.push_back(']');
             out.push_back('}');
-        } catch (const std::runtime_error&) {
-            // A deferred, unsupported or non-moving clip is not a playable entry.
+        } catch (const std::runtime_error& error) {
+            const std::string_view reason = error.what();
+            if (reason == "No enabled motion channels.") skip(row, 1);
+            else if (reason == "The selected rig does not move.") skip(row, 2);
+            else if (reason == "Unsupported clip duration, rate or dimensions.") skip(row, 3);
+            else if (reason == "Preview work limit exceeded.") skip(row, 4);
+            else if (reason == "Zero tick interval.") skip(row, 6);
+            else if (reason == "Other object tracks.") skip(row, 7);
+            else if (reason == "No tracks.") skip(row, 8);
+            else if (reason == "Event tracks only.") skip(row, 9);
+            else if (reason == "PAL ASEG: unsupported clip data gate") skip(row, 10);
+            else if (reason == "Exact bind pose.") skip(row, 11);
+            else if (reason == "Pose below precision limit.") skip(row, 12);
+            else if (reason == "Parameter tracks only.") skip(row, 13);
+            else skip(row, 5);
         }
     }
     out += "],\"skipped\":"; number(out, rows.size() - kept);
-    out.push_back('}');
+    out += ",\"notices\":["; out += notices; out += "]}";
     return out;
 }
 } // namespace

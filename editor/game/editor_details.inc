@@ -1,6 +1,39 @@
 // Inline details for SlyForge. All edits go through the level recorder.
 namespace details
 {
+const char* text(const char* nl, const char* en)
+{
+    return EditorLanguage()=="nl" ? nl : T(en);
+}
+
+void note(const std::string& message, bool accent=false)
+{
+    ImGui::PushStyleColor(ImGuiCol_Text,st::vec(accent ? st::forge::accentHover : st::forge::muted));
+    ImGui::TextWrapped("%s",message.c_str());
+    ImGui::PopStyleColor();
+}
+
+// Keep translated labels and names intact even in a narrow, docked Inspector.
+bool action(const char* id,const std::string& title,bool primary=false)
+{
+    const float wrap=std::max(1.f,ImGui::GetContentRegionAvail().x-16.f);
+    const auto size=ImGui::CalcTextSize(title.c_str(),nullptr,false,wrap);
+    if (primary) ImGui::PushStyleColor(ImGuiCol_Button,st::vec(st::forge::accentHover,.25f));
+    const bool clicked=ImGui::Button(id,{-1,std::max(ImGui::GetFrameHeight(),size.y+8.f)});
+    if (primary) ImGui::PopStyleColor();
+    const ImVec2 a=ImGui::GetItemRectMin();
+    ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(),ImGui::GetFontSize(),
+        {a.x+8.f,a.y+4.f},ImGui::GetColorU32(ImGuiCol_Text),title.c_str(),nullptr,wrap);
+    return clicked;
+}
+
+std::string metres(const glm::vec3& cm)
+{
+    if (!std::isfinite(cm.x) || !std::isfinite(cm.y) || !std::isfinite(cm.z))
+        return text("Positie niet beschikbaar","Position unavailable");
+    return Fmt("X %.3f m   Y %.3f m   Z %.3f m",cm.x*.01f,cm.y*.01f,cm.z*.01f);
+}
+
 bool icon(int id, const char* tooltip, bool active = false)
 {
     const float h = std::max(21.f, ImGui::GetFrameHeight());
@@ -19,8 +52,11 @@ bool icon(int id, const char* tooltip, bool active = false)
 // The title, icon and disclosure arrow share one keyboard-accessible hit area.
 bool section(const char* id,const char* text,int symbol,bool expanded=true)
 {
-    const float h=std::max(ImGui::GetFrameHeight()+5.f,ImGui::GetFontSize()*1.9f);
     const float w=ImGui::GetContentRegionAvail().x;
+    const float size=ImGui::GetFontSize()*1.06f;
+    const float wrap=std::max(1.f,w-52.f);
+    const auto bounds=ImGui::GetFont()->CalcTextSizeA(size,FLT_MAX,wrap,text);
+    const float h=std::max({ImGui::GetFrameHeight()+5.f,ImGui::GetFontSize()*1.9f,bounds.y+8.f});
     const auto key=ImGui::GetID(id);
     auto* storage=ImGui::GetStateStorage();
     bool open=storage->GetBool(key,expanded);
@@ -56,8 +92,7 @@ bool section(const char* id,const char* text,int symbol,bool expanded=true)
         dl->AddCircleFilled({x+5,y-1},1,gold);
     }
     else DrawSceneIcon(dl,{x-8,y-8},.8f,gold,symbol);
-    const float size=ImGui::GetFontSize()*1.06f;
-    dl->AddText(ImGui::GetFont(),size,{a.x+30,y-size*.5f},st::u32(0xF1F4FD),text);
+    dl->AddText(ImGui::GetFont(),size,{a.x+30,y-bounds.y*.5f},st::u32(0xF1F4FD),text,nullptr,wrap);
     const float right=a.x+w-13, d=open ? 2.f : -2.f;
     dl->AddLine({right-4,y+d},{right,y-d},st::u32(0x97AACD),1.4f);
     dl->AddLine({right,y-d},{right+4,y+d},st::u32(0x97AACD),1.4f);
@@ -67,10 +102,17 @@ bool section(const char* id,const char* text,int symbol,bool expanded=true)
 // Read-only metadata uses a wrapped field rather than an editable-looking combo.
 void property(const char* label,const std::string& value,float left=72.f)
 {
-    const auto pos=ImGui::GetCursorScreenPos();
     const auto width=ImGui::GetContentRegionAvail().x;
+    left=std::max(left,ImGui::CalcTextSize(label).x+10.f);
+    if (*label && left>width*.45f)
+    {
+        note(label);
+        label="";
+        left=0;
+    }
+    const auto pos=ImGui::GetCursorScreenPos();
     const float x=pos.x+left;
-    const float wrap=std::max(32.f,width-left-12.f);
+    const float wrap=std::max(1.f,width-left-12.f);
     const float h=std::max(ImGui::GetFrameHeight(),ImGui::CalcTextSize(value.c_str(),nullptr,false,wrap).y+8.f);
     auto* dl=ImGui::GetWindowDrawList();
     dl->AddText({pos.x+2,pos.y+4},st::u32(0xB9C5E1),label);
@@ -123,18 +165,75 @@ bool CEditor::DetailMatch(const char* localized, const char* english) const
 
 void CEditor::InspectorGesture(const std::string& action)
 {
-    const auto it=m_detailTestPoints.find(action);
-    if (it==m_detailTestPoints.end()) return;
+    // Only --editor-do replay reaches here. Expose actual controls and their targets
+    // so an absent control cannot turn an inspector test into a silent no-op.
+    if (action=="state")
+    {
+        PLACE pl;
+        const auto* target=m_plSel ? EditTarget(m_plSel) : nullptr;
+        const bool bound=m_plSel && FPlace(m_plSel,pl);
+        const auto w=bound ? MatWorld(pl.ploLive) : glm::mat4(1.f);
+        std::printf("editor: inspector oid=%d group=%s target=%d placement=%d world=%d remove=%d axes=%d",
+            m_plSel ? int(m_plSel->oid) : -1, GroupNameOf(m_plSel).c_str(), target ? int(target->oid) : -1,
+            bound ? (pl.fProxy ? pl.oidProxy : int(pl.ploLive->oid)) : -1,
+            int(m_detailWorld),int(m_detailTestPoints.count("remove")),int(m_detailTestPoints.count("dragx")));
+        if (bound)
+        {
+            std::printf(" matrix=");
+            for (int i=0;i<4;++i)
+                for (int k=0;k<3;++k) std::printf("%s%.9g",i || k ? "," : "",double(w[i][k]));
+        }
+        std::printf("\n");
+        if (bound && !m_plSel->paloParent && m_plSel->igrp>=0)
+        {
+            // Compare all rendered siblings, not just the edited record. Their
+            // OID and even their apparent instance ID can be identical.
+            const auto group=m_mpgroupRoots.find(m_plSel->igrp);
+            if (group!=m_mpgroupRoots.end())
+                for (std::size_t i=0;i<group->second.size();++i)
+                {
+                    LO* p=group->second[i];
+                    if (p->oid!=m_plSel->oid || p->Cid()!=m_plSel->Cid() ||
+                        FUnplacedTemplate(p) || !FHasMatrix(p)) continue;
+                    PLACE sibling;
+                    const auto world=MatWorld(p);
+                    std::printf("editor: inspector peer=%zu active=%d offset=%zu matrix=",i,int(p==m_plSel),
+                        FPlace(p,sibling) ? sibling.ibMat : std::size_t(0));
+                    for (int j=0;j<4;++j)
+                        for (int k=0;k<3;++k) std::printf("%s%.9g",j || k ? "," : "",double(world[j][k]));
+                    std::printf("\n");
+                }
+        }
+        return;
+    }
+    int spareChild=0;
+    if (m_plSel && (action=="spare" || std::sscanf(action.c_str(),"spare,%d",&spareChild)==1))
+    {
+        for (const auto& entry:m_psw->aploAll)
+            if (entry->igrp==m_plSel->igrp && FUnplacedTemplate(entry.get()) &&
+                (spareChild>0 ? entry->paloParent && entry->oid==spareChild :
+                    entry->oid==m_plSel->oid && entry->Cid()==m_plSel->Cid()))
+            {
+                SelectOnly(entry.get());
+                return;
+            }
+    }
+    const bool testPlay=action=="dragf5";
+    const auto it=m_detailTestPoints.find(testPlay ? "dragx" : action);
+    if (it==m_detailTestPoints.end()) { Status("inspector control unavailable "+action); return; }
     auto end=it->second;
-    if (action=="dragx" || action=="power" || action.find("option.")==0) end.x+=24;
+    if (testPlay) m_gizmoProbe="fieldf5";
+    if (testPlay || action=="dragx" || action=="rotatex" || action=="scalex" || action=="power" || action.find("option.")==0) end.x+=24;
     m_gesture={1,false,it->second,end,false};
     m_waitScript=12;
 }
 
 void CEditor::DrawTransformDetails(const PLACE& pl)
 {
+    const auto tr=details::text;
     const bool find = m_detailSearch[0];
-    const bool all = DetailMatch(T("Transform"),"Transform");
+    const bool all = DetailMatch(T("Transform"),"Transform") ||
+        DetailMatch("Lokaal wereld plaatsing verplaatsen draaien schalen","Local world placement move turn resize");
     const char* labels[] = {"Position","Rotation","Scale"};
     bool shown[3];
     for (int i = 0; i<3; ++i) shown[i] = all || DetailMatch(T(labels[i]),labels[i]);
@@ -143,46 +242,78 @@ void CEditor::DrawTransformDetails(const PLACE& pl)
     const bool path=selected!=m_mpobj.end() && selected->second.ipath>=0;
     if (!find && !details::section(path ? "##pathTransform" : "##transform",T("Transform"),101,!path)) return;
 
-    const auto local=MatPlace(pl);
+    // Some attachments are loaded as world transforms, but their saved values
+    // are relative to the parent. Convert in both directions at this boundary.
+    const auto load=m_mpLoadParent.find(pl.ploLive);
+    const bool attached=!pl.fProxy && load!=m_mpLoadParent.end();
+    const glm::mat4 parent=attached ? load->second.P : glm::mat4(1.f);
+    if (attached && !details::Basis(parent).regular)
+    {
+        details::note(tr("Herstel eerst de schaal van het bovenliggende object.","Restore the parent object's scale first."));
+        return;
+    }
+    const glm::mat4 local=attached ? glm::inverse(parent)*MatPlace(pl) : MatPlace(pl);
     const auto world=MatWorld(pl.ploLive);
     const auto base=m_loadedTransform.find(pl.ibMat);
     const bool hasBase=base!=m_loadedTransform.end();
-    const bool invertible=std::abs(glm::determinant(glm::mat3(local))) > 1.e-10f &&
-                          std::abs(glm::determinant(glm::mat3(world))) > 1.e-10f;
-    const bool canSwitch=invertible && !pl.fProxy;
-    const auto space = [&](const char* title, bool selected) {
+    const bool canSwitch=details::Basis(local).regular && details::Basis(world).regular;
+    const auto space = [&](const char* title, const char* key, bool selected) {
         if (selected) ImGui::PushStyleColor(ImGuiCol_Button,st::vec(st::forge::accentHover,.32f));
         const bool pressed=ImGui::Button(title);
         if (selected) ImGui::PopStyleColor();
+        if (m_fScripted && ImGui::IsItemVisible()) m_detailTestPoints[key]=details::center();
         return pressed;
     };
+    if (!ImGui::GetStateStorage()->GetBool(ImGui::GetID("##spaceSet")))
+    {
+        m_detailWorld=true;
+        ImGui::GetStateStorage()->SetBool(ImGui::GetID("##spaceSet"),true);
+    }
+    const auto localLabel=pl.fProxy ? tr("Lokaal · plaatsing","Local · placement") : T("Local");
     if (canSwitch)
     {
-        if (space(T("Local"), !m_detailWorld)) m_detailWorld=false;
+        if (space(T("World"),"world",m_detailWorld)) m_detailWorld=true;
         ImGui::SameLine();
-        if (space(T("World"), m_detailWorld)) m_detailWorld=true;
+        if (space(localLabel,"local",!m_detailWorld)) m_detailWorld=false;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s",pl.fProxy ?
+            tr("Lokale waarden van deze plaatsing. Het gedeelde model blijft intact.",
+               "Local values for this placement. The shared model stays intact.") :
+            tr("Ten opzichte van het bovenliggende object.","Relative to the parent object."));
     }
-    else ImGui::TextDisabled("%s",pl.fProxy ? T("Placement (instance)") : T("Local"));
-    ImGui::SameLine();
+    else details::note(tr("Ongeldige schaal. Wereldcoördinaten zijn niet bewerkbaar.",
+                          "Invalid scale. World coordinates cannot be edited."));
+    if (canSwitch && ImGui::GetItemRectMax().x+ImGui::GetFrameHeight()+6.f <
+                     ImGui::GetCursorScreenPos().x+ImGui::GetContentRegionAvail().x) ImGui::SameLine();
     if (details::icon(m_detailUniform ? 19 : 20,T("Link scale axes"),m_detailUniform)) m_detailUniform=!m_detailUniform;
-    if (pl.fProxy) ImGui::TextWrapped("%s %d",T("Proxy"),pl.oidProxy);
+    if (m_fScripted && ImGui::IsItemVisible()) m_detailTestPoints["uniform"]=details::center();
     const bool global=canSwitch && m_detailWorld;
     const auto m=global ? world : local;
-    const auto initial=hasBase ? (global ? world*glm::inverse(local)*base->second : base->second) : m;
+    // A proxy multiplies the model on the left. An ordinary parent is on the
+    // other side of local. Mixing those orders moves off-centre instances on reset.
+    glm::mat4 initial=hasBase ? base->second : m;
+    if (hasBase && attached && global) initial=parent*initial;
+    if (hasBase && global && !attached && world!=local)
+    {
+        const auto inverse=glm::inverse(glm::dmat4(local));
+        initial=glm::mat4(pl.fProxy ? glm::dmat4(initial)*inverse*glm::dmat4(world) :
+                                      glm::dmat4(world)*inverse*glm::dmat4(initial));
+    }
     const details::Basis b(m), original(initial);
     const float width=ImGui::GetContentRegionAvail().x;
     const float button=std::max(21.f,ImGui::GetFrameHeight());
     float left=0.f;
     for (const char* name:labels) left=std::max(left,ImGui::CalcTextSize(T(name)).x);
     left+=6.f;
-    const float gap=3.f, cell=std::floor((width-left-button-3*gap)/3.f);
+    const bool stack=width-left-button-9.f < 3*ImGui::CalcTextSize("X -123.45 m").x;
+    const float gap=3.f, cell=std::floor((width-(stack ? 0.f : left)-button-3*gap)/3.f);
     const ImU32 axisColour[]={IM_COL32(242,112,124,255),IM_COL32(106,202,143,255),IM_COL32(105,166,245,255)};
     const char* axes[]={"X","Y","Z"};
     const char* units[]={"m","°",""};
     glm::vec3 fields[]={glm::vec3(m[3])*.01f,b.angles,b.length};
     for (int i=0;i<3;++i) if (fields[1][i]==0.f) fields[1][i]=0.f; // avoid displaying -0.0°
     glm::mat4 edited=m;
-    bool dirty=false,commit=false;
+    bool dirty=false,commit=false,active=false,translationOnly=true;
+    ImGui::PushID(pl.ploLive);
     for (int row=0; row<3; ++row)
     {
         if (!shown[row]) continue;
@@ -190,7 +321,7 @@ void CEditor::DrawTransformDetails(const PLACE& pl)
         const float rowX=ImGui::GetCursorPosX();
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(T(labels[row]));
-        ImGui::SameLine(rowX+left);
+        if (!stack) ImGui::SameLine(rowX+left);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{1.f,4.f});
         const bool editable=(row==0 && !pl.fProxy) || b.regular;
         ImGui::BeginDisabled(!editable);
@@ -213,13 +344,19 @@ void CEditor::DrawTransformDetails(const PLACE& pl)
             if (ImGui::CalcTextSize(Fmt(format,before).c_str()).x>field-4) format="%.1f";
             if (ImGui::CalcTextSize(Fmt(format,before).c_str()).x>field-4) format="%.3g";
             const bool changed=ImGui::DragFloat("##axis",&fields[row][axis],speed,0,0,format,ImGuiSliderFlags_NoRoundToFormat);
-            commit |= ImGui::IsItemDeactivatedAfterEdit();
-            if (m_fScripted && row==0 && axis==0 && ImGui::IsItemVisible()) m_detailTestPoints["dragx"]=details::center();
+            const bool released=ImGui::IsItemDeactivatedAfterEdit();
+            active |= ImGui::IsItemActive();
+            if ((changed || released) && row!=0) translationOnly=false;
+            commit |= released;
+            if (m_fScripted && editable && axis==0 && ImGui::IsItemVisible())
+                m_detailTestPoints[row==0 ? "dragx" : row==1 ? "rotatex" : "scalex"]=details::center();
             const auto a=ImGui::GetItemRectMin(), z=ImGui::GetItemRectMax();
             dl->AddLine({a.x+2,z.y-1},{z.x-2,z.y-1},axisColour[axis],1.6f);
             if (ImGui::IsItemHovered() || ImGui::IsItemActive())
                 ImGui::SetTooltip("%s %s   %.5g %s\n%s", T(labels[row]),axes[axis],fields[row][axis],units[row],T("Drag or Ctrl-click to type"));
-            if (changed && std::isfinite(fields[row][axis]))
+            if (changed && !std::isfinite(fields[row][axis]))
+                Status(tr("Vul een geldig getal in.","Enter a finite number."));
+            else if (changed)
             {
                 if (row==0) edited[3][axis]=fields[row][axis]*100.f;
                 if (row==1)
@@ -230,7 +367,11 @@ void CEditor::DrawTransformDetails(const PLACE& pl)
                 }
                 if (row==2)
                 {
-                    const auto scale=std::clamp(std::abs(fields[row][axis]),.001f,100.f);
+                    const auto requested=std::abs(fields[row][axis]);
+                    const auto scale=std::clamp(requested,.001f,100.f);
+                    if (requested!=scale || std::signbit(before)!=std::signbit(fields[row][axis]))
+                        Status(tr("Schaal van 0,001 tot 100. Gebruik Spiegelen voor de andere richting.",
+                                  "Scale ranges from 0.001 to 100. Use Mirror to flip the axis."));
                     const auto ratio=scale/std::abs(before);
                     for (int i=0;i<3;++i) if (axis==i || m_detailUniform) edited[i]=m[i]*ratio;
                 }
@@ -241,29 +382,62 @@ void CEditor::DrawTransformDetails(const PLACE& pl)
         ImGui::PopStyleVar();
         ImGui::SameLine(0,gap);
         ImGui::BeginDisabled(!hasBase || (row!=0 && !original.regular));
-        if (details::icon(18,T("Restore this row to its value when the level loaded")))
+        if (details::icon(18,hasBase ? T("Restore this row to its value when the level loaded") :
+            tr("Oorspronkelijke waarde ontbreekt. Gebruik Ctrl+Z voor de laatste wijziging.",
+               "Original value unavailable. Press Ctrl+Z to undo the last change.")))
         {
             if (row==0) edited[3]=initial[3];
             if (row==1) for (int i=0;i<3;++i)
                 edited[i]=glm::vec4(original.rotation*glm::transpose(b.rotation)*glm::vec3(m[i]),0);
             if (row==2) for (int i=0;i<3;++i) edited[i]=m[i]*(original.length[i]/b.length[i]);
             dirty=commit=true;
+            translationOnly=row==0;
         }
-        if (m_fScripted && row==0 && ImGui::IsItemVisible()) m_detailTestPoints["reset"]=details::center();
+        if (m_fScripted && editable && hasBase && ImGui::IsItemVisible())
+            m_detailTestPoints[row==0 ? "reset" : row==1 ? "rotation.reset" : "scale.reset"]=details::center();
         ImGui::EndDisabled();
         ImGui::EndDisabled();
         ImGui::PopID();
     }
+    ImGui::PopID();
     if (dirty)
     {
+        // Avoid rebuilding a basis for a translation. A lamp in world space
+        // must retain every original byte except the edited coordinate.
+        bool applyWorld=global && world!=local;
+        if (applyWorld && !attached && glm::mat3(edited)==glm::mat3(world))
+        {
+            glm::dvec3 delta=glm::dvec3(edited[3])-glm::dvec3(world[3]);
+            if (!pl.fProxy && glm::mat3(local)!=glm::mat3(world))
+                delta=glm::dmat3(local)*(glm::inverse(glm::dmat3(world))*delta);
+            edited=local;
+            for (int i=0;i<3;++i)
+                if (delta[i]!=0.) edited[3][i]=float(double(local[3][i])+delta[i]);
+            applyWorld=false;
+        }
+        else if (!global && attached) edited=parent*edited;
         float values[12];
         if (FBytesFromMat(edited,values))
         {
-            if (global) SetPlaceWorld(pl,edited);
+            if (applyWorld) SetPlaceWorld(pl,edited);
             else SetPlace(pl,edited);
         }
+        else
+        {
+            m_detailPreviewFrame=-1;
+            ReapplyFromParts();
+            Status(tr("Ongeldige waarde. De vorige plaatsing is hersteld.","Invalid value. The previous placement was restored."));
+            return;
+        }
     }
-    if (commit && !FRecordPlace(pl,std::string(T("Transform"))+"  "+NameOfObject(pl.ploLive))) ReapplyFromParts();
+    if (commit) m_detailPreviewFrame=-1;
+    else if (active && (dirty || m_detailPreviewFrame>=0)) m_detailPreviewFrame=ImGui::GetFrameCount();
+    if (commit && !FRecordPlace(pl,std::string(T("Transform"))+"  "+NameOfObject(pl.ploLive),translationOnly))
+    {
+        ReapplyFromParts();
+        Status(tr("Deze wijziging kon niet worden opgeslagen. Kies een bewerkbare plaatsing.",
+                  "Could not save this change. Choose an editable placement."));
+    }
 }
 
 void CEditor::DrawSceneDetails(LO* plo)
@@ -290,24 +464,55 @@ void CEditor::DrawSceneDetails(LO* plo)
     }
     const bool multi=m_asel.size()>1;
     const bool guard=FIsLoDerivedFrom(plo,sly3::CID_GUARD);
-    const auto tr=[](const char* nl,const char* en) { return EditorLanguage()=="nl" ? nl : T(en); };
+    const auto tr=details::text;
     const auto type=TypeOfLo(plo);
     const auto& info=InfoOfType(type);
-    const auto title=multi ? std::to_string(m_asel.size())+" "+T("objects selected") : NameOfObject(plo);
-    const auto groupName=multi ? std::string() : GroupNameOf(plo);
-    const auto caption=multi ? NameOfObject(plo) : groupName.empty() ? std::string(T(info.name)) : groupName;
+    LO* root=plo;
+    while (root->paloParent) root=root->paloParent;
+    const auto stream=m_psw->mpproxy.find(plo);
+    const bool loadPoint=stream!=m_psw->mpproxy.end();
+    const int group=loadPoint ? stream->second.iwe : root->igrp;
+    const auto groupName=DisplayGroupName(group>=0 && group<int(m_psw->awe.size()) ? m_psw->awe[group].StrName() : GroupNameOf(root));
+    const bool spare=FUnplacedTemplate(plo);
+    const bool spire=plo->Cid()==EDCID(0x27);
+    LO* owner=EditTarget(plo);
+    PLACE pl;
+    const bool located=FPlace(plo,pl);
+    std::string placementPart;
+    std::size_t placementOffset=0;
+    const bool saved=located && !spare && pl.ploLive==plo && owner==plo && FHasMatrix(plo) &&
+        FLocate(pl.ibMat,48,placementPart,placementOffset);
+    const auto title=multi ? std::to_string(m_asel.size())+" "+T("objects selected") :
+        spire ? std::string(tr("Landingspunt voor Sly","Landing point for Sly")) : NameOfObject(plo);
+    const auto caption=multi ? NameOfObject(plo) : groupName.empty() ? std::string(T(info.name)) : PrettyGroupName(groupName);
     const int icon=multi ? 13 : type==OT_Light ? 6 : type==OT_Water ? 7 : info.vg==VG_Characters ? 5 :
         info.vg==VG_Triggers ? 23 : info.vg==VG_Cameras ? 25 : info.vg==VG_Sound ? 24 : info.vg==VG_Paths ? 26 : 22;
     const auto at=ImGui::GetCursorScreenPos();
     SceneMarkerIcon(ImGui::GetWindowDrawList(),{at.x+3,at.y+2},.95f,st::u32(0xADC0E2),icon);
     details::property("",title,31.f);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s  #%d",title.c_str(),T(info.name),plo->oid);
-    details::property(multi ? T("Primary") : groupName.empty() ? T("Type") : T("Group"),caption,64.f);
+    if (multi || caption!=title)
+        details::property(multi ? T("Primary") : groupName.empty() ? T("Type") : T("Group"),caption,64.f);
+    else details::property(T("Type"),T(info.name),64.f);
+    if (ImGui::IsItemHovered() && !groupName.empty()) ImGui::SetTooltip("%s",groupName.c_str());
     auto anchor=[&](const char* key) { if (m_fScripted && ImGui::IsItemVisible()) m_detailTestPoints[key]=details::center(); };
-    PLACE pl;
-    const bool saved=FPlace(plo,pl);
+    const auto ownPlacement=[&](LO* object) {
+        PLACE p;
+        return object && !FUnplacedTemplate(object) && EditTarget(object)==object &&
+            FHasMatrix(object) && FPlace(object,p) && p.ploLive==object && p.iobjrec>=0;
+    };
+    const bool independent=multi ? std::all_of(m_asel.begin(),m_asel.end(),ownPlacement) &&
+        PlacesOfSelection().size()==m_asel.size() : saved && pl.iobjrec>=0;
+    const bool removable=multi ? independent && TreeCanDelete() : CanRemove(plo) && !spare && (!owner || owner==plo);
+    const bool canFrame=multi ? std::any_of(m_asel.begin(),m_asel.end(),[&](LO* p) {
+        return TreeCanFrame(p) && !FHidden(p);
+    }) : TreeCanFrame(plo) && !FHidden(plo) && (saved || (owner && FHasMatrix(owner)) || glm::length(PosWorld(plo))>.01f);
+    const auto pickPlacement=multi ?
+        tr("Kies afzonderlijke plaatsingen om de hele selectie te bewerken.",
+           "Select independent placements to edit the entire selection.") :
+        tr("Kies eerst een bewerkbare plaatsing.","Choose an editable placement first.");
     const float side=std::max(21.f, ImGui::GetFrameHeight());
-    if (!multi && FHasMatrix(plo))
+    if (!multi && !spare && FHasMatrix(plo))
     {
         bool shown=!FHidden(plo);
         const bool disabled=!shown && !m_setHidden.count(KeyOfLo(plo));
@@ -320,21 +525,31 @@ void CEditor::DrawSceneDetails(LO* plo)
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("%s",tr("Alleen in de editor. Alt+H toont alles.","Editor only. Alt+H shows everything."));
+            ImGui::SetTooltip("%s",disabled ? tr("Verborgen door een filter of bovenliggend object. Gebruik Alt+H.",
+                "Hidden by a filter or parent. Press Alt+H.") :
+                tr("Alleen in de editor. Alt+H toont alles.","Editor only. Alt+H shows everything."));
         const int count=(type==OT_Water || type==OT_Light || type==OT_Sound) ? 6 : 5;
         if (ImGui::GetContentRegionAvail().x>=ImGui::GetItemRectSize().x+count*(side+5))
             ImGui::SameLine(ImGui::GetCursorPosX()+ImGui::GetContentRegionAvail().x-count*(side+5)+5);
     }
-    if (details::icon(10,T("Focus selection (F)"))) FrameSelected();
-    anchor("frame");
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!saved);
-    const bool duplicate=details::icon(11,T("Duplicate selection (Ctrl+D)"));
-    ImGui::SameLine();
-    const bool copy=details::icon(15,T("Copy"));
+    ImGui::BeginDisabled(!canFrame);
+    if (details::icon(10,canFrame ? T("Focus selection (F)") : !multi && !spare && FHidden(plo) ?
+        tr("Gebruik Alt+H om de selectie te tonen.","Press Alt+H to show the selection.") : pickPlacement)) FrameSelected();
+    if (canFrame) anchor("frame");
     ImGui::EndDisabled();
     ImGui::SameLine();
-    const bool remove=details::icon(12,T("Delete"));
+    ImGui::BeginDisabled(!independent);
+    const bool duplicate=details::icon(11,independent ? T("Duplicate selection (Ctrl+D)") : pickPlacement);
+    if (independent) anchor("duplicate");
+    ImGui::SameLine();
+    const bool copy=details::icon(15,independent ? T("Copy") : pickPlacement);
+    if (independent) anchor("copy");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!removable);
+    const bool remove=details::icon(12,removable ? T("Delete") : pickPlacement);
+    if (removable) anchor("remove");
+    ImGui::EndDisabled();
     if (duplicate) { DuplicateSelection(); return; }
     if (copy) CopySelection();
     if (remove) { DeleteSelection(); return; }
@@ -374,11 +589,167 @@ void CEditor::DrawSceneDetails(LO* plo)
     const EditorCleanup scroll{[] { ImGui::EndChild(); }};
     if (!visible) return;
     if (resetScroll) ImGui::SetScrollY(0);
+    const auto sharedKey=ImGui::GetID("##editSharedSource");
+    if (changedObject) ImGui::GetStateStorage()->SetBool(sharedKey,false);
+    const float resultsStart=ImGui::GetCursorPosY();
+    const auto reveal=[&](LO* object) {
+        m_outFilter[0]=0;
+        m_outType=-1;
+        m_treeScope=0;
+        SelectOnly(object);
+        m_fOutScroll=true;
+        if (FUnplacedTemplate(object))
+            Status(tr("Sjabloon geselecteerd. Kies een plaatsing om het level te wijzigen.",
+                      "Template selected. Choose a placement to change the level."));
+        else if (FHasMatrix(object)) FrameSelected();
+        else Status(NameOfObject(object));
+    };
+    const auto highlight=[&](LO* object) {
+        if (!ImGui::IsItemHovered() || !FHasMatrix(object) || FUnplacedTemplate(object)) return;
+        ImVec2 point;
+        if (!FProject(PosWorld(object),point) || !FViewContains(point)) return;
+        auto* dl=ImGui::GetForegroundDrawList();
+        dl->PushClipRect(m_forgeLayout.viewport.min,m_forgeLayout.viewport.max,true);
+        dl->AddCircle(point,10.f,st::u32(0x0B0F1C),22,5.f);
+        dl->AddCircle(point,10.f,st::u32(st::forge::accentHover),22,2.f);
+        dl->PopClipRect();
+    };
+    LO* parent=plo->paloParent;
+    if (!parent)
+        if (const auto load=m_mpLoadParent.find(plo); load!=m_mpLoadParent.end()) parent=load->second.ploParent;
+    const bool context=!search || DetailMatch("Bron plaatsing locatie bovenliggend onderdeel sjabloon groep",
+        "Source placement location parent part template group") || DetailMatch(groupName.c_str(),title.c_str()) ||
+        (!saved && DetailMatch("Positie transformeren rotatie schaal wereld lokaal","Position transform rotation scale world local"));
+    if (!multi && context)
+    {
+        if (spare)
+            details::note(plo==root ? tr("Reservemodel · kies een plaatsing om die te bewerken.",
+                                         "Spare model · choose a placement to edit it.") :
+                                      tr("Onderdeel van een reservemodel. Kies eerst een plaatsing.",
+                                         "Part of a spare model. Choose a placement first."),true);
+        else if (loadPoint)
+            details::note(tr("Hier kan het spel het model laten verschijnen.",
+                             "The game can show the model here."),true);
+        else if (!saved && FHasMatrix(plo))
+            details::note(owner && owner!=plo ?
+                tr("Dit onderdeel beweegt mee met de plaatsing.","This part moves with its placement.") :
+                tr("Geen afzonderlijke positie opgeslagen. Kies een plaatsing of bekijk de bron.",
+                   "No separate position is saved. Choose a placement or inspect the source."),true);
+        if (spire) ImGui::TextWrapped("%s",tr("Sly kan hier landen en zijn evenwicht bewaren.",
+                                              "Sly can land and balance here."));
+        if (!saved && FHasMatrix(plo))
+        {
+            if (spare && plo->paloParent)
+                details::property(tr("Lokaal","Local"),details::metres(glm::vec3(MatLocal(plo)[3])));
+            else if (!spare && ((owner && owner!=plo) || glm::length(PosWorld(plo))>.01f))
+                details::property(T("World"),details::metres(PosWorld(plo)));
+        }
+        if (parent && parent!=plo && (parent!=owner || saved || spare))
+        {
+            const auto name=std::string(tr("Bovenliggend","Parent"))+"  ·  "+NameOfObject(parent);
+            if (details::action("##parent",name)) { reveal(parent); return; }
+            anchor("parent");
+            highlight(parent);
+        }
+        if (owner && owner!=plo && !spare)
+        {
+            const auto name=std::string(tr("Plaatsing bewerken","Edit placement"))+"  ·  "+NameOfObject(owner);
+            if (details::action("##editOwner",name,true)) { reveal(owner); return; }
+            anchor("owner");
+            highlight(owner);
+        }
+        // A spare row is a pool member, not the next location in the file.
+        // Its model OID may also exist in other groups. Join streaming points
+        // by their exact target group and ordinary instances by their root.
+        if ((spare || !owner || loadPoint || (saved && pl.fProxy)) && group>=0 && group<int(m_psw->awe.size()))
+        {
+            struct Location { LO* object; std::size_t offset; bool streamed; };
+            std::vector<Location> choices;
+            std::set<std::size_t> matrices;
+            const auto add=[&](LO* p,bool streamed) {
+                PLACE location;
+                std::string part;
+                std::size_t offset=0;
+                if (!p || FUnplacedTemplate(p) || !FHasMatrix(p) || EditTarget(p)!=p ||
+                    !FPlace(p,location) || location.ploLive!=p || !FLocate(location.ibMat,48,part,offset) ||
+                    !matrices.insert(location.ibMat).second) return;
+                choices.push_back({p,location.ibMat,streamed});
+            };
+            if (const auto roots=m_mpgroupRoots.find(group); roots!=m_mpgroupRoots.end())
+                for (auto* p:roots->second)
+                    if ((loadPoint && p->oidInstance>=0) || (p->oid==root->oid && p->Cid()==root->Cid())) add(p,false);
+            for (const auto& pair:m_psw->mpproxy)
+                if (pair.second.iwe==group) add(pair.first,true);
+            std::sort(choices.begin(),choices.end(),[](const auto& a,const auto& b){
+                return a.streamed!=b.streamed ? !a.streamed : a.offset<b.offset;
+            });
+            LO* selected=nullptr;
+            const auto current=std::find_if(choices.begin(),choices.end(),[&](const auto& c){
+                return saved && c.offset==pl.ibMat;
+            });
+            if (m_fScripted && changedObject)
+                std::printf("editor: inspector locations=%zu group=%s current=%d\n",choices.size(),groupName.c_str(),
+                    current==choices.end() ? 0 : int(current-choices.begin())+1);
+            if (saved && choices.size()<2)
+                details::note(tr("Alleen deze plaatsing","This placement only"),true);
+            else if (choices.empty())
+                details::note(tr("Geen bewerkbare plaatsing in deze groep. Zoek in de inventaris naar een plaatsbaar model.",
+                                 "No editable placement in this group. Find a placeable model in the inventory."));
+            else
+            {
+                const auto label=current==choices.end() ?
+                    Fmt(tr("Plaatsing kiezen (%zu)","Choose placement (%zu)"),choices.size()) :
+                    Fmt(tr("Plaatsing %zu van %zu","Placement %zu of %zu"),std::size_t(current-choices.begin())+1,choices.size());
+                ImGui::SetNextItemWidth(-1);
+                ImGui::SetNextWindowSizeConstraints({ImGui::GetContentRegionAvail().x,0.f},
+                    {std::max(240.f,ImGui::GetContentRegionAvail().x),ImGui::GetIO().DisplaySize.y*.62f});
+                const bool open=ImGui::BeginCombo("##locations",label.c_str(),ImGuiComboFlags_HeightLarge);
+                if (!open) anchor("placements");
+                if (!open && ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s",tr("Elke plaatsing in deze groep heeft een eigen positie, rotatie en schaal.",
+                                              "Each placement in this group has its own position, rotation and scale."));
+                if (open)
+                {
+                    for (std::size_t i=0;i<choices.size();++i)
+                    {
+                        const auto& choice=choices[i];
+                        ImGui::PushID(int(i));
+                        const auto kind=choice.streamed ? tr("Laadpunt","Load point") : tr("Plaatsing","Placement");
+                        const auto description=Fmt("%zu  ·  %s  ·  %s\n%s",i+1,kind,
+                            NameOfObject(choice.object).c_str(),details::metres(PosWorld(choice.object)).c_str());
+                        if (details::action("##location",description,saved && choice.offset==pl.ibMat))
+                        { selected=choice.object; ImGui::CloseCurrentPopup(); }
+                        if (!i) anchor("placement.first");
+                        if (m_fScripted) anchor(("placement."+std::to_string(i+1)).c_str());
+                        highlight(choice.object);
+                        ImGui::PopID();
+                    }
+                    ImGui::EndCombo();
+                }
+                if (selected) { reveal(selected); return; }
+            }
+        }
+        if (!saved && (spare || (!owner && !loadPoint)) && !groupName.empty())
+        {
+            if (details::action("##inventory",tr("Zoek groep in inventaris","Find group in inventory")))
+            {
+                m_tab=6;
+                m_fDockOpen=true;
+                m_paletteAdvanced=false;
+                m_paletteArea=-1;
+                m_paletteSource=0;
+                std::snprintf(m_filterCreate,sizeof(m_filterCreate),"%s",groupName.c_str());
+            }
+            anchor("inventory");
+        }
+    }
     if (multi)
     {
         if (!search && ImGui::CollapsingHeader(TL("Selection","sel").c_str(),ImGuiTreeNodeFlags_DefaultOpen))
         {
-            ImGui::TextWrapped("%s",T("Offset"));
+            if (!independent) details::note(pickPlacement);
+            ImGui::BeginDisabled(!independent);
+            ImGui::TextWrapped("%s (cm)",T("Offset"));
             auto* store=ImGui::GetStateStorage();
             const auto key=ImGui::GetID("offset");
             float off[3]={store->GetFloat(key),store->GetFloat(key+1),store->GetFloat(key+2)};
@@ -387,6 +758,7 @@ void CEditor::DrawSceneDetails(LO* plo)
                 for(int i=0;i<3;++i) store->SetFloat(key+i,off[i]);
             if (ImGui::Button(T("Move all"),{-1,0})) ArrangeSelection(Arrangement::Move,0,{off[0],off[1],off[2]});
             DrawArrangement();
+            ImGui::EndDisabled();
             const auto half=std::floor((ImGui::GetContentRegionAvail().x-6)/2);
             if (ImGui::Button(T("Hide"),{half,0})) { HideSelection(true); return; }
             ImGui::SameLine();
@@ -401,7 +773,7 @@ void CEditor::DrawSceneDetails(LO* plo)
     // the same options through their clone link. Keep this read-only source
     // separate from the instance used for transforms, scripts and links.
     const EDOBJ* guardData=po;
-    const bool guardProxy=guard && !multi && saved && pl.fProxy && !plo->paloParent;
+    const bool guardProxy=guard && !multi && located && pl.fProxy && !plo->paloParent;
     if (guardProxy && !guardData)
     {
         const auto record=[&](LO* src)->const EDOBJ* {
@@ -440,7 +812,7 @@ void CEditor::DrawSceneDetails(LO* plo)
         const bool linked=synced && liveScriptLink.state>0;
         const bool manual=linked && liveScriptLink.state==2;
         const auto request=[&](const char* action) {
-            if (synced && !WriteSceneIndicator(ce::pathOf(m_eo.sdkDirectory),"actor-request.json", {
+            if (!synced || !WriteSceneIndicator(ce::pathOf(m_eo.sdkDirectory),"actor-request.json", {
                     {"epoch",m_sdkSceneEpoch},{"id",row},{"oid",plo->oid},{"instance",plo->oidInstance},{"action",action}}))
                 Status(tr("Scriptverzoek mislukt.","Could not send script request."));
         };
@@ -468,7 +840,10 @@ void CEditor::DrawSceneDetails(LO* plo)
             ImGui::EndCombo();
         }
         anchor("behavior");
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        if (!synced && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s",tr("Studio synchroniseert de selectie. Selecteer het object opnieuw als dit duurt.",
+                "Studio is syncing this selection. Reselect the object if it stays unavailable."));
+        else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("%s  #%d\n%s",tr("Plaatsing","Placement"),objectId,
                 guard ? tr("De bewaker gebruikt zijn eigen AI. C++ voegt gedrag toe voor dit exemplaar.",
                            "This guard uses its own AI. C++ adds behavior to this instance.")
@@ -482,21 +857,42 @@ void CEditor::DrawSceneDetails(LO* plo)
         ImGui::EndDisabled();
     }
 #endif
-    if (saved)
+    if (saved && (!multi || independent))
     {
         DrawTransformDetails(pl);
-        if (!search && pl.fProxy && type!=OT_Breakable && ImGui::Button(T("Make unique")))
+        if (!multi && pl.fProxy && type!=OT_Breakable &&
+            (!search || DetailMatch("Uniek losmaken gedeeld","Make unique shared instance")))
         {
-            std::string why;
-            if (!FMakeUnique(plo,why)) Status(why);
-            return;
+            ImGui::PushID(plo);
+            const EditorCleanup uniqueId{[] { ImGui::PopID(); }};
+            ImGui::BeginDisabled(!removable);
+            if (ImGui::Button(T("Make unique"))) ImGui::OpenPopup("##separate");
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s",removable ?
+                    tr("Maak een zelfstandige kopie om de inhoud aan te passen. Voor verplaatsen is dit niet nodig.",
+                       "Create an independent copy to edit its content. Moving it already affects only this placement.") :
+                    tr("Kies een afzonderlijke plaatsing die kan worden vervangen.",
+                       "Choose a single placement that can be replaced."));
+            if (removable) anchor("unique.open");
+            ImGui::EndDisabled();
+            if (ImGui::BeginPopup("##separate"))
+            {
+                const EditorCleanup popup{[] { ImGui::EndPopup(); }};
+                ImGui::PushTextWrapPos(300.f);
+                ImGui::TextUnformatted(tr("Deze plaatsing wordt vervangen door losse objecten. Specifieke instellingen van de plaatsing gaan verloren. Ctrl+Z herstelt de wijziging.",
+                    "This replaces the placement with independent objects. Placement-specific options will be lost. Ctrl+Z restores the original."));
+                ImGui::PopTextWrapPos();
+                if (ImGui::Button(T("Make unique")) && removable)
+                {
+                    ImGui::CloseCurrentPopup();
+                    std::string why;
+                    if (!FMakeUnique(plo,why)) Status(std::string(tr("Kon geen aparte kopie maken. ","Could not make a separate copy. "))+why);
+                    return;
+                }
+                ImGui::SameLine();
+                if (ImGui::Button(T("Cancel"))) ImGui::CloseCurrentPopup();
+            }
         }
-    }
-    else if (FHasMatrix(plo) && (DetailMatch(T("Transform"),"Transform") || DetailMatch(T("Position"),"Position")))
-    {
-        const auto p=PosWorld(plo);
-        ImGui::TextWrapped(T("World position  %.1f, %.1f, %.1f"),p.x,p.y,p.z);
-        ImGui::TextWrapped("%s",T("Placed at run time: not stored in the world file."));
     }
     if (!search)
     {
@@ -504,7 +900,7 @@ void CEditor::DrawSceneDetails(LO* plo)
             if (ImGui::Button(type==OT_Job ? T("Play this job") : T("Play from this task"))) PlayTestAt(task,nullptr,0);
     }
 #if EDFEAT_OPTIONS
-    if (type==OT_Breakable && DrawBreakDetails(plo,pl,po)) return;
+    if (type==OT_Breakable && saved && DrawBreakDetails(plo,pl,po)) return;
     DrawLightDetails(plo,po);
     if (type==OT_Water && plo->Cid()==EDCID(0x59) && (DetailMatch(T("Water current"),"Water current") ||
         DetailMatch(T("Speed"),"Speed") || DetailMatch(T("Heading"),"Heading") || DetailMatch("flow","928")) &&
@@ -525,10 +921,11 @@ void CEditor::DrawSceneDetails(LO* plo)
         {
             const auto& parts=model->pglobset->aglob;
             std::vector<unsigned> shaders;
-            std::size_t triangles=0;
+            std::size_t triangles=0, vertices=0;
             for (const auto& part:parts)
             {
                 triangles+=part.aindex.size()/3;
+                vertices+=part.avtx.size();
                 for (const auto& surface:part.asubglob)
                 {
                     if (!surface.indexCount) continue;
@@ -536,28 +933,30 @@ void CEditor::DrawSceneDetails(LO* plo)
                         shaders.push_back(surface.ishdFile);
                 }
             }
-            details::property("Mesh",Fmt("%zu %s",triangles,tr("driehoeken","triangles")));
+            details::property("Mesh",Fmt("%zu %s  ·  %zu %s",triangles,tr("driehoeken","triangles"),vertices,tr("punten","vertices")));
             if (!shaders.empty())
             {
-                auto material=Fmt("Shader %u",shaders.front());
-                if (shaders.size()>1) material+=Fmt("   +%zu",shaders.size()-1);
-                details::property(tr("Materiaal","Material"),material);
-                if (ImGui::IsItemHovered())
+                details::property(tr("Materiaal","Material"),shaders.size()==1 ?
+                    Fmt("Shader %u",shaders.front()) : Fmt("%zu shaders",shaders.size()));
+                if (shaders.size()>1 && details::section("##meshShaders",tr("Bronmaterialen","Source materials"),13,false))
                 {
                     std::string list;
                     for (unsigned shader:shaders) list+=(list.empty() ? "" : ", ")+std::to_string(shader);
-                    ImGui::BeginTooltip();
-                    ImGui::PushTextWrapPos(340);
-                    ImGui::Text("%s  %s",tr("Bronshaders","Source shaders"),list.c_str());
-                    ImGui::PopTextWrapPos();
-                    ImGui::EndTooltip();
+                    ImGui::TextWrapped("%s  %s",tr("Bronshaders","Source shaders"),list.c_str());
                 }
             }
             if (m_fLibraryRun && !m_eo.sdkDirectory.empty() && FCanEditSdkModel(plo))
             {
-                if (ImGui::Button(tr("Model bewerken","Edit model"),{-1,0})) RequestSdkModelEdit(plo);
+                const bool shared=spare || (located && pl.fProxy) || plo->ploCloneOf || plo->oidInstance>=0;
+                if (shared) details::note(tr("Een modelwijziging geldt voor alle plaatsingen van deze bron.",
+                                             "Model changes affect every placement that uses this source."));
+                if (details::action("##modelEdit",shared ? tr("Gedeeld model bewerken","Edit shared model") :
+                    tr("Model bewerken","Edit model"))) RequestSdkModelEdit(plo);
                 anchor("model.edit");
             }
+            else if (shaders.size()>1 || !saved)
+                details::note(tr("Modelbewerking vereist een opgeslagen, statisch model met één shader.",
+                                 "Model editing requires a saved static model with one shader."));
         }
         const auto* physics=guardProxy ? guardData : po;
         if (model && physics && physics->isoes>=0 && !model->asoe.empty() &&
@@ -569,8 +968,8 @@ void CEditor::DrawSceneDetails(LO* plo)
             std::size_t offset=0;
             const std::vector<uint8_t>* data=nullptr;
             const auto& f=m_rec.afield[physics->isoes];
-            const bool canToggle=!guardProxy && (type==OT_Prop || type==OT_Mesh) && !FIsLoDerivedFrom(plo,EDCID(0x31)) &&
-                model->asoe.size()==1 && plo->oid>0 && plo->oidInstance<0 && PloTopLevel(plo) && !(saved && pl.fProxy) &&
+            const bool canToggle=!spare && !guardProxy && (type==OT_Prop || type==OT_Mesh) && !FIsLoDerivedFrom(plo,EDCID(0x31)) &&
+                model->asoe.size()==1 && plo->oid>0 && plo->oidInstance<0 && PloTopLevel(plo) && !(located && pl.fProxy) &&
                 AploOfOid(m_psw.get(),plo->oid).size()==1 && f.plo==plo && f.fk==EDITFK_Soes &&
                 f.ibEnd>=f.ib+9 && FFieldBytes(physics->isoes,9,part,offset,data) && (*data)[offset]==1 && (*data)[offset+1]==0;
             if (canToggle)
@@ -591,8 +990,13 @@ void CEditor::DrawSceneDetails(LO* plo)
                 }
                 anchor("physics.collision");
             }
-            else details::property(tr("Botsing","Collision"),Fmt("%zu %s",model->asoe.size(),
-                model->asoe.size()==1 ? tr("vorm","shape") : tr("vormen","shapes")));
+            else
+            {
+                details::property(tr("Botsing","Collision"),Fmt("%zu %s",model->asoe.size(),
+                    model->asoe.size()==1 ? tr("vorm","shape") : tr("vormen","shapes")));
+                details::note(tr("Alleen een zelfstandig decorstuk met één ondersteunde vorm heeft een schakelaar.",
+                                 "The switch is available for independent props with one supported shape."));
+            }
         }
     }
 #endif
@@ -602,7 +1006,7 @@ void CEditor::DrawSceneDetails(LO* plo)
         // The recorder owns field layout. Only expose single, complete scalar records
         // backed by this guard. A shared placement must not edit its source by accident.
         LO* source=guardData->plo;
-        const bool shared=guardProxy || plo->oidInstance>=0 || plo->ploCloneOf || source!=plo;
+        const bool shared=spare || guardProxy || plo->oidInstance>=0 || plo->ploCloneOf || source!=plo;
         const bool editable=!shared && plo->oid>0 && source==plo;
         auto muted=[](const char* text) {
             ImGui::PushStyleColor(ImGuiCol_Text,st::vec(st::forge::muted));
@@ -631,6 +1035,8 @@ void CEditor::DrawSceneDetails(LO* plo)
             const bool ok=FSetOption(i,bytes,OptType(f.k).cb,history);
             m_proj.end();
             if (ok) Status(history+"  ·  "+tr("Ctrl+Z om te herstellen","Ctrl+Z to undo"));
+            else Status(tr("Wijzigen mislukt. Controleer of dit exemplaar zelfstandig is.",
+                           "Could not apply the change. Check that the instance is independent."));
         };
         const bool all=DetailMatch("Bewaker","Guard") || DetailMatch("Gameplay","Behaviour and health");
         const auto section=[&](const char* nl,const char* en,const char* id,bool open) {
@@ -812,7 +1218,7 @@ void CEditor::DrawSceneDetails(LO* plo)
                         overlay->PopClipRect();
                     }
                 }
-                if (hit) { SelectOnly(ref.target); m_fOutScroll=true; if (FHasMatrix(ref.target)) FrameSelected(); }
+                if (hit) reveal(ref.target);
             }
             else muted(Fmt(tr("Geen unieke koppeling met object #%d.","No unique link to object #%d."),ref.oid).c_str());
             ImGui::PopID();
@@ -861,7 +1267,8 @@ void CEditor::DrawSceneDetails(LO* plo)
             for (const auto& link:links) drawRef(link);
     }
 #endif
-    if (DetailMatch(T("Use"),"Use")) DrawBuildSection(plo);
+    if ((!spire || search) && (DetailMatch(T("Use"),"Use") || DetailMatch("Interactie gebruik klim","Interaction traversal")))
+        DrawBuildSection(plo);
 #if EDFEAT_MISSIONS
     if (plo->Cid()==EDCID(0x85) && DetailMatch(T("Task links"),"Task links"))
     {
@@ -886,7 +1293,7 @@ void CEditor::DrawSceneDetails(LO* plo)
         else if (!guardProxy && po && (!po->aiopt.empty() || !po->aiarr.empty()) &&
             (search || details::section("##guardAdvanced",tr("Technische velden","Technical fields"),13,false)))
         {
-            if (plo->oidInstance>=0 || plo->ploCloneOf || (saved && pl.fProxy))
+            if (spare || plo->oidInstance>=0 || plo->ploCloneOf || (located && pl.fProxy))
                 ImGui::TextWrapped("%s",tr("Gedeelde bron. Maak deze plaatsing eerst uniek.","Shared source. Make this placement unique before editing."));
             else if (!search) DrawOptions(plo,po);
             else
@@ -908,25 +1315,75 @@ void CEditor::DrawSceneDetails(LO* plo)
         if (po && (!po->aiopt.empty() || !po->aiarr.empty()) &&
             (search || details::section(isPath ? "##pathOptions" : "##detailOpts",T("Options"),13,
                 type!=OT_Breakable && !isPath && info.vg==VG_Characters)))
+        {
+            const bool shared=spare || (located && pl.fProxy) || plo->ploCloneOf || plo->oidInstance>=0;
+            bool editShared=false;
+            if (shared)
+            {
+                details::note(tr("Gedeelde instellingen. Wijzigingen gelden voor alle exemplaren van deze bron.",
+                                 "Shared settings. Changes affect every instance of this source."));
+                if (!multi && !spare && po->plo==plo)
+                {
+                    editShared=ImGui::GetStateStorage()->GetBool(sharedKey);
+                    if (ImGui::Checkbox(tr("Alle exemplaren bewerken","Edit all instances"),&editShared))
+                        ImGui::GetStateStorage()->SetBool(sharedKey,editShared);
+                }
+            }
+            ImGui::BeginDisabled(shared && !editShared);
             DrawOptions(plo,po);
+            ImGui::EndDisabled();
+        }
         if (DetailMatch(T("Links"),"Links") || DetailMatch("Gekoppelde objecten","Linked objects")) DrawLinks(plo,po);
     }
 #endif
-    if (DetailMatch(T("When it exists"),"When it exists") && details::section("##exists",T("When it exists"),9,false))
-        DrawExistence(plo,po);
-    if ((DetailMatch(T("Source record"),"Source record") || DetailMatch(T("Parent"),"Parent") || DetailMatch(T("Group"),"Group"))
-        && (search || details::section("##source",T("Source record"),15,false)))
+    if ((DetailMatch(T("When it exists"),"When it exists") ||
+         DetailMatch("Zichtbaarheid in het spel laden verschijnen","Visibility in game loading"))
+        && (search || details::section("##exists",tr("Zichtbaarheid in het spel","Visibility in game"),9,false)))
     {
-        ImGui::TextWrapped("%s  0x%X    OID %d",ClassFriendlyName(plo->Cid()),plo->Cid(),plo->oid);
-        if (const auto group=GroupNameOf(plo);!group.empty()) ImGui::TextWrapped("%s  %s",T("Group"),group.c_str());
-        if (const auto area=AreaOfLo(plo);area!=GA_None) ImGui::TextWrapped("%s  %s",T("Area"),T(SzArea(area)));
-        if (plo->paloParent)
+        if (spare) details::note(tr("Het spel kiest een vrij exemplaar wanneer het de groep nodig heeft. Bekijk de plaatsing voor de laadvoorwaarden.",
+                                    "The game uses an available copy when it needs this group. Select a placement to inspect its loading conditions."));
+        else if (loadPoint)
+            details::note(plo->U32Field(0,0xE4)!=0 ?
+                tr("Het spel laadt het model op aanvraag.","The game loads the model on demand.") :
+                tr("Het model kan verschijnen wanneer de speler nadert.","The model can appear as the player approaches."));
+        else if (!po || (located && pl.fProxy))
+            details::note(tr("Afhankelijk van de plaatsing en scripts. Voor dit onderdeel zijn geen afzonderlijke laadvoorwaarden vastgesteld.",
+                             "Depends on the placement and scripts. No separate loading conditions were verified for this part."));
+        else DrawExistence(plo,po);
+    }
+    if ((DetailMatch(T("Source record"),"Source record") || DetailMatch(T("Parent"),"Parent") || DetailMatch(T("Group"),"Group") ||
+         DetailMatch("Technische details bron onderdeel","Technical details source record") ||
+         DetailMatch(std::to_string(plo->oid).c_str(),SzClass(plo->Cid())) || DetailMatch(groupName.c_str()))
+        && (search || details::section("##source",tr("Technische details","Technical details"),15,false)))
+    {
+        details::property(tr("Klasse","Class"),Fmt("%s  ·  0x%X",ClassFriendlyName(plo->Cid()),unsigned(plo->Cid())));
+        details::property("OID",std::to_string(plo->oid));
+        if (!groupName.empty()) details::property(T("Group"),groupName);
+        if (const auto area=AreaOfLo(plo);area!=GA_None) details::property(T("Area"),T(SzArea(area)));
+        if (const auto top=m_mpobj.find(PloTopLevel(plo));top!=m_mpobj.end())
+            details::property(tr("Bron","Source"),top->second.relRecord);
+        else if (spare)
+            details::note(tr("Dit reserve-exemplaar heeft geen eigen bestandsvermelding.",
+                             "This spare copy has no separate file entry."));
+        else if (!located)
+            details::note(tr("Aangemaakt tijdens het laden. Er is geen eigen bronobject gevonden.",
+                             "Created at load time. No individual source record was found."));
+        if (saved)
         {
-            ImGui::TextDisabled("%s",T("Parent"));
-            if (ImGui::SmallButton(NameOfObject(plo->paloParent).c_str())) { SelectOnly(plo->paloParent); m_fOutScroll=true; }
+            details::property(tr("Plaatsing","Placement"),placementPart+Fmt("  ·  +%zu",placementOffset));
+            if (pl.fProxy) details::property(T("Proxy"),std::to_string(pl.oidProxy));
         }
-        if (const auto top=m_mpobj.find(PloTopLevel(plo));top!=m_mpobj.end()) ImGui::TextWrapped("%s",top->second.relRecord.c_str());
-        else ImGui::TextWrapped("%s",T("made at run time (not stored)"));
+        if (parent) details::property(T("Parent"),Fmt("%s  ·  #%d",NameOfObject(parent).c_str(),int(parent->oid)));
         if (po && po->iglobset>=0) ImGui::TextWrapped("%s",po->isoes>=0 ? T("Model with collision") : T("Model"));
+        if (spire && !search) DrawBuildSection(plo);
+    }
+    if (search && ImGui::GetCursorPosY()==resultsStart)
+    {
+        details::note(tr("Geen overeenkomende eigenschappen voor deze selectie.","No matching properties for this selection."));
+        if (ImGui::Button(T("Clear filter")))
+        {
+            m_detailSearch[0]=0;
+            ImGui::SetScrollY(0);
+        }
     }
 }

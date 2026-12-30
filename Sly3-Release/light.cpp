@@ -85,6 +85,18 @@ void ResetWorldLights()
     s_wl.vReset = version;
 }
 uint32_t WorldLightsVersion() { return s_wl.version; }
+uint32_t WorldLightsGeneration() { return s_wl.vReset; }
+
+void VisitWorldPointLights(void* user, WorldPointVisitor visit)
+{
+    for (size_t i = 0; i < s_wl.a.size(); ++i)
+    {
+        const auto& e = s_wl.a[i];
+        const bool context = e.fSel && e.fContext;
+        if (e.rec.kind == 1 && (e.fBake || context))
+            visit(user, uint32_t(i + 1), e.rec, e.fBake, context);
+    }
+}
 
 void SetWorldLight(const void* plight, const LIGHTREC& rec, bool fActive)
 {
@@ -152,8 +164,11 @@ const LIGHTSET& WorldLights()
     {
         s_wl.set.alight.clear();
         s_wl.set.actx.clear();
+        s_wl.set.post.clear();
         for (const auto& e : s_wl.a)
         {
+            if (e.rec.kind == 1 && (e.fBake || e.fContext) && (!e.fSel || e.sel.fPost))
+                s_wl.set.post.push_back(e.rec);
             if (e.fBake && s_wl.set.alight.size() < 256) s_wl.set.alight.push_back(e.rec);
             if (e.fSel && e.fContext && s_wl.set.actx.size() < 256) s_wl.set.actx.emplace_back(e.rec, e.sel);
         }

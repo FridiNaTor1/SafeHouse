@@ -100,6 +100,7 @@ internal static class GuestBuild
 
     private static byte[] Pack(byte[] meta,byte[] module,Dictionary<string,byte[]> assets,SortedDictionary<string,byte[]> levels,byte[]? cover)
     {
+        int limit=levels.Count==0 ? GuestLibrary.OrdinaryPackageBytes : GuestLibrary.LevelPackageBytes;
         using var data=new MemoryStream();
         using(var archive=new ZipArchive(data,ZipArchiveMode.Create,true)) {
             void Add(string name,byte[] content) {
@@ -115,9 +116,9 @@ internal static class GuestBuild
                 Add(file,asset);
             }
             foreach(var (name,bytes) in levels) Add(name,bytes);
-            if(cover!=null && data.Length+cover.Length+65536<=16*1024*1024) Add(GuestLibrary.CoverEntry,cover);
+            if(cover!=null && data.Length+cover.Length+65536<=limit) Add(GuestLibrary.CoverEntry,cover);
         }
-        if(data.Length>16*1024*1024) throw new InvalidDataException("Guest package exceeds 16 MiB.");
+        GuestLibrary.CheckPackageSize(data.Length,levels.Count!=0);
         return data.ToArray();
     }
 
@@ -275,7 +276,7 @@ internal static class GuestBuild
     {
         if(result.RequiresLibrary) throw new InvalidDataException("This build requires explicit permission approval. Use library stage-test with the Mods folder and target region.");
         if(Directory.Exists(directory)) throw new IOException("Test staging folder already exists.");
-        if(new FileInfo(result.Package).Length>16*1024*1024) throw new InvalidDataException("Oversize guest package.");
+        GuestLibrary.CheckPackageSize(new FileInfo(result.Package).Length,hasLevels:false);
         var bytes=File.ReadAllBytes(result.Package);
         if(GuestWorkspace.Hash(bytes)!=result.Sha256) throw new InvalidDataException("Package changed after build.");
         using var zip=new ZipArchive(new MemoryStream(bytes),ZipArchiveMode.Read);

@@ -1,13 +1,22 @@
 # API reference and hooks
 
-Press **F1** or choose **Help → API reference** to find the runtime entry point for a feature. Search for a name such as `on_world_ready`, `fuelCapacity`, `player-model` or `scriptcheck`. The examples below use Sly 3 game data and identify which tool runs each part.
+Use the shortcuts above to inspect a real entry. To narrow the list in **Game API**, combine a function name with a permission, for example `sly_hud_set_message hud.write`. Use the arrow keys to browse results. **F12** opens a matching source location when one exists.
+
+## Read an SDK entry
+
+- **Signature** gives the real parameter types. The C++ wrapper can have a different name. For example, `sly::hud::message` calculates the byte count for `sly_hud_set_message`.
+- **This mod** is a view of the current manifest and supported interface version. A declared permission still needs the player's approval. **All languages** lets you inspect other interfaces.
+- **Libraries** shows the headers available to a C++ project or imported Lua modules. In a C++ project, search `sdk.h sly_hud_set_message` to locate the declaration.
+- **Example** can be a function body, an import or a complete file. Use **Insert** only where Studio offers a valid target. A code example in the guide never changes your project on its own.
+
+**Check the binding** — A function called `Mission.on_start` in a demonstration has no automatic Lua hook. For a live message use `Mod.on_world_ready(context)` in `scripts/Runtime.lua`. For a mission event inspect the actual level's Splice scripts. A C++ engine function needs an engine build. The WASM guest uses the exported SDK calls.
 
 ## Choose where your mod runs
 
 - **Lua** responds to the world-ready event. It receives the world code, level record and edition and can return a HUD message. Own Lua modules supply reusable logic to that event.
 - **JSON** configures supported runtime features. Jetpack settings, stock gadget overrides and the Sly player model each have a separate schema and loader.
 - **Splice** edits the game's existing script groups and is compiled by SafeHouse when it loads the original world parts. Use the level's Missions, Level Scripts and object links for game events.
-- **C++ mods** use WebAssembly. Press **Ctrl+N** and choose **C++ · WebAssembly**. [Build your first mod and test it with F5](./Wasm.en.md).
+- **C++ mods** use WebAssembly. Choose **Project → New C++ mod** to start blank, or **Ctrl+N → C++ mod → First message** for a working HUD example. [Build your first mod and test it with F5](./Wasm.en.md).
 - **Project assets** are editable files in `.slyn`. A GLB, Lua file or JSON file affects the game only through a supported package binding. **Save project** keeps editability. **Export mod** builds the installable game package.
 
 ## Lua game hook
@@ -38,7 +47,7 @@ return Mod
 
 ## Jetpack and original gadgets
 
-Create **Custom gadget · Jetpack** and open **Jetpack variants → HUD and settings**. Save the settings, choose `v_canal` and press **F5**. Open the in-game gadget menu with **Select**, assign the jetpack to **L1**, **L2** or **R2**, close with **Triangle** and hold the bound control. The Outback Survey example uses this workflow. The game supplies the assigned button, HUD meters and flight. Adjust the formula inputs in **Values form** or **Jetpack JSON**.
+Choose **Ctrl+N → All templates → Gadgets → Custom gadget · Jetpack** and open **Jetpack variants → HUD and settings**. Save the settings, choose `v_canal` and press **F5**. Open the in-game gadget menu with **Select**, assign the jetpack to **L1**, **L2** or **R2**, close with **Triangle** and hold the bound control. The Outback Survey example uses this workflow. The game supplies the assigned button, HUD meters and flight. Adjust the formula inputs in **Values form** or **Jetpack JSON**.
 
 ```json
 {

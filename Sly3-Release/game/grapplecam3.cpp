@@ -389,18 +389,34 @@ void ShowLo(LO* plo, bool f)
 }
 
 // ---------------------------------------------------------------- the probes
+bool FPlacementSolid(const SOE* psoe, const GRAPPLE3* pg, const LO* moving);
+
 // orig3 0x212FA0 with no object: the segment a-b through the world's solids, the first hit or b
-glm::vec3 PosProbe(const glm::vec3& a, const glm::vec3& b, LO* ploSkip = nullptr, LO* ploSkip2 = nullptr, SOE** ppsoe = nullptr)
+glm::vec3 PosProbe(const GRAPPLE3& g, const LO* moving, const glm::vec3& a, const glm::vec3& b, SOE** ppsoe = nullptr)
 {
+    // Both the sight ray and the flying hook must ignore the camera's
+    // barrier, trigger volumes and inactive solids just as placement does.
     std::vector<SOE*> asoe;
     for (SOE* psoe : AsolidWithTree(a, b))
     {
-        if (psoe->palo && (psoe->palo == ploSkip || psoe->palo == ploSkip2)) continue;
-        if (psoe->f50) continue;
-        asoe.push_back(psoe);
+        if (FPlacementSolid(psoe, &g, moving)) asoe.push_back(psoe);
+        else if (FPrint() && psoe && !psoe->f48 && !psoe->f50 && psoe->palo != g.barrier &&
+                 FBarrierPassesMovingObject3(psoe->palo, moving))
+        {
+            LSG skipped;
+            if (ClipSegmentEntry(psoe, a, b, 1, &skipped) > 0)
+                std::printf("grapple3: %s %d passes %d tag %d at %.1f %.1f %.1f t %.3f\n",
+                            ppsoe ? "ray" : "aim", moving ? moving->oid : -1, psoe->palo->oid,
+                            int(psoe->tag), skipped.pos0.x, skipped.pos0.y, skipped.pos0.z, skipped.t0);
+        }
     }
     LSG lsg;
     SOE* psoe = PsoeHitTestLineObjects(0, a, b, asoe, &lsg);
+    if (FPrint() && (psoe || !ppsoe))
+        std::printf("grapple3: %s %d origin %.1f %.1f %.1f hit %d tag %d at %.1f %.1f %.1f t %.3f\n",
+                    ppsoe ? "ray" : "aim", moving ? moving->oid : -1, a.x, a.y, a.z,
+                    psoe && psoe->palo ? psoe->palo->oid : -1, psoe ? int(psoe->tag) : -1,
+                    psoe ? lsg.pos0.x : b.x, psoe ? lsg.pos0.y : b.y, psoe ? lsg.pos0.z : b.z, psoe ? lsg.t0 : 1.0f);
     if (ppsoe) *ppsoe = psoe;
     return psoe ? lsg.pos0 : b;
 }
@@ -414,14 +430,18 @@ float GPlaneMargin(CM*, const glm::vec3& pos, const glm::vec3&, const CMHIT& hit
 }
 // orig3 0x287780: the solids the placement avoids (not the camera / its hook / its barrier; water always; no sensor
 // entries (+0x18 bit 17), none of a removed object (bit 16) or a phantom's (+0xDC's +0x70 bit 2))
-bool FPlacementSolid(const SOE* psoe, const GRAPPLE3* pg)
+bool FPlacementSolid(const SOE* psoe, const GRAPPLE3* pg, const LO* moving)
 {
-    if (!psoe || !psoe->palo) return true;
+    if (!psoe) return false;
+    if (!psoe->palo) return !psoe->f48 && !psoe->f50;
     LO* plo = psoe->palo;
-    if (pg && (plo == pg->palo || plo == pg->hook || plo == pg->barrier)) return false;
+    if (pg && (plo == pg->palo || plo == pg->hook || plo == pg->muzzle || plo == pg->barrier)) return false;
     if (psoe->f48) return false;
     if (FIsLoDerivedFrom(plo, 0x65)) return true;
     if (psoe->f50) return false;
+    // A gate may stop Bentley but let the hook through. Test the object
+    // actually moving in each phase, including the later camera clearance.
+    if (FBarrierPassesMovingObject3(psoe->palo, moving)) return false;
     // The retail placement filter checks the attachment as well as the entry
     // (PAL 0x287E98). Inactive contact volumes can enclose the entire throw.
     const OXA* attachment = Poxa(psoe->palo);
@@ -429,7 +449,7 @@ bool FPlacementSolid(const SOE* psoe, const GRAPPLE3* pg)
 }
 // orig3 0x287890: the point pushed out to 75 from the solids within 100 (five passes; false when it moved more than
 // 100 from pos or did not settle within 5)
-bool FPlaceGrapple(const GRAPPLE3* pg, const glm::vec3& pos, glm::vec3* ppos)
+bool FPlaceGrapple(const GRAPPLE3* pg, const LO* moving, const glm::vec3& pos, glm::vec3* ppos)
 {
     glm::vec3 cur = pos;
     for (int i = 0; i < 5; ++i)
@@ -437,8 +457,11 @@ bool FPlaceGrapple(const GRAPPLE3* pg, const glm::vec3& pos, glm::vec3* ppos)
         const glm::vec3 start = cur;
         CMSOLIDS asolid;
         for (SOE* psoe : AsolidWithTree(start - glm::vec3(100.0f), start + glm::vec3(100.0f)))
-            if (FPlacementSolid(psoe, pg)) asolid.push_back(psoe);
+            if (FPlacementSolid(psoe, pg, moving)) asolid.push_back(psoe);
         const glm::vec3 res = SquishGrappleEye(&g_cm, asolid, GPlaneMargin, start, 75.0f);
+        if (FPrint())
+            std::printf("grapple3: clearance %d pass %d at %.1f %.1f %.1f to %.1f %.1f %.1f total %.2f\n",
+                        moving ? moving->oid : -1, i, start.x, start.y, start.z, res.x, res.y, res.z, glm::length(res - pos));
         cur = res;
         if (100.0f < glm::length(res - pos)) return false;
         if (glm::length(res - start) < 5.0f)
@@ -547,7 +570,7 @@ void UpdateHookFlight(GRAPPLE3& g)
     const glm::vec3 a = Pos(g.hook);
     const glm::vec3 b = a + g.hookVel * g_clock.dt;
     SOE* psoe = nullptr;
-    const glm::vec3 hit = PosProbe(a, b, g.palo, g.hook, &psoe);
+    const glm::vec3 hit = PosProbe(g, g.hook, a, b, &psoe);
     if (!psoe)
     {
         SetAloPos(g.hook, b);
@@ -563,7 +586,7 @@ void UpdateHookFlight(GRAPPLE3& g)
     }
     // 0x288098: the point 75 off the surface (0x287890), the hook held by the object's record there
     glm::vec3 place;
-    if (!FPlaceGrapple(&g, hit, &place))
+    if (!FPlaceGrapple(&g, g.palo, hit, &place))
     {
         SetAloPos(g.hook, hit);
         g.fHookBounced = 1;   // (0x287F48: retracted; the grapple's state 2 then reels in)
@@ -777,7 +800,7 @@ void SetHookState(GRAPPLE3& g, int st)
         SetRopeF(g.rope, 1210, 50.0f);
         SetRopeN(g.rope, 1212, 2);
         // the aim: the view's centre from 100 to 5000 (0x212FA0), the hook at 10000 toward it
-        const glm::vec3 goal = PosProbe(PosScreen(0.0f, 0.0f, 100.0f), PosScreen(0.0f, 0.0f, 5000.0f), g.palo, g.hook);
+        const glm::vec3 goal = PosProbe(g, g.hook, PosScreen(0.0f, 0.0f, 100.0f), PosScreen(0.0f, 0.0f, 5000.0f));
         const glm::vec3 posHook = Pos(g.muzzle ? g.muzzle : g.palo);
         glm::vec3 d = goal - posHook;
         const float l = glm::length(d);
@@ -968,7 +991,7 @@ void Fire(GRAPPLE3& g)
     {
         auto jitter = [] { return (float(std::rand()) / float(RAND_MAX)) * 0.01f - 0.005f; };
         const float x = jitter(), y = jitter();
-        const glm::vec3 aim = PosProbe(PosScreen(0.0f, 0.0f, 75.0f), PosScreen(x, y, 50000.0f), g.palo, g.hook);
+        const glm::vec3 aim = PosProbe(g, po, PosScreen(0.0f, 0.0f, 75.0f), PosScreen(x, y, 50000.0f));
         if (g.launcher)
         {
             SetLauncherAim(g.launcher, nullptr, aim);
@@ -990,10 +1013,9 @@ bool FScanHit(GRAPPLE3& g)
     for (SOE* psoe : AsolidWithTree(pos - glm::vec3(50.0f), pos + glm::vec3(50.0f)))
     {
         LO* plo = psoe->palo;
-        if (!plo || plo == g.palo || plo == g.hook || plo == g.muzzle || plo == g.barrier) continue;
-        if (psoe->f48) continue;
+        if (!plo || !FPlacementSolid(psoe, &g, g.palo)) continue;
         const bool fWater = FIsLoDerivedFrom(plo, 0x65);
-        if (!fWater && (psoe->f50 || FIsLoDerivedFrom(plo, 0x31) || FIsLoDerivedFrom(plo, 0x59))) continue;
+        if (!fWater && (FIsLoDerivedFrom(plo, 0x31) || FIsLoDerivedFrom(plo, 0x59))) continue;
         std::vector<glm::vec3> apos;
         std::vector<glm::vec4> aplane;
         std::vector<int> akind;
@@ -1216,7 +1238,7 @@ bool FAcceptGrappleContact(ALO* palo, CTMSG* pctm)
     if (pfrom && pfrom == g.hook) return false;
     if (pfrom && FIsLoDerivedFrom(pfrom, 0x59) && PloProjectileLauncher(pfrom) == palo) return false;
     if (g.state == -1) return false;
-    if (pctm->fKill3 || pctm->nKill3 || (pctm->grfFilter & 0x6000) || g.state != 1)
+    if (pctm->nKill3 || (pctm->grfFilter & 0x6000) || g.state != 1)
     {
         SetSoHealth3(palo, 0);
         g.hpShown = 0.0f;
@@ -1311,7 +1333,7 @@ LO* PloPlaceGrapple3(LO* pbentley, LO* ploCarry, LO* ploTouched)
         for (const auto& [ib, p] : paloBentley->apart)
             if (ib == (FN3_TAG | 0x19BCu)) pproxy = p;
     glm::vec3 place;
-    if (!FPlaceGrapple(nullptr, Pos(ploCarry), &place))
+    if (!FPlaceGrapple(nullptr, ploCarry, Pos(ploCarry), &place))
     {
         if (FPrint()) std::printf("grapple3: no place at %.0f %.0f %.0f\n", Pos(ploCarry).x, Pos(ploCarry).y, Pos(ploCarry).z);
         return nullptr;

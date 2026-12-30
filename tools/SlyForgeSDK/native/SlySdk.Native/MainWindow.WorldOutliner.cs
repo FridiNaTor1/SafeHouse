@@ -87,7 +87,7 @@ public partial class MainWindow
                     OutlinerAction("toggle", row);
                     args.Handled = true;
                 }
-                else if (args.ClickCount == 2)
+                else if (ReferenceEquals(pane.Results.SelectedItem, row))
                 {
                     OutlinerAction("frame", row);
                     args.Handled = true;
@@ -105,8 +105,10 @@ public partial class MainWindow
                     AddExplorerAction(menu, T(nl, en), glyph, () =>
                     {
                         if (ReferenceEquals(graph, outlinerSnapshot)) OutlinerAction(action, row);
-                    });
+                    }, row.Allows(action), T("Selecteer een bewerkbare plaatsing.", "Select an editable placement."));
                 }
+                if (row.Placement is > 0 && row.Placement != row.Id)
+                    CommandItem($"Selecteer plaatsing #{row.Placement}", $"Select placement #{row.Placement}", "placement", "FrameIcon");
                 CommandItem("Toon in 3D", "Frame in 3D", "frame", "FrameIcon");
                 CommandItem("Selecteer dit type", "Select all of this type", "same-type", "ObjectsIcon");
                 CommandItem("Verberg", "Hide", "hide", "ViewportIcon");
@@ -120,7 +122,11 @@ public partial class MainWindow
             };
             pane.PreviewKeyDown += (_, e) =>
             {
-                if (e.Key == Key.Escape) pane.Close();
+                if (ShortcutAction(e) == "playtest" && PlayableEditor == session)
+                {
+                    if (!e.IsRepeat) Run("playtest");
+                }
+                else if (e.Key == Key.Escape) pane.Close();
                 else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
                 {
                     pane.Query.Focus();
@@ -182,8 +188,8 @@ public partial class MainWindow
             pane.Reset.ToolTip = T("Wis alle filters", "Clear all filters");
             pane.Reveal.ToolTip = T("Wis filters en toon de actieve selectie", "Clear filters and reveal the selection");
             AutomationProperties.SetName(pane.Reveal, (string)pane.Reveal.ToolTip);
-            pane.Hint.Text = T("Dubbelklik om te centreren. Ctrl+klik voor meer objecten. Sleep een as in 3D. Vlieg met rechtermuisknop + WASD.",
-                               "Double-click to frame. Ctrl+click for multiple objects. Drag an axis in 3D. Fly with right mouse + WASD.");
+            pane.Hint.Text = T("Kies een rij om te centreren. Ctrl+klik voor meer objecten. Sleep een as in 3D. Vlieg met rechtermuisknop + WASD.",
+                               "Select a row to frame it. Ctrl+click for multiple objects. Drag an axis in 3D. Fly with right mouse + WASD.");
             AutomationProperties.SetName(pane.Query, pane.Placeholder.Text);
             AutomationProperties.SetName(pane.Reset, (string)pane.Reset.ToolTip);
             AutomationProperties.SetName(pane.Kind, T("Objecttype", "Object type"));
@@ -298,7 +304,7 @@ public partial class MainWindow
     {
         var row = pane.Results.SelectedItem as LiveSceneObject;
         foreach (var button in pane.Actions.Children.OfType<Button>().Concat(pane.Placement.Children.OfType<Button>()))
-            button.IsEnabled = button.Tag is "show-all" or "world-create" or "world-prefabs" || row != null && (button.Tag is not "edit-model" || row.MeshEditable);
+            button.IsEnabled = button.Tag is "show-all" or "world-create" or "world-prefabs" || row != null && row.Allows((string)button.Tag);
     }
 
     private void OutlinerAction(string action, LiveSceneObject? row = null)
@@ -314,32 +320,8 @@ public partial class MainWindow
         }
         row ??= pane.Results.SelectedItem as LiveSceneObject;
         if (row is null && action != "show-all") return;
-        if (action == "place-copy" && row is not null)
-        {
-            if (current != "worlds") Show("worlds");
-            if (!LiveWorldVisible) ShowNativeWorldTab();
-            session.Commands = PlaceOutlinerCopy(session, session.Commands, outlinerSnapshot, row.Id);
-            return;
-        }
+        if (row != null && (!session.Scene.Objects.TryGetValue(row.Id, out var currentRow) || !ReferenceEquals(row, currentRow))) return;
+        if (action == "place-copy" && row?.Allows(action) != true) return;
         QueueSceneCommand(session, row?.Id ?? 0, action);
-    }
-
-    private async Task PlaceOutlinerCopy(NativeWorldSession session, Task previous, LiveSceneSnapshot snapshot, int id)
-    {
-        // Scene commands address exact placements. The viewport consumes paste separately.
-        try
-        {
-            await previous;
-            var file = session.Link("scene-command.txt");
-            await WaitForNativeWorld(session, () => !File.Exists(file), TimeSpan.FromSeconds(15));
-            if (nativeWorldSession != session || !ReferenceEquals(snapshot, session.Scene.Snapshot)) return;
-            WriteSceneCommandFile(session, "scene-command.txt", FormattableString.Invariant($"{snapshot.Epoch}\n{id}\ncopy"));
-            await WaitForNativeWorld(session, () => !File.Exists(file), TimeSpan.FromSeconds(15));
-            if (nativeWorldSession != session || !ReferenceEquals(snapshot, session.Scene.Snapshot)) return;
-            await SendNativeWorldCommand(session, Task.CompletedTask, "paste");
-            await SendNativeWorldCommand(session, Task.CompletedTask, "move");
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception issue) { Log(issue.Message, true); }
     }
 }

@@ -59,8 +59,8 @@ def pack_id(value):
     return value
 
 
-def inventory(source):
-    """Allow one resource tree and at most one standalone post-processing preset."""
+def inventory(source, material_only=False):
+    """Keep texture packs and opt-in native material packs disjoint."""
     files = {}
     textures, atlases, roots, presets = set(), set(), set(), set()
     total = 0
@@ -92,8 +92,12 @@ def inventory(source):
         if parts[0] == "ResourcePacks":
             roots.add(pack_id(owner))
         files[path] = item
-    require(len(roots) == 1 and textures and len(presets) <= 1,
-            "Expected one texture pack and at most one preset")
+    if material_only:
+        require(len(roots) == 1 and not textures and atlases and not presets,
+                "Expected one material pack with atlases, no textures or shader preset")
+    else:
+        require(len(roots) == 1 and textures and len(presets) <= 1,
+                "Expected one texture pack and at most one preset")
     require(len(textures) <= MAX_TEXTURES and len(atlases) <= MAX_ATLASES,
             "Too many texture or atlas files")
     owner = roots.pop()
@@ -116,7 +120,7 @@ def texture_size(name):
     return size
 
 
-def check_materials(data, textures, atlases):
+def check_materials(data, textures, atlases, material_only=False):
     config = json.loads(data.decode("utf-8"), object_pairs_hook=unique_object)
     require(isinstance(config, dict) and type(config.get("format")) is int and config["format"] == 1
             and isinstance(config.get("applyToReplacements", False), bool)
@@ -124,15 +128,22 @@ def check_materials(data, textures, atlases):
             "Invalid Materials.json")
     rules = config.get("materials")
     require(isinstance(rules, dict) and len(rules) <= 32768, "Invalid material rules")
+    if material_only:
+        require(not textures and atlases and rules and not config.get("applyToReplacements"),
+                "Material-only packs require native texture rules")
     used, paired, axes = set(), {}, {}
     for name, rule in rules.items():
         w, h = texture_size(name)
-        require(name in textures and isinstance(rule, dict), f"Missing texture or invalid material: {name}")
+        require((material_only or name in textures) and isinstance(rule, dict),
+                f"Missing texture or invalid material: {name}")
         atlas = rule.get("atlas", "")
         pair = rule.get("palettePair", False)
         luma = rule.get("heightSource", "")
         require(isinstance(atlas, str) and isinstance(pair, bool) and (not pair or atlas)
                 and luma in ("", "luma") and not (atlas and luma), f"Invalid material source: {name}")
+        if material_only:
+            require(atlas and not pair and "heightSource" not in rule and "grain" not in rule,
+                    f"Expected a single native atlas: {name}")
         limits = {"grain": (0, .15), "heightScale": (0, .12 if pair else .05),
                   "roughness": (.07, 1), "metallic": (0, 1), "normalScale": (0, 2), "emission": (0, 4)}
         if "tileAxes" in rule:
@@ -231,7 +242,9 @@ def output_info(name, size):
 
 
 def write_package(source, output, metadata, scale):
-    owner, textures, atlases, preset, files, total = inventory(source)
+    material_only = getattr(metadata, "material_only", False)
+    require(not material_only or scale is None, "--scale applies only to texture packs")
+    owner, textures, atlases, preset, files, total = inventory(source, material_only)
     paired = {}
     hashes = {}
     # ASCII order places Materials.json before the corresponding atlas PNGs.
@@ -253,14 +266,14 @@ def write_package(source, output, metadata, scale):
             if name.endswith(".png"):
                 copy_png(read, name, scale, paired)
             elif name.endswith(".json"):
-                paired = check_materials(read(left), textures, atlases)
+                paired = check_materials(read(left), textures, atlases, material_only)
             else:
                 check_shader(read(left))
             require(left == 0 and not src.read(1), f"Trailing bytes: {name}")
         hashes[name] = h.hexdigest()
 
     index = "".join(f"{sha}  {name}\n" for name, sha in hashes.items()).encode("ascii")
-    resource = {"format": 1, "textures": len(textures), "materials": len(atlases),
+    resource = {"format": 2 if material_only else 1, "textures": len(textures), "materials": len(atlases),
                 "preset": preset, "index_sha256": hashlib.sha256(index).hexdigest()}
     manifest = {"format": "safehouse-mod", "format_version": 1, "id": owner,
                 "name": metadata.name, "game": "sly3", "version": metadata.version,
@@ -335,6 +348,8 @@ def parser():
     cli.add_argument("--author", required=True)
     cli.add_argument("--description", required=True)
     cli.add_argument("--scale", type=int, help="Require a specific integer multiplier on both texture axes")
+    cli.add_argument("--material-only", action="store_true",
+                     help="Pack single-layer atlases for native texture hashes (resource_pack format 2)")
     return cli
 
 

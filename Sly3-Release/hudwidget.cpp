@@ -4,6 +4,9 @@
 
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/voyage.h"
+#if defined(_WIN32)
+#include "shader_studio_weather.h"
+#endif
 #endif
 #include "game/items3.h"
 #include "hudwidget.h"
@@ -681,7 +684,12 @@ int CFadesOf(const SW* psw, FADEPH ph, int iview, bool fSkyToo, glm::vec4* argba
         if (auto iv = s_mpfadeView.find(plo); iv != s_mpfadeView.end() && iv->second >= 0 && iv->second != iview) continue;
         const FADEPH phFade = FadephOf(plo, psw);
         if (phFade != ph && !(fSkyToo && phFade == FADEPH_Sky)) continue;
-        if (c < cmax) argba[c++] = RgbaFade(plo, dt);
+        if (c < cmax) {
+            argba[c++] = RgbaFade(plo, dt);
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            if (phFade == FADEPH_Sky) slyforge::packs::weather::frame.skyFade(plo->oid,argba[c-1].a);
+#endif
+        }
     }
     return c;
 }
@@ -717,6 +725,16 @@ void DrawFadesHud(SW* psw, FADEPH ph, bool fSkyToo, int width, int height)
 int g_iviewHud3 = -1;
 int g_iviewScene3 = -1;
 bool g_fFadeSkyPass = false;
+
+bool FFadePending3(LO* plo, bool fIncludeHold)
+{
+    if (!plo || !plo->fInWorld || !g_psw || s_serialFades != g_psw->serial) return false;
+    const auto it = s_mpfadeStart.find(plo);
+    if (it == s_mpfadeStart.end()) return false;
+    float dt = std::bit_cast<float>(UFadeField(plo, 0x4C));
+    if (fIncludeHold) dt += std::bit_cast<float>(UFadeField(plo, 0x50));
+    return g_clock.t - it->second < dt;
+}
 
 int CFadesSky3(glm::vec4* argba, int cmax)
 {

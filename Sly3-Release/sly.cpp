@@ -3,6 +3,7 @@
 // and the actor's 0x13FF70..0x144E20.
 #include "gauge3.h"
 #include "sly.h"
+#include "debug_cast.h"
 #include "splitscreen3.h"
 #include "jt.h"
 #include "game/sly3.h"
@@ -184,6 +185,10 @@ void ActorNextLookTime(ACTOR* pa)
 // 3: 0x1000, 4: 0x100, else 8. Without a target the original's side is a leftover register: 0 here)
 uint32_t GrfActorLookMask(ACTOR* pa)
 {
+    // USA 0x155BA4 / PAL 0x155B9C: a worn outfit uses the neutral idle mask.
+    // China's disguise SM 7933 has only the 0x8 loop. A look target would
+    // strand it without a playing clip. Scripted outfit holds still allow looks.
+    if (pa->palo && FOutfitWorn3(pa->palo)) return 8;
     int n = 0;
     if (pa->ploLook)
     {
@@ -413,12 +418,12 @@ void InitActorFields(ACTOR* pa)
     InitJtThrow(pa);    // 0x21F2E0 (+0x11B0)
     // TODO(actors): the other sub-objects' inits (0x191090 +0x4C0, 0x19F3E8 +0x9E0, 0x1A0B18 +0xDF0, 0x19CBF8 +0xF00,
     // 0x144638 +0xFD0)
-    // the contact bytes (0x1F7918): all 0, then 8 for the filters 0x10FF00 (bits 8..15 and 20: the hits, the kill
-    // volumes 0x4000, ...); the sensors whose filter matches them post their contacts to the actor's slot 75
+    // USA 0x156A08, PAL 0x156A00. Sly 3 uses bit 1 for actor hits. Mission
+    // scripts can clear the bit before the physical contact reaches slot 75.
     if (pa->palo)
     {
         SetAloXpBytes(pa->palo, 0x3FFFFFF, 0);
-        SetAloXpBytes(pa->palo, 0x10FF00, 8);
+        SetAloXpBytes(pa->palo, 0x10FF00, 2);
     }
 }
 
@@ -801,6 +806,8 @@ void InitSlyCopy3(LO* plo)
     // (his own health: the world's Sly's is the save's (damage.cpp), a copy keeps its own, full, and the template's
     // capacity; the gadget power is the actor's in Sly 3 already)
     static std::unordered_map<const LO*, int> s_mpnHealth;   // (stable references: one per copy, never freed)
+    // An inert donor in another world has no live player state to borrow.
+    if (debugcast::detail::startingPlayer == plo) return;
     SLY* const ptmpl = palo->ploCloneOf ? PslyFromLo(palo->ploCloneOf) : nullptr;
     if (ptmpl) SetDmgCapacity(p, DmgCapacityOf(ptmpl));
     int& nHealth = s_mpnHealth[plo];
@@ -849,6 +856,12 @@ void StartPlayerCounters(ACTOR* pa, bool fReset)
     const char* psz = FIsLoDerivedFrom(pa->palo, S3CID(0x35)) ? "sly" : FIsLoDerivedFrom(pa->palo, S3CID(0x37)) ? "bentley"
                     : FIsLoDerivedFrom(pa->palo, S3CID(0x36)) ? "murray" : nullptr;
     if (!psz) return;
+    if (debugcast::detail::startingPlayer == pa->palo)
+    {
+        SetDmgCounter(pa, &pa->dmg.cLocalHealth);
+        RefillPlayerCounters(pa);
+        return;
+    }
     if (int32_t* pn = PnProgressSlot({psz, "hpCur"})) SetDmgCounter(pa, pn);
     int* pc = DmgCounterOf(pa);
     if (std::getenv("SLY2N_HITDEBUG"))
@@ -1550,7 +1563,9 @@ void UpdateSlyTransitions(SLY* p)
         case Stand: case Run: case Walk: case Target: case Sneak: case Pickpocket: case Throw: fFall = true; break;
         default: break;
         }
-        if (fFall && 0.1f < g_clock.t - p->tFloor)
+        // USA 0x2503C8 / PAL 0x250A30 check slot 66 even without a parent.
+        // Scripts can lock both translation and rotation without floor contacts.
+        if (fFall && 0.1f < g_clock.t - p->tFloor && !FAloStill(p->palo))
         {
             // A script can fix Sly to a moving parent instead of a floor (the Holland
             // truck lock and the handoff to the truck). Falling would cancel his

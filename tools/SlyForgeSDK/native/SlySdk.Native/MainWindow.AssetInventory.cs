@@ -15,10 +15,7 @@ public partial class MainWindow
         System.Windows.Automation.AutomationProperties.SetName(AssetSource, T("Assetbron", "Asset source"));
         AssetSource.ToolTip = T("Kies originele spelbestanden of assets die je aan je project hebt toegevoegd.",
             "Choose original game files or assets you added to your project.");
-        PalMeshSourcePicker.Visibility = BrowsingPalMeshes && activeInstallation is { Region: "Europe" }
-            ? Visibility.Visible : Visibility.Collapsed;
-        PalMeshSourcePicker.ToolTip = T("Kies een map met lokale PAL-OBJ-exports per wereld.",
-            "Choose a folder of local PAL OBJ exports arranged by world.");
+        UpdateObjSourcePicker();
     }
 
     private void UpdateAssetSummary(int matchCount)
@@ -50,18 +47,27 @@ public partial class MainWindow
         if (!PagedAssetSource)
             return ShortcutTip("Maak een model of importeer een GLB via Ctrl+K.",
                 "Create a model or import a GLB via Ctrl+K.");
+        if (BrowsingPersonalObj)
+            return browser.Count == 0
+                ? T("Geen OBJ-bestanden meer gevonden. Kies de map opnieuw of selecteer een andere map.",
+                    "No OBJ files found. Choose the folder again or select another folder.")
+                : T("Geen resultaten. Wis de zoekterm om alle OBJ-bestanden te tonen.",
+                    "No matches. Clear the search to see all OBJ files.");
+        if (BrowsingPalMeshes && activeInstallation == null)
+            return T("Kies een eigen OBJ-map of koppel een spelinstallatie op het startscherm.",
+                "Choose your own OBJ folder or connect a game installation on the welcome screen.");
         if (activeInstallation is not { } game)
             return T("Koppel een spelinstallatie op het startscherm om originele assets te bekijken.",
                 "Connect a game installation on the welcome screen to view original assets.");
         if (BrowsingGameTextures && gameTextureFiles.Length == 0)
             return T($"Geen PNG-exports voor {GameLabel(game)}. Exporteer de speltexturen in SafeHouse en open deze bron opnieuw.",
                 $"No PNG exports for {GameLabel(game)}. Export the game textures in SafeHouse and reopen this source.");
-        if (BrowsingPalMeshes && game.Region != "Europe")
+        if (BrowsingPalMeshes && game.Region != "Europe" && browser.Count == 0)
             return T($"Geen lokale modelexports voor {GameLabel(game)} gevonden.",
                 $"No local model exports found for {GameLabel(game)}.");
         if (BrowsingPalMeshes && browser.Count + linkedPalMeshes.Length == 0)
-            return T("Geen lokale PAL-modelexports gevonden. Kies met ‘…’ een map met PAL-OBJ-exports per wereld.",
-                "No local PAL model exports found. Use ‘…’ to choose a folder of PAL OBJ exports arranged by world.");
+            return T("Geen lokale PAL-modellen gevonden. Kies een OBJ-map om je eigen modellen te bekijken.",
+                "No local PAL models found. Choose an OBJ folder to browse your models.");
         if (BrowsingOriginalCharacters && characterIndexPending)
             return T("Spelpersonages laden…", "Loading game characters…");
         if (BrowsingOriginalCharacters && browser.Count == 0)

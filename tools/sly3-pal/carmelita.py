@@ -1,4 +1,4 @@
-"""Replay ordinary pad input in two PAL Venice jobs using temporary profiles.
+"""Replay ordinary pad input in two PAL or USA Venice jobs using temporary profiles.
 
 SLY2N_ROUTETRACE follows the controlled character. SLY3_PLAYERTRACE would
 still report Sly after the job gives Carmelita his controller.
@@ -19,7 +19,7 @@ def check(ok, message):
         raise ValueError(message)
 
 
-def play(args, job, frames, buttons):
+def play(args, job, frames, buttons, jumps=("5", "7", "5")):
     with tempfile.TemporaryDirectory(prefix="pal-carm-") as directory:
         root = Path(directory)
         route = root / "pad.route"
@@ -36,13 +36,19 @@ def play(args, job, frames, buttons):
         result = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, errors="replace",
                                 timeout=120, check=True)
         log = result.stdout + result.stderr
-        check("disc: Europe v1.00 (SCES-53409)" in log, "Expected PAL SCES-53409")
+        if (args.data / "SCUS_974.64").is_file():
+            # The USA runtime normally omits the disc banner.
+            check(not (args.data / "SCES_534.09").exists(), "Expected an isolated USA installation")
+            check(all(line.startswith("disc: USA (SCUS-97464)") for line in log.splitlines()
+                      if line.startswith("disc: ")), "Unexpected disc")
+        else:
+            check("disc: Europe v1.00 (SCES-53409)" in log, "Expected PAL SCES-53409")
         check("po current: 28" in log and "route: completed" in log, "Carmelita route incomplete")
         with (root / "pad.csv").open() as stream:
             pad = [tuple(float(r[k]) for k in ("x", "y", "z", "pan")) for r in csv.DictReader(stream)]
         pose = [(float(a), float(b)) for a, b in re.findall(r"^steer guard 28 head ([-.\d]+)/([-.\d]+)", log, re.M)]
         check(len(pad) == frames and len(pose) == frames + 8, "Unexpected input or pose trace length")
-        check(re.findall(r"carm3: 28 state ([57]) ", log) == ["5", "7", "5"], "Wrong jump sequence")
+        check(tuple(re.findall(r"carm3: 28 state (5|7|18|19) ", log)) == jumps, "Wrong jump sequence")
         return pad, pose, log
 
 
@@ -86,6 +92,14 @@ def main():
     check("carm3: aim 1 -> 0" in log and velocity(pad, 235)[1] > 500, "Free jump input")
     check(angle(pose[235][1], pad[235][3] - math.pi / 2) < 0.1, "Free jump did not face travel direction")
     print("Passed Venice 2163 in-air reversal and free jump", flush=True)
+
+    pad, _, _ = play(args, 2151, 295, "CIRCLE@82+55", jumps=("18", "19"))
+    floor = pad[81][2]
+    check(max(p[2] for p in pad[82:136]) - floor < 25, "High jump launched while Circle was held")
+    rise = max(p[2] for p in pad[137:]) - floor
+    check(abs(rise - 900) < 10, f"Unexpected Circle jump height {rise:.1f}")
+    check(abs(pad[-1][2] - floor) < 5, "Circle jump did not land")
+    print("Passed Venice 2151 high jump on Circle release", flush=True)
 
 
 if __name__ == "__main__":

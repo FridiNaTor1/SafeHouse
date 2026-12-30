@@ -1,24 +1,30 @@
-# What do you want to make?
+# Build your first mod
 
-Select your **PAL** or **USA** installation under **Start → Game data** before testing. If the list is empty, choose the extracted folder containing `extraction_manifest.json`.
+**Before you play** — Choose the PAL or USA installation under **Start → Game data**. If the list is empty, choose the extracted folder containing `extraction_manifest.json`. You can try the HUD preview without launching the game.
 
-## Build a C++ mod from components
+## Make a speedometer that reacts to movement
 
-1. Choose **Start → Project Builder**. Select **Speedometer** and the welcome message. Remove or add components to see the required permissions change. Give your mod its own name and choose an empty destination.
-2. Open **Project Overview**. Choose **Edit code** to inspect `src/main.cpp`. Follow a component with **F12** or open the matching files under `src` and `include`. Distance, speed, altitude and camera share a movement sample.
-3. Choose **Bind events** to add a C++ handler. Check the preview and rebuild with **Ctrl+Shift+B**. Review suggested permissions and build again after applying them.
-4. Choose **Live development** for a standalone test, or **F5** for the selected playtest. For a distributable copy, choose **Project Overview → Release Manager**.
+1. Open **HUD and camera**. Choose **Speedometer**. Switch between **Standing still** and **Running** to compare the values. This preview uses sample movement.
+2. Review the permissions. The meter reads the player and entity with `player.read` and `entity.read`. It draws its own interface with `ui.draw`. You can leave the camera off.
+3. Enter a name and author. Choose the parent folder. Studio creates a project folder with editable sources. In `src/main.cpp`, follow a function with **F12** to see how the meter gets its value.
+4. Save, build with **Ctrl+Shift+B** and check the build log. Use **F5** for the selected playtest. Review the permissions before continuing. Stand still, run and stop. The speed should rise and fall with real movement.
 
-Press **Ctrl+K** to find tools by name. For a working sample, use the C++ examples. Use **Mod library** to install a playable package. A compiled WASM binary does not contain editable C++ source.
+**If the meter stays blank** — Check that you can control the player, then check the three permissions in `manifest.json` and the test approval. [Read about permissions and feedback from the game](./Runtime.en.md).
 
-## Show your first message in the game
+## Change a HUD message in C++
 
-1. Press **Ctrl+N**, choose **C++ · WebAssembly** and save a new project called `MyHud`.
-2. Open **Source code → message.cpp**. Change `Hello from SlyForge` to `My first mod` inside the quotes.
-3. Press **Ctrl+Shift+B**. Check **Build log** for a successful build, then press **F5** in the project.
-4. Look for **My first mod** on the street in Venice. **F5** skips the opening conversation. Choose **Test World** for the practice floor. To include the intro, turn off **Build → Free roam in Venice (F5)**.
+1. Choose **Ctrl+N → C++ mod → First message**. Studio opens `src/message.cpp`. Replace the return line inside `show_message()` with this one.
 
-Prefer a form? Create a **HUD message** project and choose **Tools → Gameplay and HUD → Create HUD message…**. Pick a level, enter the message and test that level. [See how Lua hooks run](./Scripts.en.md).
+```cpp
+return sly::hud::message("My first mod");
+```
+
+2. Save and build. Open `src/main.cpp` and find the call to `show_message()` in `sly_mod_init()`. This is what connects your text to the start of the mod.
+3. Launch with **F5**. Look for **My first mod** in the selected level. Choose free roam in Venice if you want to skip the introduction.
+
+**If the build passes but nothing appears** — Look up `sly_hud_set_message` in **Game API**. Check `hud.write` and keep the text within 48 printable ASCII bytes. If another mod owns the HUD line, test this one on its own.
+
+Prefer a form? Use **Create HUD message** in **Gameplay and HUD**. Choose a level and launch that level. [See how Lua hooks run](./Scripts.en.md).
 
 ## Arrange your workspace
 
@@ -61,7 +67,7 @@ This temporary view leaves your mod settings unchanged. The slider is hidden in 
 
 ## Change the Jetpack or Canal Coupe
 
-For the flight or driving rules, choose **Project → C++ mod from sample** and select the original sample package. [Open the C++ workflow](./Wasm.en.md).
+For flight or driving logic, open **Project → Game samples → C++ mods**. These copies keep the original mod ID. To start with your own ID without an input package, choose **Project → Mod examples** and filter by **Standalone · PAL + USA**. [Open the C++ workflow](./Wasm.en.md).
 
 For settings such as fuel or lift, choose **Project → Mod examples → Outback Survey Jetpack**. [Adjust the HUD, sounds and translations](./Gadgets.en.md).
 

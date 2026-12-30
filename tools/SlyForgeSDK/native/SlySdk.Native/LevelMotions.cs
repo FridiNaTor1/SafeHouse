@@ -16,9 +16,16 @@ namespace SlySdk.Native;
 // motion on demand and keep the original model and its other authored tracks intact.
 internal sealed partial class LevelMotions
 {
-    internal sealed record Motion(int Id, int Offset, int Ticks, float Rate);
-    private sealed record Index(int[] Parents, float[][] Rest, Motion[] Clips, int Skipped = 0);
-    private sealed record Samples(int Id, int Ticks, float Rate, float[][][] Frames);
+    internal sealed record Motion(int Id, int Offset, int Ticks, float Rate, int? Graph = null, int[]? References = null,
+        bool Pose = false);
+    internal sealed record Notice(uint Id, int Offset, int Reason);
+    private sealed record Index(int[] Parents, float[][] Rest, Motion[] Clips, int Skipped = 0, Notice[]? Notices = null)
+    {
+        internal HashSet<int> AmbiguousIds() => Clips.Select(c => c.Id)
+            .Concat((Notices ?? []).Select(n => unchecked((int)n.Id)))
+            .GroupBy(id => id).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+    }
+    private sealed record Samples(int Id, int Ticks, float Rate, float[][][] Frames, bool Pose = false);
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     private static string Reader => Path.Combine(AppContext.BaseDirectory, "SlyMotionReader.exe");
     private static string LegacyBinder => Path.Combine(AppContext.BaseDirectory, "GuestRuntime", "SlySkinReader.exe");
@@ -27,8 +34,10 @@ internal sealed partial class LevelMotions
     private readonly LevelMotionSource source;
     private readonly Motion[] records;
     private readonly Motion[] sourceRecords;
+    private readonly HashSet<int> ambiguousIds;
     private readonly int[] parents;
     private readonly Game sourceGame;
+    private readonly string motionCacheRoot;
     private readonly Actor sourceActor;
     private readonly float[][] originalRest;
     private readonly int first;
@@ -42,13 +51,18 @@ internal sealed partial class LevelMotions
 
     private LevelMotions(string[] input, long modified, byte[] model, GltfRig.Rig rig, Motion[] records,
         Matrix4x4[] rest, int first, bool bound, string label, LevelMotionSource source, Index index,
-        LevelMotionSource.Clip[] verified, Game game, Actor actor)
+        LevelMotionSource.Clip[] verified, Game game, Actor actor, string cacheRoot)
     {
         this.input = input;
         this.source = source;
+        // A draft can still be saved if the source drive was removed during editing.
+        // Reopening and exporting both re-verify the actual installation independently.
+        ProjectRecords = verified.ToDictionary(clip => clip.Offset);
         sourceRecords = index.Clips;
+        ambiguousIds = index.AmbiguousIds();
         parents = index.Parents;
         sourceGame = game;
+        motionCacheRoot = cacheRoot;
         sourceActor = actor;
         originalRest = index.Rest;
         ReaderAvailable = verified.Length;
@@ -62,9 +76,9 @@ internal sealed partial class LevelMotions
         Model = model;
         Bound = bound;
         Embedded = rig.Clips.Length;
-        var repeated = records.GroupBy(m => m.Id).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         var names = records.Select(m => FormattableString.Invariant($"{label} · ASEG {m.Id} · {m.Ticks / (60 * m.Rate):0.00} s")
-            + (repeated.Contains(m.Id) ? FormattableString.Invariant($" · {actor.World} @{m.Offset}") : ""));
+            + (m.Pose ? " · Pose" : "")
+            + (ambiguousIds.Contains(m.Id) ? FormattableString.Invariant($" · {actor.World} @{m.Offset}") : ""));
         Rig = rig with {
             Clips = [..rig.Clips, ..names],
             ClipCategories = [..rig.ClipCategories ?? new string?[Embedded], ..records.Select(_ => "level")],
@@ -154,8 +168,15 @@ internal sealed partial class LevelMotions
         return info.Exists ? $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}" : file;
     }
 
-    internal static async Task<LevelMotions?> Open(Game game, Actor actor, byte[] model, GltfRig.Rig? rig, string label,
-        string cacheRoot, CancellationToken token)
+    private sealed record CheckedIndex(string File, long Stamp, string[] Arguments, string Key,
+        Index Data, LevelMotionSource Source, LevelMotionSource.Clip[] Verified);
+
+    private static string CacheId(string cacheRoot, string key) => Path.Combine(cacheRoot, "Character Previews", "Motions",
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".bin");
+
+    // Both the all-level browser and the editor resolve the same verified source.
+    // Listing a clip never extracts its mesh or asks the game to bind a skin.
+    private static async Task<CheckedIndex> ReadIndex(Game game, Actor actor, string cacheRoot, CancellationToken token)
     {
         static string Num(int i) => i.ToString(CultureInfo.InvariantCulture);
         var file = Path.GetFullPath(Path.Combine(game.DataDirectory, actor.Part));
@@ -165,24 +186,71 @@ internal sealed partial class LevelMotions
         token.ThrowIfCancellationRequested();
         var source = LevelMotionSource.Capture(file, actor.Oid, actor.ClassId);
         var stamp = File.GetLastWriteTimeUtc(file).Ticks;
-        var cache = Path.Combine(cacheRoot, "Character Previews", "Motions");
-        string CacheId(string key) => Path.Combine(cache, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".bin");
         var actorKey = $"v2|{game.ManifestPath}|{actor.Identity}|{actor.ClassId}|{FileKey(file)}|{source.Fingerprint}";
-        var index = await Cached(CacheId(actorKey + "|" + FileKey(Reader)), () => Run(Reader, input, 25, token), token);
+        var index = await Cached(CacheId(cacheRoot, actorKey + "|" + FileKey(Reader)), () => Run(Reader, input, 25, token), token);
         var data = JsonSerializer.Deserialize<Index>(index, Json)
             ?? throw new InvalidDataException("No actor index.");
         if (data.Parents == null || data.Rest == null || data.Clips == null || data.Parents.Length != data.Rest.Length
             || data.Rest.Length is < 1 or > 512 || data.Skipped < 0 || data.Skipped > 4096 - data.Clips.Length
             || data.Parents.Where((p, i) => p < -1 || p >= i).Any()) throw new InvalidDataException("Invalid actor rig.");
-        var verified = source.VerifyIndex(data.Clips);
-        var embedded = new HashSet<int>();
-        foreach (var name in rig?.Clips ?? [])
+        if (data.Rest.Any(row => row == null || row.Length != 12 || row.Any(v => !float.IsFinite(v))))
+            throw new InvalidDataException("Invalid actor bind pose.");
+        if (data.Clips.Any(c => c == null) ||
+            data.Notices is { } notices && (notices.Length != data.Skipped ||
+                notices.Any(n => n == null || n.Reason is < 1 or > 13)))
+            throw new InvalidDataException("Invalid motion record index.");
+        var verified = source.VerifyIndex(data.Clips, data.Notices);
+        return new(file, stamp, input, actorKey, data, source, verified);
+    }
+
+    internal static async Task<(Motion[] Clips, int Skipped, int Slots, Notice[] Notices)> Catalog(Game game, Actor actor,
+        string cacheRoot, CancellationToken token)
+    {
+        var read = await ReadIndex(game, actor, cacheRoot, token).ConfigureAwait(false);
+        return (read.Data.Clips, read.Data.Skipped, read.Data.Parents.Length, read.Data.Notices ?? []);
+    }
+
+    internal int OrdinalForOffset(int offset)
+    {
+        int index = Array.FindIndex(records, c => c.Offset == offset);
+        if (index >= 0) return Embedded + index;
+        var row = Array.Find(sourceRecords, c => c.Offset == offset);
+        if (row == null) return -1;
+        int found = -1;
+        for (int i = 0; i < Embedded; ++i)
         {
-            var at = name.LastIndexOf("_ASEG", StringComparison.Ordinal);
-            if (at >= 0 && int.TryParse(name.AsSpan(at + 5), out var id)) embedded.Add(id);
+            if (EmbeddedId(Rig.Clips[i]) != row.Id) continue;
+            if (found >= 0) return -1;
+            found = i;
         }
-        var records = LevelMotionSource.Select(data.Clips, embedded);
-        if (records.Length == 0) return null;
+        return found;
+    }
+
+    private static int? EmbeddedId(string name)
+    {
+        var at = name.LastIndexOf("_ASEG", StringComparison.Ordinal);
+        return at >= 0 && int.TryParse(name.AsSpan(at + 5), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+            ? id : null;
+    }
+
+    internal static async Task<LevelMotions?> Open(Game game, Actor actor, byte[] model, GltfRig.Rig? rig, string label,
+        string cacheRoot, CancellationToken token)
+    {
+        static string Num(int i) => i.ToString(CultureInfo.InvariantCulture);
+        var (file, stamp, input, actorKey, data, source, verified) = await ReadIndex(game, actor, cacheRoot, token);
+        var embedded = new HashSet<int>();
+        // A duplicate GLB name cannot select a native record. Leave its native
+        // entry in the list so the caller can still decode it by exact offset.
+        foreach (var ids in (rig?.Clips ?? []).Select(EmbeddedId).OfType<int>().GroupBy(id => id))
+            if (ids.Count() == 1) embedded.Add(ids.Key);
+        embedded.ExceptWith(data.AmbiguousIds());
+        // A pre-existing GLB preview can collapse a held pose to a single key.
+        // Keep the native interval addressable even when the name already exists.
+        embedded.ExceptWith(data.Clips.Where(c => c.Pose).Select(c => c.Id));
+        // Keep the first moving preview stable. A held pose remains independently
+        // selectable by its exact source offset, including in an actor with only holds.
+        var records = LevelMotionSource.Select(data.Clips, embedded).OrderBy(c => c.Pose).ToArray();
+        if (records.Length == 0 && rig?.Clips.Length is not > 0) return null;
         var rest = data.Rest.Select(Matrix).ToArray();
         token.ThrowIfCancellationRequested();
         int first = 0;
@@ -203,7 +271,7 @@ internal sealed partial class LevelMotions
                     if (actor.OutfitId is int outfit) request = [..request, Num(outfit)];
                     var key = actorKey + "|" + FileKey(binder) + "|" + FileKey(Path.Combine(Path.GetDirectoryName(file)!, "Graphics.bin"))
                         + "|" + Convert.ToHexString(SHA256.HashData(model));
-                    sfb = await Cached(CacheId(key), async () =>
+                    sfb = await Cached(CacheId(cacheRoot, key), async () =>
                     {
                         if (!legacy)
                         {
@@ -245,7 +313,8 @@ internal sealed partial class LevelMotions
             }
             if (!parents.SequenceEqual(data.Parents)) throw new InvalidDataException("Mismatched joint hierarchy.");
         }
-        return new LevelMotions(input, stamp, model, rig, records, rest, first, bound, label, source, data, verified, game, actor);
+        return new LevelMotions(input, stamp, model, rig, records, rest, first, bound, label, source, data, verified,
+            game, actor, cacheRoot);
     }
 
     // Game centimetres (Z up) to glTF metres (Y up), including the change of basis for rotations.
@@ -278,9 +347,12 @@ internal sealed partial class LevelMotions
         var bytes = await Run(Reader, [..input, row.Offset.ToString(CultureInfo.InvariantCulture)], 20, token);
         source.Verify();
         var data = JsonSerializer.Deserialize<Samples>(bytes, Json) ?? throw new InvalidDataException("Missing actor frames.");
-        if (data.Id != row.Id || data.Ticks != row.Ticks || data.Rate != row.Rate ||
+        if (data.Id != row.Id || data.Ticks != row.Ticks || data.Rate != row.Rate || data.Pose != row.Pose ||
             data.Frames.Length != data.Ticks + 1 || data.Frames.Any(frame => frame.Length != rest.Length))
             throw new InvalidDataException("Motion does not match the selected actor.");
+        if (row.Pose && data.Frames.Skip(1).Any(frame =>
+            frame.Where((node, slot) => !node.SequenceEqual(data.Frames[0][slot])).Any()))
+            throw new InvalidDataException("A fixed source pose changed during evaluation.");
         var copy = GltfMaterialEdit.ReadDocument(Model, out var size);
         var clip = new JsonObject { ["name"] = Rig.Clips[ordinal], ["extras"] = new JsonObject { ["slyForgeCategory"] = "level" },
             ["channels"] = new JsonArray(), ["samplers"] = new JsonArray() };

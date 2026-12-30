@@ -77,7 +77,7 @@ def build():
     files["SlySafeHouseBridge.dll"] = TEMP / "bridge/SlySafeHouseBridge.dll"
     files["licenses/nlohmann-json.txt"] = ROOT / "licenses/nlohmann-json.txt"
     starters = sorted(SAMPLES.glob("Samples/*/*.slyn"))
-    checked(len(starters) == 4, "Expected four universal starters in the project browser")
+    checked(len(starters) == 5, "Expected five universal starters in the project browser")
     for starter in starters:
         files[starter.relative_to(SAMPLES).as_posix()] = starter
     for name in (".exe", ".dll", ".deps.json", ".runtimeconfig.json"):
@@ -131,7 +131,7 @@ def test_workbench(studio, cli):
 def test_examples(cli):
     examples = sorted(SAMPLES.glob("Samples/*/*.slyn"))
     examples.append(SAMPLES.parent / "samples/astra-jetpack-pro/Astra Jetpack Pro.slyn")
-    checked(len(examples) == 5, "Missing universal projects")
+    checked(len(examples) == 6, "Missing universal projects")
     expected_ids = set()
     for project in examples:
         slug = project.parent.name
@@ -146,7 +146,7 @@ def test_examples(cli):
         checked(not rebuilt["runtimeTested"], "A build must not claim gameplay coverage")
         expected_ids.add(mod)
         note(f"Rebuilt {mod} on {RID} with matching identity, permissions and PAL/USA support.")
-    checked(len(expected_ids) == 5, "Duplicate starter IDs")
+    checked(len(expected_ids) == 6, "Duplicate starter IDs")
 
 
 def test_glsl(cli):

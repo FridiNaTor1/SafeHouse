@@ -51,6 +51,18 @@ int sly_entity_get_position(sly_handle_t entity, sly_vec3_t *out_position);
 #define SLY_ENTITY_CONTROLLED 1u
 #define SLY_ENTITY_DRIVEN_VEHICLE 2u
 #define SLY_ENTITY_HAS_VELOCITY 4u
+// Optional read-only bits on entity::state for the controlled player. Older
+// hosts clear PLAYER_EVENTS. Read on every update. Pulses may coexist and
+// repeated occurrences in one update are coalesced. Reading never consumes one.
+#define SLY_ENTITY_PLAYER_EVENTS 8u
+#define SLY_ENTITY_WATER_ENTER 16u // entered a native water volume
+#define SLY_ENTITY_DROWN 32u       // lethal water reaction
+#define SLY_ENTITY_HIT 64u         // accepted hit, including protected-health reactions
+#define SLY_ENTITY_BURN 128u       // accepted burn reaction
+#define SLY_ENTITY_RESPAWN 256u    // dead actor restored in this world
+#define SLY_ENTITY_JUMP 512u       // native jump launch, including a double jump
+#define SLY_ENTITY_LAND 1024u      // jump state reached a supporting floor
+#define SLY_ENTITY_DEATH 2048u     // health depleted by an accepted hit
 typedef struct { int oid, cid; unsigned flags; sly_vec3_t position, velocity; } sly_entity_state_t;
 __attribute__((import_module("sly"), import_name("sly_entity_get_state")))
 int sly_entity_get_state(sly_handle_t entity, sly_entity_state_t *out_state);

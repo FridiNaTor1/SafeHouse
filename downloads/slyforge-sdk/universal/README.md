@@ -9,6 +9,7 @@ Each row offers one package for both Sly 3 editions. Use your own European (PAL)
 | [Canal Coupe](Samples/canal-coupe/README.md) | [Package](Packages/canal-coupe.sly3mod) | [Project](Samples/canal-coupe/Canal%20Coupe.slyn) | [main.cpp](Samples/canal-coupe/src/main.cpp) | Press L3 + R3 to open the garage. |
 | [Canal Taxi](Samples/canal-taxi/README.md) | [Package](Packages/canal-taxi.sly3mod) | [Project](Samples/canal-taxi/Canal%20Taxi.slyn) | [main.cpp](Samples/canal-taxi/src/main.cpp) | Select the taxi in the garage and press Cross. |
 | [NPC Arena](Samples/npc-arena/README.md) | [Package](Packages/npc-arena.sly3mod) | [Project](Samples/npc-arena/NPC%20Arena.slyn) | [main.cpp](Samples/npc-arena/src/main.cpp) | In Test World, press L1 to recall Pip. |
+| [Pip vs Cinder](Samples/pip-vs-cinder/README.md) | [Package](Packages/pip-vs-cinder.sly3mod) | [Project](Samples/pip-vs-cinder/Pip%20vs%20Cinder.slyn) | [C++](Samples/pip-vs-cinder/include/duel.h) | Hold L3 and tap L1 in a level or Test World. Hold Up to switch between playing and watching. |
 
 **Play.** Open a package link and choose **Download raw file** on GitHub. In SafeHouse, choose **Sly 3 → Mods → Import mod**, select the `.sly3mod`, review the permissions and enable it. Try one jetpack at a time.
 

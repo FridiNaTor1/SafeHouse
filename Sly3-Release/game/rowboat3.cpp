@@ -17,6 +17,7 @@
 // Debug: SLY3_ROWPRINT=1 (states, strokes, every second the boat), SLY3_ROWTEST=t (h_ext: the boat given the pad after t seconds).
 
 #include "rowboat3.h"
+#include "../debug_ride.h"
 #include "../disc.h"
 
 #include "../activate.h"
@@ -40,6 +41,7 @@
 #include "../xf.h"
 #include "../xfphys.h"
 #include "../gang.h"
+#include "../step.h"
 #include "../lox.h"
 #include "../pe.h"
 #include "../stepphys.h"
@@ -262,7 +264,7 @@ void SetState(ROWBOAT3& b, int st)
         WakeAlo(palo);
         break;
     case 3:
-        Broadcast3(0xC, palo);   // (0x1854C8(GAME, 12): sunk: the mission's death)
+        if (!sly3::debugprops::owns(palo)) Broadcast3(0xC, palo);   // sunk in a mission
         break;
     default: break;
     }
@@ -355,9 +357,21 @@ void SeatRower(ROWBOAT3& b)
 {
     if (!b.rower || !FIsLoDerivedFrom(b.rower, S3CID(0x30))) return;
     ALO* pa = static_cast<ALO*>(b.rower);
-    const glm::mat4 m = MatWorld(b.palo);
-    SetAloPos(pa, glm::vec3(m * glm::vec4(0.0f, 0.0f, 72.0f, 1.0f)));
-    SetAloRotation(pa, glm::mat3(m));
+    // State 23 takes the boat's seat (+0x1EC, tag 0x77B). Keep its
+    // animated basis as well as its origin while the hull pitches.
+    const XF* seat = PxfPartAt(b.palo, FN3_TAG | 0x1ECu);
+    if (STEP* step = PstepFromLo(pa); seat && step)
+    {
+        // Slot 43 puts the step's base, not its object origin, on the seat.
+        SetStepPos(step, glm::vec3(seat->matWorld * glm::vec4(-glm::vec3(step->vecBase), 1.0f)));
+        SetStepRotation(step, glm::mat3(seat->matWorld));
+    }
+    else
+    {
+        const glm::mat4 m = MatWorld(b.palo);
+        SetAloPos(pa, glm::vec3(m * glm::vec4(0.0f, 0.0f, 72.0f, 1.0f)));
+        SetAloRotation(pa, glm::mat3(m));
+    }
     SetAloVelocityTo(pa, glm::vec3(0.0f));
     SetAloAngVelocityTo(pa, glm::vec3(0.0f));
 }
@@ -454,13 +468,13 @@ bool FAcceptBoatContact(ALO* palo, CTMSG* pctm)
     if (!(pctm->grfAccepted & 2)) return false;
     palo->SetField3(0, 0x184, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(pfrom) & 0xFFFFFFFFu));   // 0x1F4DD8
     int hp = int(palo->U32Field3(0, 0x16C, 0));
-    hp = pctm->nKill3 || pctm->fKill3 ? 0 : std::max(0, hp - std::abs(pctm->nState));
+    hp = pctm->nKill3 ? 0 : std::max(0, hp - std::abs(pctm->nState));
     palo->SetField3(0, 0x16C, uint32_t(hp));
     if (FPrint()) std::printf("row3: %d hit by %d: %d left (t %.2f)\n", palo->oid, pfrom ? pfrom->oid : -1, hp, g_clock.t);
     if (hp <= 0) SetState(b, 3);
     else
     {
-        Broadcast3(10, palo);   // (0x1854C8(GAME, 10))
+        if (!sly3::debugprops::owns(palo)) Broadcast3(10, palo);   // (0x1854C8(GAME, 10))
         b.cooldown = b.restart;
     }
     return true;
@@ -919,8 +933,8 @@ void SetMurrayBoat3(MURRAY* p, LO* pboat)
 }
 
 // orig3 0x1DE690 case 23's entry: held (0x23EBF8 1: the linear constraint), the step's motion kind +0x1B8 2 (none),
-// at the boat's seat (+0x1EC, slot 43) under it keeping that place (slot 10, grf 3: natively the boat's object record,
-// his place (0, 0, 72) in it as the reference's RAM), at rest (0x23D938 / 0x23D9D0), the idle clip (0x1E4900(0))
+// at the boat's seat (+0x1EC, slot 43), parented to that same channel (PAL 0x1DF184..0x1DF1BC,
+// slot 10, grf 3), at rest (0x23D938 / 0x23D9D0), the idle clip (0x1E4900(0))
 void EnterMurrayRow3(MURRAY* p)
 {
     ALO* pa = p->palo;
@@ -930,8 +944,14 @@ void EnterMurrayRow3(MURRAY* p)
     {
         pb->rower = pa;
         SeatRower(*pb);
-        SetAloParent(pa, pb->palo, nullptr, 3);
+        SetAloParent(pa, pb->palo, PxfPartAt(pb->palo, FN3_TAG | 0x1ECu), 3);
         SeatRower(*pb);
+        if (FPrint())
+        {
+            const glm::vec3 seat(glm::inverse(MatWorld(pb->palo)) * glm::vec4(PosOf(pa), 1.0f));
+            std::printf("row3: Murray seated in %d at %.1f %.1f %.1f (seat tag %d)\n", pb->palo->oid,
+                        seat.x, seat.y, seat.z, PxfPartAt(pb->palo, FN3_TAG | 0x1ECu) ? 1 : 0);
+        }
     }
     SetAloVelocityTo(pa, glm::vec3(0.0f));
     SetAloAngVelocityTo(pa, glm::vec3(0.0f));
@@ -991,6 +1011,19 @@ void OnMurrayRowEvent3(MURRAY* p, int ev)
 }
 
 bool FRowboat3(const LO* plo) { return plo && plo->pcls && FIsLoDerivedFrom(plo, CID_ROWBOAT); }
+
+void sly3::debugprops::beginRowing(LO* plo)
+{
+    if (!owns(plo)) return;
+    if (ROWBOAT3* b = Pboat(plo))
+    {
+        // Neither the mission's rope nor its rower belongs to this copy.
+        b->anchor = b->follower = b->rower = b->ploWater = nullptr;
+        b->fForward = b->fBack = b->rowMode = 0;
+        b->active = 1;
+        ResetBoat(plo, nullptr);
+    }
+}
 
 // orig3 0x20F738 (vt slot 83): rowed while a pad has it (state 2), else idle (1); the SO's pad take is po.cpp's
 void OnRowboatEnable3(LO* plo, int n)

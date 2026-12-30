@@ -29,8 +29,9 @@
             <DockPanel Grid.Row="1" Margin="0,0,0,12">
                 <Button x:Name="Choose" DockPanel.Dock="Left" Click="ChooseFolder"/>
                 <Button x:Name="Refresh" DockPanel.Dock="Right" Click="RefreshFolder"/>
-                <ScrollViewer Margin="10,0" VerticalAlignment="Center" VerticalScrollBarVisibility="Auto" MaxHeight="48">
-                    <TextBlock x:Name="FolderPath" Style="{StaticResource Hint}" FontSize="12"
+                <ScrollViewer Margin="10,0" VerticalAlignment="Center" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled" MaxHeight="48">
+                    <TextBlock x:Name="FolderPath" Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap"
                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </ScrollViewer>
             </DockPanel>
@@ -43,7 +44,8 @@
                         </Border>
                         <Grid>
                             <TextBlock x:Name="NoEntries" Margin="12" Style="{StaticResource Hint}"/>
-                            <ListBox x:Name="Installed" Margin="5" SelectionChanged="SelectInstalled" ScrollViewer.CanContentScroll="False">
+                            <ListBox x:Name="Installed" Margin="5" SelectionChanged="SelectInstalled" ScrollViewer.CanContentScroll="False"
+                                     HorizontalContentAlignment="Stretch">
                                 <ListBox.Template>
                                     <ControlTemplate TargetType="ListBox">
                                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -54,7 +56,7 @@
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <StackPanel Margin="0,3">
-                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                             <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{Binding Tone}" Margin="0,3,0,0"/>
                                         </StackPanel>
                                     </DataTemplate>
@@ -76,6 +78,7 @@
                                 <Button x:Name="Install" Style="{StaticResource Primary}" Click="ChangePackage" Margin="0,4,6,0"/>
                                 <Button x:Name="Back" Click="CancelPreview" Margin="0,4,6,0"/>
                                 <Button x:Name="Grant" Style="{StaticResource Primary}" Click="ChangePackage" Margin="0,4,6,0"/>
+                                <Button x:Name="Solo" Style="{StaticResource PlaytestAction}" Click="LaunchSolo" Visibility="Collapsed" Margin="0,4,6,0"/>
                                 <Button x:Name="Disable" Click="ChangePackage" Margin="0,4,6,0"/>
                                 <Button x:Name="Rollback" Click="ChangePackage" Margin="0,4,6,0"/>
                             </WrapPanel>
@@ -83,6 +86,7 @@
                                 <StackPanel Margin="0,0,6,0">
                                     <TextBlock x:Name="State" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
                                     <TextBlock x:Name="ModName" FontSize="18" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="PlayHint" Visibility="Collapsed" Margin="0,5,0,3" Foreground="{StaticResource AccentHover}"/>
                                     <TextBlock x:Name="Metadata" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
                                     <TextBlock x:Name="Requirements" Margin="0,9,0,0"/>
                                     <TextBlock x:Name="Blockers" Margin="0,5,0,0" Foreground="{StaticResource Warning}"/>

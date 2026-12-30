@@ -1,6 +1,6 @@
 # Install Sly 3 mods
 
-Get SafeHouse from the [Releases page](https://github.com/FridiNaTor1/SafeHouse/releases/latest). Open **SafeHouse** and install Sly 3 from your own disc image. On Windows the installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
+Get [SafeHouse for Windows x64 with SlyForge support](../downloads/slyforge-sdk/README.md#downloads) or check the [upstream builds for other platforms](https://github.com/FridiNaTor1/SafeHouse/releases/latest). Open **SafeHouse** and install Sly 3 from your own disc image. On Windows the installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
 
 | Kind of mod | Runs on |
 | --- | --- |
@@ -9,7 +9,7 @@ Get SafeHouse from the [Releases page](https://github.com/FridiNaTor1/SafeHouse/
 
 A mod with program code runs inside a sandbox: it can only do what you allowed in the review, and it cannot reach your files, other programs or the internet. Its own progress is kept apart from your saved games, which still load without the mod.
 
-Mr-Shakos publishes [SlyForge Studio and its sample mods](https://mr-shakos.github.io/SafeHouse/slyforge/) separately from the game. [Download the editor](https://mr-shakos.github.io/SafeHouse/slyforge/#download) or [pick a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods).
+Use [SlyForge Studio 1.2.0](https://mr-shakos.github.io/SafeHouse/slyforge/#download) to edit `.slyn` projects and export `.sly3mod` packages. To play an existing mod, [pick a package](https://mr-shakos.github.io/SafeHouse/slyforge/#mods) and use a compatible SafeHouse game release. Installing Studio leaves your regular game installation separate.
 
 ## Try the included Astra Jetpack Pro
 
@@ -18,6 +18,8 @@ On a fresh European or USA installation, a launcher with the sample enabled adds
 | Review the requested permissions | Configure or remove the enabled mod |
 | :---: | :---: |
 | ![Permissions requested by Astra Jetpack Pro](../downloads/slyforge-sdk/media/sly3-permissions.png) | ![Astra Jetpack Pro in the SafeHouse launcher](../downloads/slyforge-sdk/media/sly3-mods.png) |
+
+On Android and iOS, choose **Review mod** for a mod with code. Check its permissions and choose **Allow and turn on**. On Switch, tap the status or press **A**, read the permission pages, then press **+** on the last page to confirm. Cancelling leaves the mod off. Use **Turn off** or **Disable** to stop using it. Changes take effect the next time you launch Sly 3.
 
 1. Start Sly 3 as Sly and wait until you can move freely. Open the gadget menu with **Select**. Equip the Jetpack on a gadget button and close the menu.
 2. Jump, then hold the assigned button for thrust. With the full package, release to cool down and land to refill. If the engines overheat, let them cool before taking off again.
@@ -31,11 +33,13 @@ A launcher built with only native gadget support can include a simpler version o
 
 ## Choose a package
 
-[Get the five dual-region samples](../downloads/slyforge-sdk/universal/README.md) for Astra Jetpack Pro, Survey Jetpack, Canal Coupe, Canal Taxi and NPC Arena. Each mod uses one file for Europe and USA. Enable just one jetpack at a time. Check that the game supports the features your mod uses, especially WebAssembly on mobile devices and consoles.
+[Get the six dual-region samples](../downloads/slyforge-sdk/universal/README.md) for Astra Jetpack Pro, Survey Jetpack, Canal Coupe, Canal Taxi, NPC Arena and Pip vs Cinder. Each mod uses one file for Europe and USA. Enable just one jetpack at a time. Check that the game supports the features your mod uses, especially WebAssembly on mobile devices and consoles.
 
-[Studio 1.1.0 for Windows and the Venice Canal examples](../downloads/slyforge-sdk/Studio.md) include editable projects. For a canal look, enable only Blue Hour or Afterglow and enter **04 · v_canal**. The Venice hub is a different level. You need a game build with level atmosphere support.
+**Studio projects** · The [Studio 1.2.0 guide](../downloads/slyforge-sdk/Studio.md) covers testing a project with **F5** before export. A level-specific atmosphere only takes effect when the game loads the matching level. For the older Blue Hour and Afterglow examples, enable one and enter **04 · v_canal**. The Venice hub is **03 · v_ext**.
 
-**Custom GLSL** · Open [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), choose an example and select **Get mod**. Import and enable the package. In a compatible Windows x64 game, choose **Shaders → Studio Look**. The project occupies the `shader-engine` slot. Keep a copy of your previous package before replacing it. [Edit the source in Studio](../downloads/slyforge-sdk/samples/shader-studio/README.md).
+**Shader packages** · Close the game. In a compatible Windows launcher, choose **Sly 3 → Mods → Import mod…**. Select one `.sly3mod`, review its permissions and enable it if you trust it. With **Shader Engine** enabled, open **Shaders**, choose the installed look and save. Use **Import shader…** there to replace it. Studio Look, Luna Notte, Cinematic and the Venice shader projects all use `shader-engine`. Keep a copy of the previous package and its settings before approving a replacement.
+
+**Shader versions** · Studio 1.2.0 can build v1 and v2 projects. Use a game with v2 support for multiple passes and local lights. For older v1-only game builds such as `94e3b92`, choose [Luna Notte v1](../downloads/slyforge-sdk/samples/shader-studio/Luna-Notte.sly3mod). [Shader guide](../downloads/slyforge-sdk/guide/Shader-Studio.md) · [Nederlandse handleiding](../downloads/slyforge-sdk/guide/Shader-Studio.nl.md).
 
 ### Install HD textures and an optional shader
 
@@ -51,6 +55,27 @@ Import a higher version of the same pack to update it. An unchanged, active shad
 
 Creators can [build a resource package](SLY3-RESOURCE-PACKS.md) from their own checked source archive.
 
+### Set graphics quality
+
+Open **Settings → Graphics → Sly 3 → Show details** in SafeHouse or choose **Graphics** on the pause wheel. In the game choose a category, enter its rows and use left and right to set values. Back returns to the category list. The launcher and the game share your settings. Editing a preset-controlled value switches to **Custom** with the other settings from that preset. The launcher can restore the previous custom values.
+
+Set **Outline thickness** to **Off (0%)** to skip character outlines. One step up sets them to 25%. The original width is 100%. The setting is independent of graphics quality.
+
+For a lighter HD setup, start with Medium. Use the resolution scale when FSR is off. When FSR is on, its own preset controls scene size. Supersampling is capped to avoid excessively large targets at high MSAA. Texture filtering, mip selection, mip bias and the highest usable mip level apply to compatible replacement textures on the next launch. A maximum level of zero forces the full-resolution image and can increase shimmer and memory traffic.
+
+| Preset | Internal size per axis | MSAA | Draw distance | Character shadows | Texture filtering¹ | Parallax / PBR limits¹ |
+| --- | --- | --- | --- | --- | --- | --- |
+| Low | FSR 1, 59% | Off | 0.75× | Fast, short | 1× | 0% / 0% |
+| Medium | FSR 1, 77% | Off | 1× | Long | 4× | 25% / 75% |
+| High | Native | 2× | 1.5× | Long | 8× | 50% / 100% |
+| Ultra | Native | 4× | 2× | Long | 16× | 200% / 200% |
+
+¹ Parallax fades out by 8 m on Medium and 16 m on High. The fade starts 35% before the cutoff. Automatic range retains the material’s own distance behaviour. Filtering applies to compatible replacement textures with mipmaps. Material percentages are ceilings. For example, a 30% parallax setting stays at 30% on High and Ultra. The renderer limits sampling to device support. Without FSR, Low and Medium use at most 720 and 1080 lines respectively. Switch keeps MSAA off.
+
+Lower presets also limit reflection, fog, cloud and foam strength in authored atmospheres where supported. **Screen-space lighting** needs a compatible shader. The preset never installs a pack or changes its artistic style. Restart the game after changing quality in the pause menu to refresh texture filtering and mesh selection.
+
+**Cinematic** is optional. It requests extra geometry beyond Ultra only when an enabled mesh pack supplies that variant for the current region. A missing pack or insufficient known graphics memory selects Ultra while preserving the saved preference. HD textures alone do not unlock Cinematic.
+
 ### Earlier packages by disc edition
 
 | Mod | PAL disc | USA disc |
@@ -62,7 +87,7 @@ Creators can [build a resource package](SLY3-RESOURCE-PACKS.md) from their own c
 
 Check the editions on the review screen before installing. The older downloads in the table are region-specific. A single newer package may list both Europe and USA, including separate level data for each edition. See [Editions and object numbers](#editions-and-object-numbers) for details.
 
-Install one region per mod. Each package works independently. Try NPC Arena in [Studio](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) by opening the matching sample and pressing **F5** in Test World. The Taxi is a gold variant with different handling. Installing both cars gives you two garage cards. Only one vehicle can be placed at a time.
+For those archived files, install one region per mod. Each package works independently. Try NPC Arena in [Studio 1.0.0 R2](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) by opening the matching sample and pressing **F5** in Test World. The Taxi is a gold variant with different handling. Installing both cars gives you two garage cards. Only one vehicle can be placed at a time.
 
 1. Choose **Sly 3 → Mods → Import mod…** and select the downloaded `.sly3mod`. Leave it packed.
 2. The launcher lists who made the mod, its editions and what it can do. If you trust it, choose **Install and turn on**. A Windows package with the SlyForge reviewer opens that instead: select **Install**, then **Grant and enable**, and close it. When upgrading an unmodified Alpha sample there, review the backup location and choose **Back up and replace**. Keep the backup until you have tested the replacement.
@@ -72,6 +97,8 @@ Install one region per mod. Each package works independently. Try NPC Arena in [
 ## Run several mods together
 
 The launcher and game have no fixed count of active mods. They check permissions, dependencies and shared resources. If two packages need exclusive access to the same resource, disable the conflicting package before enabling the other. The runtime budgets 16 MiB for active manifests and grants and 512 MiB for retained package data. Complex scripts may miss updates if they use up the frame's processing time.
+
+If a classic mod depends on another package, the handheld mod list shows which package and version it needs. Enable or update that package and reopen the list. You can also switch off the dependent mod while it is blocked.
 
 Open **Select** to find your character's gadgets. The first page keeps the original game entries and up to three extra gadgets. At the edge of a page, press left or right to switch pages, or click a page arrow. The page number shows where you are. Assign a gadget on any page with **L1**, **L2** or **R2**.
 
@@ -109,7 +136,9 @@ The API reports object numbers (`oid`) from the inserted disc. Above 51503, most
 
 ## Build your own
 
-Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip). Follow the [C++ project guide](../downloads/slyforge-sdk/samples/README.md). The mod owns its C++ behavior, menu choices and settings. The game hosts WAMR, validates requests and handles rendering, input, collisions and animation. Rebuild the package after editing a sample. You only need another engine build to add a capability the host does not yet expose.
+For a new project, use the [Studio 1.2.0 toolchain or portable CLI](../downloads/slyforge-sdk/README.md#downloads). Follow the [C++ project guide](../downloads/slyforge-sdk/samples/README.md). The mod owns its C++ behaviour, menu choices and settings. The game hosts WAMR, validates requests and handles rendering, input, collisions and animation. Rebuild the package after editing a sample.
+
+For the archived R2 projects, use the matching [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip) and [projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip).
 
 ### Show the player's button
 

@@ -48,10 +48,15 @@ public partial class MainWindow
         SetToolbarActive(WrapCodeButton,wrapSource);
     }
 
-    private void OpenFindBar(object sender, RoutedEventArgs args) => LocalFindBar.Open();
+    private void OpenFindBar(object sender, RoutedEventArgs args)
+    {
+        if (ShaderEditing) RevealShaderCode();
+        LocalFindBar.Open();
+    }
 
     private void ToggleCodeWrap(object sender, RoutedEventArgs args)
     {
+        if (ShaderEditing) RevealShaderCode();
         CodeEditor.WordWrap = wrapSource = !wrapSource;
         SetToolbarActive(WrapCodeButton,wrapSource);
         CodeEditor.Focus();
@@ -156,7 +161,8 @@ public partial class MainWindow
         if (project is null || !scriptDocuments.TryGetValue(path,out var state) || state.Source!=document) return;
         var text=document.Text;
         if (SdkHeaders.Is(path)) return;
-        if (IsNativeSource(path) && project.Entries.TryGetValue(path, out var bytes)
+        if ((IsNativeSource(path) || GuestShaders.Source(path) || path == GuestWorkspace.Manifest)
+            && project.Entries.TryGetValue(path, out var bytes)
             && bytes.AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble) && !text.StartsWith('\uFEFF'))
             text = "\uFEFF" + text;
         project.SetText(path,text);
@@ -166,6 +172,8 @@ public partial class MainWindow
             if (path == GuestWorkspace.Manifest) GuestWorkspace.SyncVersion(project,text);
         }
         modified = true;
+        if (GuestShaders.Source(path) || path == GuestWorkspace.Manifest && GuestShaders.Present(project))
+            ShaderSourceChanged(path);
         if (IsLuaDebugDocument) UpdateLuaDebuggerControls();
         QueueScriptAnalysis();
     }

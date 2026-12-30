@@ -36,6 +36,7 @@ struct LIGHTSEL
 {
     glm::vec3 pos{0.0f};
     float gConst = 0, gSlope = 0;
+    int32_t fPost = 1;      // Eligible for shader-pack world lamps, independent of character lighting.
     int32_t fShadow = 1;    // +0x158: counts for the shadow direction (0x1A4478)
     float gShadow = -1.0f;  // (Sly 3) +0x148: its weight there (orig3 0x1C6418, lightsw.h LIGHTPARAMS::gShadow)
     float gBright = 0.0f;   // (Sly 3) max(+0xE8 the HSV value, +0x140 the strength): the weight's divisor
@@ -52,6 +53,7 @@ struct LIGHTSET
     // 0x1A4AD8 (a render target's own lights, +0x104 / +0x108): actx is the context itself, its first four in
     // order (the rest ALIGHT_DEFAULT), no selection
     bool fFixed = false;
+    std::vector<LIGHTREC> post;   // One record per active scene lamp, irrespective of how many passes use it.
 };
 
 // The world's lights for the renderer. The world loader fills it as it loads / updates LIGHT objects (class 4):
@@ -66,6 +68,13 @@ void SetWorldShader(const glm::vec4& rgba);
 bool FHaveWorldLights();
 uint32_t WorldLightsVersion();      // changes whenever a light, the world shader or the set changes
 const LIGHTSET& WorldLights();      // the active lights in the order they were first set
+
+// Read-only game-thread traversal for the optional tiled post pass. The registration
+// slot identifies a source until the next reset, including across transform updates.
+// Each enabled point is reported once, before the independent bake/context limits.
+uint32_t WorldLightsGeneration();
+using WorldPointVisitor = void (*)(void*, uint32_t slot, const LIGHTREC&, bool baked, bool context);
+void VisitWorldPointLights(void* user, WorldPointVisitor visit);
 
 // P_M for one static group: colours of every vertex the light bake owns (VTXGLOB::fUnbaked).
 // matWorld: the group's world matrix; posSphere/sRadius: its bounding sphere in world space.

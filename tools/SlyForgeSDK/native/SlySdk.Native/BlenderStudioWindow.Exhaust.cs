@@ -38,6 +38,8 @@ public partial class BlenderStudioWindow
         exhaustGeometry = null;
         jets = [];
         lips = [];
+        leftPort = rightPort = -1;
+        if (!IsJetpack) return;
         int Outlet(string side)
         {
             foreach (var name in new[] { "Exhaust lip", "Nozzle", "Thruster", "Engine" })

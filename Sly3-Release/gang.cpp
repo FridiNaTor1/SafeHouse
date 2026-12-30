@@ -342,12 +342,11 @@ bool FBentleyCanDo(BENTLEY* p, int n)
 {
     if (p->f1818) return false;
     if (static_cast<unsigned>(p->nF04) < 3) return false;  // 0x1443D8
-    // (s3-gadgets) orig3 0x13FE50: +0x194C (EOPID 826, a field with no Sly 2 twin: stored at Sly 3's offset) lets the
-    // Fishing Pole through by the save's ownership alone (0x21F410(7): past the gadget lock +0x1274 of 0x154518, not
-    // kept natively) and while an outfit is worn (+0x1108, 0x173428), which refuses every other gadget but 3
-    if (n != 3 && IdOutfitWorn3(p->palo) != -1 &&
-        !(n == sly3::ITEM2_SLY3 + 7 && p->palo->U32Field(0, 0x194C) != 0))
-        return false;
+    // PAL and USA 0x13FE50: the scripted Fishing Pole override (EOPID 826)
+    // bypasses both the gadget lock and the outfit check for that item only.
+    const bool fishingOverride = n == sly3::ITEM2_SLY3 + 7 && p->palo->U32Field(0, 0x194C) != 0;
+    if (n != 2 && n != 3 && !fishingOverride && FActorGadgetsLocked3(p->palo)) return false;
+    if (n != 3 && !fishingOverride && IdOutfitWorn3(p->palo) != -1) return false;
     switch (p->state)
     {
     case BS3_Idle: case BS3_Walk: case BS3_Push: case BS3_Push6: case BS3_Push7: case BS3_Run: break;
@@ -420,9 +419,24 @@ void FireBentleyDart(BENTLEY* p, uint32_t grf)
     ALO* palo = p->palo;
     const glm::vec3 a = ConvertCmScreenToWorld(&g_cm, glm::vec3(0.0f, 0.0f, 10.0f));      // D_002BC970
     const glm::vec3 b = ConvertCmScreenToWorld(&g_cm, glm::vec3(0.0f, 0.0f, 40000.0f));   // D_002BC980
+    // +0x16D8 the dart kind: EOPID 774 (a field, grf 0x92) that the jobs' scripts set, e.g. 1 for Ep3's red noise darts
+    const int nDart = static_cast<int>(palo->U32Field(0, 0x16D8, static_cast<uint32_t>(p->n16D8)));
+    LO* pproxy = nDart == 0 ? PPart<LO>(palo, 0x16DC) : nDart == 1 ? PPart<LO>(palo, 0x16E0) : nullptr;
+    if (!pproxy) return;
+    LO* po = PloAcquireProxyObject(g_psw, pproxy, false);  // 0x1CB250(p, 0): a free row (score >= 2) only
+    if (!po || !FCidDerivedFrom(po->Cid(), S3CID(0x30))) return;
     std::vector<SOE*> apsoe;
     for (SOE* pe : AsolidWithTree(a, b))
-        if (pe->palo != palo) apsoe.push_back(pe);
+    {
+        // The dart leaves an offset muzzle. A sensor or inactive wall near
+        // the eye must not pull the muzzle off the reticle's line of sight.
+        if (pe->palo == palo || pe->palo == po || pe->f48 || pe->f50) continue;
+        // A player-only barrier must not pull the dart toward the window
+        // in front of the target. Solid walls and dart blockers still count.
+        if (FBarrierPassesMovingObject3(pe->palo, po)) continue;
+        if (const OXA* attachment = pe->palo ? Poxa(pe->palo) : nullptr; attachment && (attachment->grf & 4)) continue;
+        apsoe.push_back(pe);
+    }
     LSG lsg;
     glm::vec3 posAim = PsoeHitTestLineObjects(1, a, b, apsoe, &lsg) ? lsg.pos0 : b;
     // (debug: SLY2N_DARTAT=oid aims at that object's centre instead of the screen's)
@@ -507,12 +521,6 @@ void FireBentleyDart(BENTLEY* p, uint32_t grf)
             }
         }
     }
-    // +0x16D8 the dart kind: EOPID 774 (a field, grf 0x92) that the jobs' scripts set, e.g. 1 for Ep3's red noise darts
-    const int nDart = static_cast<int>(palo->U32Field(0, 0x16D8, static_cast<uint32_t>(p->n16D8)));
-    LO* pproxy = nDart == 0 ? PPart<LO>(palo, 0x16DC) : nDart == 1 ? PPart<LO>(palo, 0x16E0) : nullptr;
-    if (!pproxy) return;
-    LO* po = PloAcquireProxyObject(g_psw, pproxy, false);  // 0x1CB250(p, 0): a free row (score >= 2) only
-    if (!po || !FCidDerivedFrom(po->Cid(), S3CID(0x30))) return;
     SetProjectileFilter(static_cast<ALO*>(po), grf);
     LO* plaunch = PPart<LO>(palo, 0x16E4);
     if (!plaunch) return;
@@ -1790,6 +1798,7 @@ int FMurray1B84E0(MURRAY* p) { return (p->pasega190C || p->n1810 != -1) ? p->f18
 // orig: 0x001B98A0 (slot 99)
 bool FMurrayCanDo(MURRAY* p, int n)
 {
+    if (n != 2 && n != 3 && FActorGadgetsLocked3(p->palo)) return false;
     if (static_cast<unsigned>(p->nF04) < 3) return false;  // 0x1443D8 (the binocucom)
     // orig3 0x1E23F0: Be The Ball (Sly 3's item 17) has its own ground and jump permissions.
     const bool fBall = n == sly3::Item2FromItem3(17);
@@ -2215,7 +2224,9 @@ void UpdateMurrayTransitions(MURRAY* p)
             fTimed = s1 == 5 || s1 == 9 || s1 == 10 || s1 == 11 || s1 == 12 || s1 == 13 || s1 == 19;
         if (s1 == 22) fTimed = false;   // (s3-gadgets) Be The Ball leaves the floor by itself (its end: 0x1E3488's mode 2)
         if (s1 == 23) fTimed = false;   // (orig3 0x1DCEA8: no fall in the boat, no transitions)
-        if (fTimed && 0.1f < g_clock.t - p->tFloor)
+        // PAL 0x1DD374 -> 0x250A30 checks slot 66 after the timeout.
+        // The script can hold Murray still without a live floor contact.
+        if (fTimed && 0.1f < g_clock.t - p->tFloor && !FAloStill(p->palo))
         {
             const int v = p->state;
             if (v == 12) { if (p->n1840 == 3) SetJumpKind(&p->jump, 0xB, 0, 0); }
@@ -2976,32 +2987,35 @@ void GetMurrayCpdefi(MURRAY& a, const ACTORPOSE& pose, const ACTORCMCTX& ctx, CP
     }
 }
 
+void InitGangMember3(LO* plo)
+{
+    ALO* palo = static_cast<ALO*>(plo);
+    StepPhysOf(palo);  // (made with 0x203948's defaults when the physics' post-load did not)
+    if (std::getenv("SLY2N_GANGDEBUG"))
+        for (size_t i = 0; i < palo->axf.size() && i < 5; ++i)
+            std::printf("gang: %d record %zu kind %d local %.2f %.2f %.2f world %.2f %.2f %.2f; vecBase z %.3f\n", plo->oid, i,
+                        palo->axf[i]->kind, palo->axf[i]->mat[3].x, palo->axf[i]->mat[3].y, palo->axf[i]->mat[3].z,
+                        palo->axf[i]->matWorld[3].x, palo->axf[i]->matWorld[3].y, palo->axf[i]->matWorld[3].z,
+                        StepPhysOf(palo).vecBase.z);
+    if (BENTLEY* p = PbentleyFromLo(plo))
+    {
+        InitBentley(p);
+        PostLoadBentley(p);
+    }
+    else if (MURRAY* p = PmurrayFromLo(plo))
+    {
+        InitMurray(p);
+        PostLoadMurray(p);
+    }
+}
+
 void InitWorldGang(SW* psw)
 {
     s_psw = psw;
     // (Sly 3: Bentley 0x36 / Murray 0x35; the raw Sly 2 ids missed Murray: he stayed in state -1, never controllable)
     for (CID cid : {CID(S3CID(0x37)), CID(S3CID(0x36))})
         for (LO* plo : psw->mpcidaplo[cid])
-        {
-            ALO* palo = static_cast<ALO*>(plo);
-            StepPhysOf(palo);  // (made with 0x203948's defaults when the physics' post-load did not)
-            if (std::getenv("SLY2N_GANGDEBUG"))
-                for (size_t i = 0; i < palo->axf.size() && i < 5; ++i)
-                    std::printf("gang: %d record %zu kind %d local %.2f %.2f %.2f world %.2f %.2f %.2f; vecBase z %.3f\n", plo->oid, i,
-                                palo->axf[i]->kind, palo->axf[i]->mat[3].x, palo->axf[i]->mat[3].y, palo->axf[i]->mat[3].z,
-                                palo->axf[i]->matWorld[3].x, palo->axf[i]->matWorld[3].y, palo->axf[i]->matWorld[3].z,
-                                StepPhysOf(palo).vecBase.z);
-            if (BENTLEY* p = PbentleyFromLo(plo))
-            {
-                InitBentley(p);
-                PostLoadBentley(p);
-            }
-            else if (MURRAY* p = PmurrayFromLo(plo))
-            {
-                InitMurray(p);
-                PostLoadMurray(p);
-            }
-        }
+            InitGangMember3(plo);
     sly3::InitWorldGuru3(psw);   // (the Guru 0x37: game/guru3.cpp)
 }
 

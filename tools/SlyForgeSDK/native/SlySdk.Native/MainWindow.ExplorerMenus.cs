@@ -16,6 +16,15 @@ public partial class MainWindow
         bool keyboard = e.CursorLeft < 0 && e.CursorTop < 0;
         var node = FindExplorerNode(e.OriginalSource as DependencyObject)
             ?? (keyboard ? ProjectTree.SelectedItem as TreeViewItem : null);
+        if (node != null && !IsLiveExplorerNode(node) && !node.IsSelected) FocusExplorerSelection(node);
+        if (node?.Tag is "shader-studio")
+        {
+            var shaderMenu = new ContextMenu { PlacementTarget = node, Placement = keyboard ? PlacementMode.Bottom : PlacementMode.MousePoint };
+            AddShaderExplorerActions(shaderMenu);
+            e.Handled = true;
+            shaderMenu.IsOpen = true;
+            return;
+        }
         if (node is { ContextMenu: null, Tag: string source } && source.StartsWith(ScriptFileAction, StringComparison.Ordinal))
         {
             var commands = new ContextMenu { PlacementTarget = node, Placement = keyboard ? PlacementMode.Bottom : PlacementMode.MousePoint };
@@ -31,6 +40,8 @@ public partial class MainWindow
         var menu = ProjectTree.ContextMenu;
         menu.Items.Clear();
         if (node is not null) AddExplorerActions(menu, node);
+        else if (ProjectTree.Items.Count > 0 && ProjectTree.Items[0] is TreeViewItem root)
+            AddExplorerActions(menu, root);
         e.Handled = menu.Items.Count == 0;
     }
 
@@ -47,22 +58,34 @@ public partial class MainWindow
 
     private void AddExplorerActions(ContextMenu menu, TreeViewItem node)
     {
+        if (ShaderExplorerOnly)
+        {
+            if (node.Tag is ShaderExplorerItem)
+                AddExplorerAction(menu, T("Openen","Open"), "DocumentIcon", () => NavigateExplorer(node));
+            AddShaderExplorerMenu(menu);
+            return;
+        }
         if (node.Tag is SafeHouseInstallations.World world)
         {
             AddWorldExplorerActions(menu, world);
             return;
         }
 
-        if (ReferenceEquals(ItemsControl.ItemsControlFromItemContainer(node), ProjectTree))
+        if (ReferenceEquals(LogicalTreeHelper.GetParent(node), ProjectTree))
         {
             if (project is null)
             {
                 AddExplorerAction(menu, T("Nieuw project…", "New project…"), "NewIcon", () => Run("new"));
                 AddExplorerAction(menu, T("Open project…", "Open project…"), "FolderIcon", () => Run("open"));
+                AddExplorerAction(menu, T("Startprojecten…", "Starter projects…"), "ObjectsIcon", () => OpenExplorerPalette(PaletteArea.Starters));
+                AddExplorerAction(menu, "Shader Studio", "LightIcon", () => Run("shader-studio"));
                 return;
             }
+            AddExplorerAction(menu, T("Projectoverzicht", "Project overview"), "OverviewIcon", () => Run("overview"));
             AddExplorerAction(menu, T("Project opslaan", "Save project"), "SaveIcon", () => Run("save"));
             AddExplorerAction(menu, T("Controleer project", "Validate project"), "BuildIcon", () => Run("validate"));
+            if (IsGuestProject)
+                AddExplorerAction(menu, T("Bouw mod", "Build mod"), "BuildIcon", () => Run("buildGuest"), BuildGuestMenu.IsEnabled);
             menu.Items.Add(new Separator());
             var folder = projectPath is { } path ? Path.GetDirectoryName(path) : null;
             AddExplorerAction(menu, T("Open projectmap", "Open project folder"), "FolderIcon", () =>
@@ -72,6 +95,38 @@ public partial class MainWindow
                 "Save the project to open its folder."));
             return;
         }
+
+        if (node == explorerShaders || node.Tag is "shader-studio")
+        {
+            AddShaderExplorerActions(menu);
+            return;
+        }
+        if (scopeGroups.TryGetValue(node, out var area))
+        {
+            if (node == worldTreeFolder)
+            {
+                AddExplorerAction(menu, T("Level kiezen…", "Choose level…"), "WorldIcon", () => Run("pick-level"));
+                AddExplorerAction(menu, T("Nieuwe wereld…", "New world…"), "NewIcon", () => Run("level-design-new"), NewDesignMenu.IsEnabled);
+            }
+            if (node == explorerAssets && !IsGuestProject)
+            {
+                AddExplorerAction(menu, T("Importeer GLB…", "Import GLB…"), "MeshIcon", ImportModel);
+                AddExplorerAction(menu, T("Importeer PNG…", "Import PNG…"), "TextureIcon", () => { Show("textures"); ImportTexture(); });
+            }
+            if (area == ExplorerScope.Sdk)
+                AddExplorerAction(menu, "Game API…", "BookIcon", () => Run("explorer-api"));
+            if (node.Items.OfType<TreeViewItem>().Any(item => item.Tag is "guestDependencies"))
+                AddExplorerAction(menu, T("Rechten en mods…", "Permissions and mods…"), "ExplorerShieldIcon", EditGuestDependencies);
+            AddExplorerAction(menu, T("Zoeken", "Search") + " · " + ScopeName(area), "SearchIcon", () =>
+            {
+                ChooseExplorerScope(area);
+                ExplorerSearch.Focus();
+                ExplorerSearch.SelectAll();
+            });
+        }
+        if (node.HasItems && node.Tag == null)
+            AddExplorerAction(menu, node.IsExpanded ? T("Inklappen", "Collapse") : T("Uitklappen", "Expand"),
+                node.IsExpanded ? "ExplorerFoldIcon" : "FolderIcon", () => node.IsExpanded = !node.IsExpanded);
 
         switch (node.Tag)
         {
@@ -105,15 +160,39 @@ public partial class MainWindow
                 AddExplorerAction(menu, T("Open texturen", "Open textures"), "TextureIcon", () => Run("textures"));
                 AddExplorerAction(menu, T("Open personages", "Open characters"), "CharacterIcon", () => Run("characters"));
                 break;
+            case string when node.Header is ExplorerEntry entry:
+                AddExplorerAction(menu, entry.Label, "DocumentIcon", () =>
+                {
+                    RevealExplorerNode(node);
+                    NavigateExplorer(node);
+                });
+                break;
         }
+    }
+
+    private void AddShaderExplorerActions(ContextMenu menu)
+    {
+        AddExplorerAction(menu, "Shader Studio", "LightIcon", () => Run("shader-studio"));
+        if (project?.Entries.ContainsKey(GuestShaders.Pipeline) == true)
+            AddExplorerAction(menu, T("Renderstappen bewerken", "Edit render passes"), "ExplorerLayerIcon", () => OpenText(GuestShaders.Pipeline));
+        AddExplorerAction(menu, T("Shaderhandleiding", "Shader guide"), "BookIcon", () => OpenHelpChapter("Shaders"));
     }
 
 
     private void AddExplorerFileActions(ContextMenu menu, string path, bool source)
     {
+        if (ShaderExplorerOnly && GuestShaders.Source(path))
+        {
+            AddExplorerAction(menu, T("Open in editor", "Open in editor"), "CodeIcon", () => ShowShaderExplorerSource(path));
+            AddExplorerAction(menu, PinText(path), "ExplorerPinIcon", () => ToggleExplorerPin(path));
+            AddExplorerAction(menu, T("Kopieer relatief pad", "Copy relative path"), "CopyIcon", () => Clipboard.SetText(path));
+            AddShaderExplorerMenu(menu);
+            return;
+        }
         if (source)
         {
             AddExplorerAction(menu, T("Open in editor", "Open in editor"), "CodeIcon", () => OpenText(path));
+            if (GuestShaders.Source(path)) AddShaderExplorerActions(menu);
             if (HasWorldMap && path == WorldMap.SourcePath)
                 AddExplorerAction(menu, WorldMapAction, "WorldIcon", OpenWorldMap, guestCancellation == null);
             if (HasPatrols && path is PatrolRoutes.SourcePath or WorldMap.SourcePath)
@@ -164,11 +243,13 @@ public partial class MainWindow
 
     private ContextMenu ExplorerSourceMenu()
     {
-        if (!IsGuestProject) return CreateSourceMenu();
+        if (!IsGuestProject) return CreateClassicSourceMenu();
         var menu = new ContextMenu();
         AddExplorerAction(menu, T("Nieuwe C++-klasse…","New C++ class…"), "ExplorerClassIcon", NewExplorerClass);
         AddExplorerAction(menu, T("Nieuwe C++-bron…", "New C++ source…"), "CodeIcon", () => NewSource(".cpp"));
         AddExplorerAction(menu, T("Nieuwe C++-header…", "New C++ header…"), "BookIcon", () => NewSource(".hpp"));
+        AddExplorerAction(menu, T("Nieuwe C-bron…", "New C source…"), "CodeIcon", () => NewSource(".c"));
+        AddExplorerAction(menu, T("Nieuwe C-header…", "New C header…"), "BookIcon", () => NewSource(".h"));
         if (HasWorldMap) AddExplorerAction(menu, WorldMapAction, "WorldIcon", OpenWorldMap, guestCancellation == null);
         if (HasPatrols) AddExplorerAction(menu, PatrolAction, "WorldIcon", OpenPatrols, guestCancellation == null);
         AddExplorerAction(menu, T("Importeer bronbestand…", "Import source file…"), "FolderIcon", ImportScript);

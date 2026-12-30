@@ -179,13 +179,16 @@ public partial class MainWindow
     private void ExportRigModel()
     {
         if (AssetTiles.SelectedItem is not BrowserItem model) return;
-        var picker = new SaveFileDialog { Filter = "Binary glTF|*.glb", DefaultExt = ".glb", FileName = SafeName(model.Label) + ".glb" };
+        var picker = new SaveFileDialog { Filter = "Binary glTF|*.glb", DefaultExt = ".glb",
+            CreateTestFile = false, OverwritePrompt = true, FileName = SafeName(model.Label) + ".glb" };
         if (picker.ShowDialog(this) != true) return;
         WriteRigModel(picker.FileName, model);
         Log(T($"GLB geëxporteerd · {picker.FileName}", $"GLB exported · {picker.FileName}"));
     }
 
-    private void WriteRigModel(string file, BrowserItem model) => File.WriteAllBytes(file, CurrentRigData(model));
+    private void WriteRigModel(string file, BrowserItem model) =>
+        AssetFileExport.Write(file, ".glb", stream => stream.Write(CurrentRigData(model)),
+            T("Kies een nieuw .glb-bestand.", "Choose a new .glb file."));
 
     private async Task SmokeRig(string output)
     {

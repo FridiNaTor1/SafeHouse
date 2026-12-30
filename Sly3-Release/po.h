@@ -71,6 +71,7 @@ void UpdateAllPadctls();
 // class 0xBB object over the owner (+0x20) whose options read the owner's input interface (0x2B58D8: +0x20 -> +0x134):
 // 1072..1077 the sticks' x / y / deflection (left, then right; INPUT_INTERFACE_DATA +0x0..+0x14), 1078 (mask, dt) the
 // buttons pressed within dt, taken (0x10B400 -> 0x1A7A80), 1079 (mask) the buttons down (0x10B4C8: +0x18 & mask).
+// 1080 / 1081 the last times at rest / moving the left stick (+0x1C / +0x20).
 // Natively the owner's PADCTL (none: zeros, as 0x36E6D0).
 struct PADWRAP3 : BASIC
 {
@@ -82,6 +83,9 @@ CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int eopid);
 // the current player object and the enable (the world code's interface)
 LO* PloPoCurrent(SW* psw);                   // orig 0x001C4840 (0x1C4A48 with the override)
 void SetPoCurrent(SW* psw, LO* plo);         // orig 0x001C4940
+// Temporary debug handoff. A script-forced camera/controller keeps priority.
+bool FCanDebugHandoff3();
+bool FDebugHandoff3(SW* psw, LO* plo);
 void SetPoForced(SW* psw, LO* plo);          // orig 0x001C4A60 (SW +0x3F00; TODO(splice): the world's EOPIDs 927 / 928)
 void EnablePo(SW* psw, LO* plo, int n);
 // (PC, splitscreen3.h) another player's character takes its seat's pad: its controller state made and on (control 1)

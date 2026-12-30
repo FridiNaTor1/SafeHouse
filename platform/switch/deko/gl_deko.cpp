@@ -1276,6 +1276,7 @@ void SetParam(SamplerParams& p, int& slot, GLenum pname, GLint value)
     case GL_TEXTURE_MAG_FILTER: p.magFilter = GLenum(value); break;
     case GL_TEXTURE_WRAP_S: p.wrapS = GLenum(value); break;
     case GL_TEXTURE_WRAP_T: p.wrapT = GLenum(value); break;
+    case 0x813B: // GL_TEXTURE_MAX_LOD
     case GL_TEXTURE_MAX_LEVEL: p.maxLevel = value; break;
     case kAnisotropyEnum: p.anisotropy = float(value); break;
     default: return;   // (GL_TEXTURE_WRAP_R, GL_TEXTURE_BASE_LEVEL and the rest are ignored)

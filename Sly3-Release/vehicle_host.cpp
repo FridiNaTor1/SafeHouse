@@ -15,6 +15,7 @@
 #include "disc.h"
 #include "frontend.h"
 #include "game/scptgame3.h"
+#include "game/sly3.h"
 #include "game/treasuremap3.h"
 #include "gauge3.h"
 #include "hudwidget.h"
@@ -25,6 +26,7 @@
 #include "mod_vehicle_driver.h"
 #include "mod_vehicle_headlights.h"
 #include "mod_vehicle_menu.h"
+#include "mod_vehicle_ragdoll.h"
 #include "mod_vehicle_scale.h"
 #include "pcloader.h"
 #include "pcinput.h"
@@ -137,7 +139,7 @@ bool UsesGuestInteraction()
 constexpr float kDoorReach = 145.0f;
 constexpr float kDoorHeight = 155.0f;
 
-const char* VehicleInputBlockReason(SW* world, LO* player)
+const char* VehicleInputBlockReason(SW* world, LO* player, bool checkRecovery = true)
 {
     if (g_transition.fPending || g_transition.wipes != WIPES_Idle || g_fMoviePlaying || FMoviesQueued())
         return "a movie or world transition";
@@ -147,6 +149,11 @@ const char* VehicleInputBlockReason(SW* world, LO* player)
         || FJobHelpShown() || FNoticeShown3()) return "a game menu";
     if (!(g_grfjoyt & 2) || !player || !player->fInWorld || !FPadHasPlayer3(world) || FPlayerSeatPaused3(0))
         return "the game owns player input";
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (checkRecovery && occupant::Player(world) == player) return "driver recovery";
+#else
+    (void)checkRecovery;
+#endif
     if (player == s_spawn.car) return s_spawn.previous ? nullptr : "no on-foot player";
     const auto* actor = PactorFromLo(player);
     if (!actor || actor->nSubDF4 >= 0 || PloPasswordGuard3(player) || PloMapHolder3() == player || NBinocMode3(player) >= 0)
@@ -187,8 +194,10 @@ bool FloorNear(const SW* world, const glm::vec3& point, glm::vec3& floor, bool r
             ALO* solid = piece ? piece->palo : nullptr;
             if (!solid || !solid->fInWorld || FLoInParentChain(solid, s_spawn.car) || PactorFromLo(solid)
                 || FIsRcCar3(solid)) continue;
-            if (solid->Cid() == 0x59) waters.push_back(piece);
-            else if (!piece->f48) geometry.push_back(piece);
+            // WATER and PROJECTILE have distinct region-independent class
+            // mappings. Never let a water surface act as a solid doorstep.
+            if (FCidDerivedFrom(solid->Cid(), S3CID(0x59))) waters.push_back(piece);
+            else if (!piece->f48 && !FCidDerivedFrom(solid->Cid(), S3CID(0x4f))) geometry.push_back(piece);
         }
     }
     LSG hit{};
@@ -373,7 +382,8 @@ bool ParkingFootprintClear(const glm::vec3& position, const glm::mat3& rotation,
         for (auto* piece : attachment->apsoe)
         {
             ALO* solid = piece ? piece->palo : nullptr;
-            if (solid && solid->fInWorld && !piece->f48 && solid->Cid() != 0x59 && !FLoInParentChain(solid, s_spawn.car))
+            if (solid && solid->fInWorld && !piece->f48 && !FCidDerivedFrom(solid->Cid(), S3CID(0x59))
+                && !FCidDerivedFrom(solid->Cid(), S3CID(0x4f)) && !FLoInParentChain(solid, s_spawn.car))
                 obstacles.push_back(piece);
         }
     }
@@ -605,7 +615,7 @@ float BodyDistance(const ModVehicleSpawnSize& size, const glm::vec3& local)
 
 // An explicit seat request needs the authored mounts. Check the doorway
 // again at ground contact because the chassis can roll during the animation.
-bool AuthoredDoorLanding(SW* world, LO* actor, glm::vec3& landing)
+bool AuthoredDoorLanding(SW* world, LO* actor, glm::vec3& landing, float ahead = 0.f)
 {
     namespace geo = slyforge::spatialApi;
     auto* car = static_cast<ALO*>(s_spawn.car);
@@ -614,11 +624,18 @@ bool AuthoredDoorLanding(SW* world, LO* actor, glm::vec3& landing)
     if (!step || !PxfObj(car) ||
         !FModVehicleMountTransform(s_spawn.source, car, "driver_seat", seat) ||
         !FModVehicleMountTransform(s_spawn.source, car, "driver_entry", door)) return false;
-    const glm::vec3 entry(door[3]);
-    glm::vec3 floor;
-    if (!geo::finite(entry) || !FloorNear(world, entry, floor, true) ||
-        std::abs(entry.z - floor.z) > kDoorHeight ||
+    glm::vec3 entry(door[3]);
+    if (!geo::finite(entry) ||
         BodyDistance(s_spawn.size, PosConvertXfs(nullptr, PxfObj(car), entry)) < 22.f) return false;
+    if (ahead > 0.f)
+    {
+        const glm::vec2 motion = glm::vec2(VelXfPoint(PxfObj(car), nullptr, entry)) * ahead;
+        const float distance = glm::length(motion);
+        if (!std::isfinite(distance)) return false;
+        entry += glm::vec3(motion * (50.f / std::max(distance, 50.f)), 0);
+    }
+    glm::vec3 floor;
+    if (!FloorNear(world, entry, floor, true) || std::abs(entry.z - floor.z) > kDoorHeight) return false;
     landing = floor - glm::vec3(0, 0, step->vecBase.z);
     if (!geo::finite(landing)) return false;
     return DriverSpaceClear(actor, floor, landing);
@@ -653,7 +670,7 @@ void CancelExit(SW* world, ALO* car)
 #endif
     s_spawn.playingExit = false;
     CancelModVehicleDriverExit(world);
-    PlayVehicleDoor(world, car, "left_door_hinge", false);
+    if (!FModVehicleEntering(world, car)) PlayVehicleDoor(world, car, "left_door_hinge", false);
     if (PloPoCurrent(world) == car)
         if (auto* controller = Pvehicle(car)) SetRcCarMode3(*controller, 1);
 }
@@ -696,8 +713,14 @@ void Exit(SW* world)
             carry += glm::normalize(outward) * (.35f * speed);
         carry *= 450.f / std::max(450.f, glm::length(carry));
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    ReleaseModVehicleDriver(world, landing, travel, carry);
+#endif
     if (!RestoreDriver(world, landing, false))
     {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        occupant::Clear();
+#endif
         CancelExit(world, car);
         std::fprintf(stderr, "vehicle spawn: the original character could not resume control\n");
         return;
@@ -705,6 +728,7 @@ void Exit(SW* world)
     s_spawn.playingExit = false;
 #ifdef SLY_RUNTIME_BEHAVIOR
     s_spawn.checkExitClearance = false;
+    if (occupant::Player(world) == player) CaptureRecoveringDriverInput(player);
 #endif
     SetAloVelocityTo(static_cast<ALO*>(player), glm::vec3(carry, 0));
     if (std::getenv("SLY3_VEHICLE_SPAWN_TRACE"))
@@ -837,6 +861,7 @@ void ResetModVehicleBeforeTransition(SW* world)
 {
 #ifdef SLY_RUNTIME_BEHAVIOR
     CancelGuestDrive();
+    occupant::Clear();
 #endif
     if (!world || world->serial != s_spawn.worldSerial) return;
     if (LO* player = s_spawn.previous; player && !RestoreDriver(world, s_spawn.boardingPosition))
@@ -1007,7 +1032,8 @@ GuestVehicleSnapshot GuestVehicleState(SW* world, const std::string& id)
     if (s_spawn.car && s_spawn.car->fInWorld) {
         state.flags|=4;
         if (s_spawn.previous) state.flags|=8;
-        if (s_spawn.approaching || s_spawn.exiting || FModVehicleEntering(world,s_spawn.car)) state.flags|=16;
+        if (s_spawn.approaching || s_spawn.exiting || FModVehicleEntering(world,s_spawn.car) ||
+            occupant::Player(world)) state.flags|=16;
         state.speedKmh=.036f*glm::length(glm::vec2(VelAloPos(static_cast<ALO*>(s_spawn.car))));
     }
     return state;
@@ -1150,7 +1176,22 @@ static slyforge::Status CommitGarageRequest(SW* world, const std::string& id, un
 
 void UpdateModVehicleSpawnPlaytest(SW* world)
 {
-    if (!world || s_spawn.sourceRecord < 0) return;
+    if (!world) return;
+    if (s_spawn.sourceRecord < 0) {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // An arena mod does not need a registered car or a donor level.
+        if (world->serial != s_spawn.worldSerial) {
+            ResetModVehicleMenu();
+            s_spawn.worldSerial = world->serial;
+        }
+        auto* current = PloPoCurrent(world);
+        if (!slyforge::ModLoader::uiEnabled() || slyforge::ModLoader::uiModal() ||
+            VehicleInputBlockReason(world, current)) {
+            if (FModVehicleMenuOpen()) ResetModVehicleMenu();
+        } else UpdateStandaloneArenaMenu(current);
+#endif
+        return;
+    }
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (s_spawn.controls && (world->serial != s_spawn.worldSerial ||
         s_spawn.controlFrame != unsigned(g_iframeHarness) + 1)) CancelGuestDrive();
@@ -1182,6 +1223,16 @@ void UpdateModVehicleSpawnPlaytest(SW* world)
         return;
     }
     PumpPcKeptWorlds(world);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Recovery belongs to the rider. The empty car may be sinking or being
+    // removed by impact feedback, both of which finish this tick early.
+    if (auto* rider = occupant::Player(world); rider && rider == PloPoCurrent(world) &&
+        !VehicleInputBlockReason(world, rider, false))
+    {
+        occupant::BeforeStep(world);
+        CaptureRecoveringDriverInput(rider);
+    }
+#endif
     if (s_spawn.car && s_spawn.car->fInWorld && UpdateWater(world)) return;
     if (UpdateModVehicleFeedback(world))
     {
@@ -1308,6 +1359,23 @@ void UpdateModVehicleSpawnPlaytest(SW* world)
     }
     if (s_spawn.exiting)
     {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // A wall may move into the opening as the car coasts. Only look as
+        // far as the remaining animation, and recheck the actual landing
+        // at handoff regardless of this short anticipation.
+        if (s_spawn.playingExit && s_spawn.checkExitClearance &&
+            s_spawn.source.drive.ragdollExitKmh.value_or(0.f) > 0.f && g_clock.t < s_spawn.doorUntil)
+        {
+            glm::vec3 landing;
+            if (!AuthoredDoorLanding(world, s_spawn.previous, landing, std::min(.20f, s_spawn.doorUntil - g_clock.t)))
+            {
+                s_spawn.exiting = false;
+                CancelExit(world, static_cast<ALO*>(s_spawn.car));
+                std::fprintf(stderr, "vehicle spawn: no safe exit beside the driver door\n");
+                return;
+            }
+        }
+#endif
         if (g_clock.t < s_spawn.doorUntil) return;
         s_spawn.exiting = false;
         Exit(world);
@@ -1344,10 +1412,12 @@ void DrawModVehicleSpawnHint(SW* world)
             return;
         }
 #endif
-    if (!world || world->serial != s_spawn.worldSerial || s_spawn.sourceRecord < 0) return;
+    if (!world || world->serial != s_spawn.worldSerial) return;
+    if (s_spawn.sourceRecord < 0 && !FModVehicleMenuOpen()) return;
     LO* player = PloPoCurrent(world);
     if (VehicleInputBlockReason(world, player)) return;
     DrawModVehicleMenu();
+    if (s_spawn.sourceRecord < 0) return;
     if (!FModVehicleMenuOpen()) DrawModVehicleFeedback(world);
     if (!FModVehicleMenuOpen() && g_clock.t < s_spawn.parkingNoticeUntil)
     {

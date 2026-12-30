@@ -1,6 +1,6 @@
-# Canal Coupé GT
+# Canal Coupé GT 1.1
 
-[Explore in 3D](https://mr-shakos.github.io/SafeHouse/slyforge/garage/) · [Compare headlights in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/garage/#road) · [Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-canal-gt-1.0.0)
+[Explore in 3D](https://mr-shakos.github.io/SafeHouse/slyforge/garage/) · [Compare headlights in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/garage/#road) · [Driver physics](#driver-physics)
 
 [![Blue Canal Coupé GT with an open cockpit, rendered from the included Blender project](cover.png)](https://mr-shakos.github.io/SafeHouse/slyforge/garage/)
 
@@ -15,7 +15,7 @@ One project and one mod for Sly 3 PAL and USA. The GT has its own ID, garage car
 
 ## Drive
 
-Use the [matching Windows x64 preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-canal-gt-1.0.0) with your own extracted game data. Earlier builds can load a vehicle without implementing the GT's lighting, boarding or collision rules.
+Use a SafeHouse build with [physical vehicle exits](../../../../Sly3-Release/mod_vehicle_ragdoll.cpp) and your own extracted game data. The [older 1.0 preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-canal-gt-1.0.0) can load the car, but lacks the new driver physics.
 
 1. Open **Sly 3 → Mods → Import mod** and select the `.sly3mod`.
 2. Review **runtime.basic**, **behavior.vehicle**, **hud.panel** and **ui.menu**. Enable the GT.
@@ -29,9 +29,23 @@ Use the [matching Windows x64 preview](https://github.com/Mr-Shakos/SafeHouse/re
 | Cross / Square | Accelerate / brake, then reverse. Hold both pedals to brake to a stop. |
 | Left stick | Steer. Full lock decreases at speed. |
 | R3 alone in the driver's seat | Toggle all four headlights. |
-| Triangle while driving | Step out. The car can keep rolling. Use a clear stretch of road. |
+| Triangle while driving | Leave the seat. The car keeps rolling. At speed the driver can tumble and get back up. |
 
 Keyboard players use the keys assigned to those controller actions in SafeHouse.
+
+## Driver physics
+
+The GT checks the speed **as the driver clears the door**. The car slows while the door opens, so the speed when you press Triangle can be higher. Test on a long, clear street with space beside the car.
+
+| Try this | What you should see |
+| --- | --- |
+| Stop or coast below 22 km/h before stepping out | The driver steps down and you can walk away. |
+| Accelerate to 40 km/h and press Triangle | The driver braces, carries momentum into a fall and blends back into the standing pose. Walking resumes after recovery. |
+| Park against a wall or approach an obstruction during exit | The driver stays inside or pulls back into the moving seat. Move to a clear spot and try again. |
+
+Change **`vehicles[0].drive.ragdollExitKmh`** in [files/vehicles.json](files/vehicles.json). The value is a number from 0 to 180 in km/h. Set it to `0` or remove the field to keep ordinary exits at all speeds. Save and rebuild the project, then import the updated package into SafeHouse.
+
+The [motion solver](../../../../Sly3-Release/vehicle_ragdoll.h) simulates 15 linked points under gravity with contact constraints. The engine keeps the player's collision and uses the standing animation for recovery. This sample targets the compatible driver rig. Drivers without the required joints keep their ordinary exit. The setting is per vehicle and has no effect on falls outside the car.
 
 ## Make your own version
 
@@ -73,4 +87,4 @@ The [GitHub Actions workflow](../../../../.github/workflows/slyforge-canal-gt.ym
 python build_archives.py . main.wasm cover.png rebuilt
 ```
 
-[SDK reference](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/?lang=en#headers) · [Vehicle samples](../../universal/) · [Studio downloads](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-studio-1.1.0)
+[SDK reference](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/?lang=en#headers) · [Vehicle samples](../../universal/) · [Studio 1.2.0 downloads](https://mr-shakos.github.io/SafeHouse/slyforge/#download)

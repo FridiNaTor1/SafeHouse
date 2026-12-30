@@ -49,7 +49,7 @@ public partial class MainWindow
             string body=buffer?.Text ?? (reference ? SdkHeaders.Read(path) : project!.ReadText(path));
             CodeSymbol[] symbols=Path.GetExtension(path).ToLowerInvariant() switch
             {
-                ".h" or ".hpp" or ".cpp" or ".c" => CppOutline(body),
+                ".h" or ".hpp" or ".cpp" or ".c" or ".glsl" or ".vert" or ".frag" => CppOutline(body),
                 ".json" => ReadJsonOutline(body,""),
                 ".lua" => body.Split('\n').Select((line,i)=>(Declaration:LuaFunction.Match(line), Number:i+1))
                     .Where(x=>x.Declaration.Success)

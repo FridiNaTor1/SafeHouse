@@ -5,6 +5,7 @@ from coach import *
 import struct,hashlib,json
 import numpy as np
 from collections import defaultdict
+from pathlib import Path
 LIMIT=1048576
 CONTROL=('gt_steering','gt_speed_needle','gt_rpm_needle','gt_accelerator','gt_brake','gt_selector')
 def ndigits(arr):return [round(float(f),7) for f in arr]
@@ -164,6 +165,12 @@ def package(out):
              'headlights':{'enabledAtSpawn':True,'rangeMetres':12,'beamIntensity':1.0},'camera':{'pitchOffsetDegrees':18,'distanceScale':1.10},
              'health':{'maximum':100,'impactThresholdKmh':12,'impactDamagePerKmh':1.25,'hardImpactsOnly':True},
              'guardImpact':{'impactThresholdKmh':6,'damagePerKmh':0,'pushOnly':True},
-             'drive':{'speedKmh':40,'reverseKmh':18,'steerDegrees':20,'accelerationMps2':12,'brakeMps2':28},'spawn':{'enabled':True}}
+             'drive':{'speedKmh':40,'reverseKmh':18,'steerDegrees':20,'accelerationMps2':12,'brakeMps2':28,'ragdollExitKmh':22},'spawn':{'enabled':True}}
+    # A model-only copy uses the defaults above. When rebuilding the sample,
+    # keep the values edited in Studio, including an explicit opt-out.
+    template = Path(__file__).resolve().parents[1] / 'files' / 'vehicles.json'
+    if template.is_file():
+        authored, = json.loads(template.read_text(encoding='utf-8-sig'))['vehicles']
+        vehicle = {**authored, 'mounts': mounts}
     (out/'vehicles.json').write_text(json.dumps({'schemaVersion':1,'vehicles':[vehicle]},indent=2)+'\n',encoding='utf-8')
     if size>LIMIT:print('OVER BUDGET',size-LIMIT)

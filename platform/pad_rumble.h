@@ -81,17 +81,21 @@ public:
     bool ready() const { return m_ready; }
     // GLFW and SDL HIDAPI can give the same pad different GUIDs. For auxiliary effects only use a unique
     // physical match, never a different pad just because it is the only one SDL opened.
-    SDL_GameController* uniqueController(uint16_t vendor, uint16_t product, double now) {
+    // An optional resolver can prove that exactly two transports are one physical pad.
+    using ResolvePair = SDL_GameController* (*)(SDL_GameController*, SDL_GameController*);
+    SDL_GameController* uniqueController(uint16_t vendor, uint16_t product, double now, ResolvePair samePad = nullptr) {
         if (!m_ready) return nullptr;
         if (now >= m_nextScan) refresh(false, now);
         SDL_GameController* match = nullptr;
+        SDL_GameController* second = nullptr;
         for (const Device& device : m_devices) {
             if (!SDL_GameControllerGetAttached(device.controller) || SDL_GameControllerGetVendor(device.controller) != vendor ||
                 SDL_GameControllerGetProduct(device.controller) != product) continue;
-            if (match) return nullptr;
-            match = device.controller;
+            if (!match) match = device.controller;
+            else if (!samePad || second) return nullptr;
+            else second = device.controller;
         }
-        return match;   // borrowed until the next refresh
+        return second ? samePad(match, second) : match;   // borrowed until the next refresh
     }
     // The motors of the pad whose (SDL-format) GUID is `guid` (null / no match: the only attached pad, if there is
     // exactly one). now: seconds, for the rescan's pacing. Returns whether a pad took the write.

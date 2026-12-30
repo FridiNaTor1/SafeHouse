@@ -4,6 +4,7 @@
 #include "debugmenu.h"
 #include "game/sly3.h"
 #include "game/task3.h"
+#include "game/scptgame3.h"
 #include "challenge3.h"
 #include "debugjobs3.h"
 #include "porttext.h"
@@ -47,7 +48,7 @@
 #include "worldaccess.h"
 
 #include "sly2_version.h"
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
 #include "shader_menu.h"
 #endif
 
@@ -64,9 +65,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#include "debug_strings.h"
+#include "debug_preview.h"
+#include "debug_encounters.h"
+#include "debug_cast.inc"
+#include "debug_props.h"
 
 extern int g_frameJoy;   // joy.cpp (the step's frame)
 bool g_fDebugFreeCam = false;
@@ -83,8 +91,8 @@ namespace
 {
 // ------------------------------------------------------------ state
 enum PAGEK { PK_Root, PK_Cheats, PK_Episodes, PK_Worlds, PK_Character, PK_Teleport, PK_Jobs, PK_JobList, PK_JobChapters, PK_JobOther, PK_Inspector, PK_Player, PK_Speed, PK_Display,
-             PK_FreeCam, PK_Extras, PK_ExtrasChars, PK_ExtrasSly, PK_ExtrasCarm, PK_ExtrasGuardEps, PK_ExtrasGuards, PK_ExtrasBosses,
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+             PK_FreeCam, PK_Rides, PK_Props, PK_Threats, PK_SpawnGuard,
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
              PK_Shaders,
 #endif
 };
@@ -96,6 +104,9 @@ struct PAGE
 };
 struct ITEM
 {
+    LO* preview = nullptr;
+    int castKey = -1, propKey = -1;
+    std::string hint;
     std::string label;
     std::string value;          // shown after the label (a toggle's state, "(current)")
     bool fSave = false;         // changes the save (marked "[save]")
@@ -140,10 +151,17 @@ float s_radNoclip = 0.0f;
 int s_f1044Saved = 0;          // (the actor's "camera target fixed" flag before the noclip)
 
 constexpr int CROW_SHOWN = 12;
+int s_radius = 20;
+debugmodel::Preview s_preview;
+float s_spin = 0.32f;
+int s_heldRow = -1, s_previewTicks = 0;
+PAGEK s_heldPage = PK_Root;
+std::string TrKit(const std::string& raw) { return debugstrings::translate(raw); }
 
 void Status(const std::string& s)
 {
     s_strStatus = s;
+    if (!s_fOpen && !s.empty()) s_note.show(TrKit(s));
     s_cframeStatus = 240;
     std::printf("debug menu: %s\n", s.c_str());
 }
@@ -163,6 +181,8 @@ void Open()
             g_gametasks3.oidJob, g_tasks3.nDispatch);
     }
     s_dirHeld = s_cframeHeld = 0;
+    s_preview.reset();
+    s_heldRow = -1;
     s_fOpen = true;
     s_apage.assign(1, PAGE{});
     g_fDebugFreeCam = false;   // (the free camera takes the window's input: the menu needs it)
@@ -174,6 +194,7 @@ void Close()
 {
     s_fOpen = false;
     s_apage.clear();
+    s_preview.reset();
     s_grfMaskRelease = s_grfRaw;   // (whatever is held now reaches the game only once released and pressed again)
 }
 
@@ -251,6 +272,7 @@ const char* PchzCharacter(const LO* plo)
     if (FIsLoDerivedFrom(plo, sly3::CID_PANDA_KING)) return "Panda King";
     if (FIsLoDerivedFrom(plo, sly3::CID_PENELOPE)) return "Penelope";
     if (FIsLoDerivedFrom(plo, sly3::CID_CARMELITA)) return "Carmelita";
+    if (FIsLoDerivedFrom(plo, 0x57)) return "Dimitri";
     if (FIsLoDerivedFrom(plo, S3CID(0x37))) return "Bentley";
     if (FIsLoDerivedFrom(plo, S3CID(0x36))) return "Murray";
     if (FIsLoDerivedFrom(plo, S3CID(0x46))) return "Safe house";
@@ -259,19 +281,45 @@ const char* PchzCharacter(const LO* plo)
 
 std::string StrPlayer(LO* plo)
 {
-    if (!plo) return "none";
-    const char* pchz = PchzCharacter(plo);
-    char ach[64];
-    if (pchz) return pchz;
-    std::snprintf(ach, sizeof ach, "Object %d", plo->oid);
-    return ach;
+    if (!plo) return "None";
+    if (FPcRcObject(plo)) return "RC helicopter";
+    if (const char* name = PchzCharacter(plo)) return name;
+    switch (plo->Cid()) {
+    case 0x44: return "Turret";
+    case 0x48: case 0x4f: return "Vault";
+    case 0x49: case 0x4a: return "Hacking";
+    case 0x51: return "Truck";
+    case 0x52: return "Biplane";
+    case 0x53: return "Boat";
+    case 0x55: return "RC car";
+    case 0x56: return "Grapple-Cam";
+    case 0x58: return "Pirate ship";
+    }
+    return FIsLoDerivedFrom(plo,sly3::CID_GUARD) ? "Patrol guard" : "Player";
 }
 
 std::string StrWorldName(int iwrec)
 {
-    if (iwrec < 0 || iwrec >= sly3::CWORLD) return "Unknown world";
-    if (const std::string name = g_disc.SzWorldElf(iwrec); !name.empty()) return name;
-    return "World " + std::to_string(iwrec);
+    if (iwrec < 0 || iwrec >= sly3::CWORLD) return "World";
+    const std::string id = g_disc.SzWorldElf(iwrec);
+    static constexpr struct { const char *key, *name; } places[] = {
+        {"dvd_menu","Main menu"}, {"i_trainer","Hazard Room"},
+        {"v_ext","Venice"}, {"v_canal","Grand Canal"}, {"v_interpol","Police station"},
+        {"v_apt","Venice apartment"}, {"v_gauntlet","Venice gauntlet"},
+        {"o_ext","Outback"}, {"o_arena","Arena"}, {"o_bar","Lemonade bar"},
+        {"o_cave_a","Mine A"}, {"o_cave_b","Mine B"}, {"o_cave_murray","Murray's cave"},
+        {"o_quarry","Quarry"}, {"h_ext","Holland"}, {"h_hotel","Hotel"},
+        {"h_hangar_a","Hangar A"}, {"h_hangar_b","Hangar B"}, {"h_hangar_c","Hangar C"},
+        {"h_dogfight","Air battle"}, {"h_sewer","Sewers"}, {"h_hack","Hacking"},
+        {"c_ext","China"}, {"c_apt","China apartment"}, {"c_intro","China intro"},
+        {"c_flashback","Flashback"}, {"c_forest","Bamboo forest"},
+        {"c_hall_a","Hall A"}, {"c_hall_b","Hall B"}, {"c_tilt_hall","Tilting hall"},
+        {"p_ext","Blood Bath Bay"}, {"p_at_sea","Open sea"}, {"p_dive","Diving"},
+        {"p_island_map","Island map"}, {"m_ext","Kaine Island"}, {"m_vault","Cooper Vault"},
+        {"m_underwater","Underwater"}, {"m_gauntlet","Cooper gauntlet"}, {"m_boss","Dr. M"}
+    };
+    for (const auto& place : places) if (place.key == id) return place.name;
+    return id.empty() ? "World" : id;
 }
 
 std::string StrEpisodeName(int iep)
@@ -282,23 +330,6 @@ std::string StrEpisodeName(int iep)
 }
 
 // ------------------------------------------------------------ actions
-// The current player made `plo` (the prototype's "Set Current Character with Match"): the new one put into the world
-// at the old one's place (vt slot 8 AddLo, slot 38 TeleportActor), the old one out (slot 9), the pad and the camera
-// to the new one (slot 79 EnablePo, as the safe house does), its moves reset (slot 88 (0): its ground state).
-void SwitchCharacter(SW* psw, LO* plo)
-{
-    LO* pcur = PloPoCurrent(psw);
-    if (!plo || plo == pcur) return;
-    if (plo->fRemoved) AddLo(psw, plo);
-    const bool fCurChar = pcur && FIsLoDerivedFrom(pcur, S3CID(0x34));
-    if (fCurChar) TeleportActor(plo, pcur);
-    if (fCurChar) RemoveLo(psw, pcur);
-    EnablePo(psw, plo, 1);
-    if (void* pv = PvNativeVt(plo, 88)) reinterpret_cast<void (*)(LO*, int)>(pv)(plo, 0);
-    CutCm(&g_cm);
-    Status("character: " + StrPlayer(plo) + " (was " + StrPlayer(pcur) + ")");
-}
-
 void TeleportPlayer(SW* psw, LO* plodest)
 {
     LO* pcur = PloPoCurrent(psw);
@@ -311,7 +342,7 @@ void TeleportPlayer(SW* psw, LO* plodest)
         else s_posNoclip = PosLoWorld(plodest);
     }
     CutCm(&g_cm);
-    Status("teleported " + StrPlayer(pcur) + " to object " + std::to_string(plodest->oid));
+    Status(TrKit("Teleport") + "   " + StrPlayer(pcur));
 }
 
 // ------------------------------------------------------------ noclip
@@ -427,105 +458,6 @@ void StepNoclip(SW* psw)
 }
 
 // ------------------------------------------------------------ the pages
-// ------------------------------------------------------------ Extras (pccharacter.h)
-// a row's short label: "Carmelita (Prologue)" -> "Prologue", "Tango (Episode 2)" stays
-std::string StrShortName(int idef)
-{
-    std::string str = PcCharDef(idef).pchzName;
-    const std::string strCarm = "Carmelita (";
-    if (str.rfind(strCarm, 0) == 0 && str.size() > strCarm.size() && str.back() == ')') str = str.substr(strCarm.size(), str.size() - strCarm.size() - 1);
-    return str;
-}
-
-std::string StrRowState(int idef, int idefCur, int idefWant)
-{
-    if (idef == idefWant) return "(loading)";
-    if (idef == idefCur) return "(current)";
-    return "";
-}
-
-int CRowsOfKind(PCCHARK kind, int iep)
-{
-    int c = 0;
-    for (int idef = 0; idef < CPcCharDefs(); ++idef)
-        if (PcCharDef(idef).kind == kind && (iep < 0 || PcCharDef(idef).iep == iep)) ++c;
-    return c;
-}
-
-std::string StrKindSummary(PCCHARK kind)
-{
-    const PCCHARCTRL* pctrl = PPcCharController(kind);
-    const int idef = pctrl && pctrl->pfnCurrent ? pctrl->pfnCurrent() : -1;
-    if (idef >= 0 && idef < CPcCharDefs()) return PcCharDef(idef).pchzName;
-    return CRowsOfKind(kind, -1) ? "" : "(none yet)";
-}
-
-std::string StrCharsSummary()
-{
-    std::string str;
-    if (IdefPcCharPuppet() >= 0) str = PcCharDef(IdefPcCharPuppet()).pchzName;
-    if (IdefPcCharSlyOutfit() >= 0) str += (str.empty() ? "" : ", ") + std::string("Sly: ") + StrShortName(IdefPcCharSlyOutfit());
-    if (IdefPcCharPuppetWanted() >= 0 || IdefPcCharSlyOutfitWanted() >= 0) str += (str.empty() ? "" : " ") + std::string("(loading)");
-    return str;
-}
-
-std::string StrExtrasSummary()
-{
-    std::string str = StrCharsSummary();
-    for (PCCHARK kind : {PCCHARK_Guard, PCCHARK_Boss})
-    {
-        const PCCHARCTRL* pctrl = PPcCharController(kind);
-        const int idef = pctrl && pctrl->pfnCurrent ? pctrl->pfnCurrent() : -1;
-        if (idef >= 0 && idef < CPcCharDefs()) str += (str.empty() ? "" : ", ") + std::string(PcCharDef(idef).pchzName);
-    }
-    return str;
-}
-
-// The guard / boss rows (of the episode, or all: iep -1), chosen through the kind's controller (pcguard.cpp); a second
-// choice of the current row turns it off. No controller: dimmed.
-void AddKindRows(std::vector<ITEM>& a, PCCHARK kind, int iep)
-{
-    const PCCHARCTRL* pctrl = PPcCharController(kind);
-    const int idefCur = pctrl && pctrl->pfnCurrent ? pctrl->pfnCurrent() : -1;
-    if (pctrl && idefCur >= 0)
-    {
-        ITEM it;
-        it.label = "Off";
-        it.pfn = [kind] {
-            Defer([kind](SW* p) {
-                if (const PCCHARCTRL* pc = PPcCharController(kind); pc && pc->pfnRequest) pc->pfnRequest(p, -1);
-                Status("guest: off");
-            });
-        };
-        a.push_back(std::move(it));
-    }
-    for (int idef = 0; idef < CPcCharDefs(); ++idef)
-    {
-        const PCCHARDEF& def = PcCharDef(idef);
-        if (def.kind != kind || (iep >= 0 && def.iep != iep)) continue;
-        ITEM it;
-        it.label = def.pchzName;
-        const char* pchzStatus = pctrl && pctrl->pfnStatus ? pctrl->pfnStatus(idef) : nullptr;
-        it.value = pchzStatus ? pchzStatus : idef == idefCur ? "(current)" : "";
-        it.fDim = !pctrl || !pctrl->pfnRequest;
-        if (!it.fDim)
-            it.pfn = [kind, idef, idefCur] {
-                Defer([kind, idef, idefCur](SW* p) {
-                    if (const PCCHARCTRL* pc = PPcCharController(kind); pc && pc->pfnRequest) pc->pfnRequest(p, idef == idefCur ? -1 : idef);
-                    Status(std::string("guest: ") + (idef == idefCur ? "off" : PcCharDef(idef).pchzName));
-                });
-            };
-        a.push_back(std::move(it));
-    }
-    if (a.empty())
-    {
-        ITEM it;
-        it.label = "(none yet)";
-        it.fDim = true;
-        a.push_back(std::move(it));
-    }
-}
-
 // the sliders' stops (the original's values marked 1x)
 const float s_agGravity[] = {0.1f, 0.17f, 0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 5.0f};
 const float s_asScale[] = {0.05f, 0.1f, 0.2f, 0.33f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f};
@@ -659,6 +591,20 @@ std::string StrReplayLabel(SW* psw, int task)
     return "Kaine Island  /  Replay " + std::to_string(task - 1840);
 }
 
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+std::string ShaderTitle(const std::string& id)
+{
+    // Match the pause menu's literal text. A name such as "Moon & Mist"
+    // must not switch the debug font to the controller icon atlas.
+    std::string result;
+    for (char c : StrToGameText(slyforge::packs::browser.library.displayTitle(id))) {
+        if (c=='&') result+='&';
+        result+=c;
+    }
+    return result;
+}
+#endif
+
 std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
 {
     std::vector<ITEM> a;
@@ -675,31 +621,34 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
     switch (page.pagek)
     {
     case PK_Root:
-        *pstrTitle = "Sly 3   /   Debug";
-        item("Warps...", [] { Push(PK_Episodes); });
-        item("Character...", [] { Push(PK_Character); }, StrPlayer(PloPoCurrent(psw)));
-        item("World info...", [] { Push(PK_Inspector); }, StrWorldName(g_transition.iwrecCur));
+        *pstrTitle = "Field kit";
+        // Keep the controller paths to Character, Jobs and Cheats stable for replays.
+        item("Maps", [] { Push(PK_Episodes); }, StrWorldName(g_transition.iwrecCur));
+        item("Characters", [] { Push(PK_Character); }, StrPlayer(PloPoCurrent(psw)))->preview = PloPoCurrent(psw);
+        item("Vehicles", [] { Push(PK_Rides); });
+        item("Guards", [] { Push(PK_Threats); }, debug_encounters::paused() ? "Paused" : "");
+        item("Props", [] { Push(PK_Props); }, std::to_string(sly3::debugprops::count(psw)));
+        item("Jobs", [] { Push(PK_Jobs); }, StrDebugJobName(psw, PjobDebugCurrent3()));
+        item("Player", [] { Push(PK_Player); })->preview = PloPoCurrent(psw);
+        item("Time and light", [] { Push(PK_Speed); }, s_fTimeFrozen ? std::string("Paused") : cane::debugmenu::strSpeed(s_rSpeed));
+        item("Free Camera", [] { Push(PK_FreeCam); }, StrOnOff(g_fDebugFreeCam));
+        item("Display", [] { Push(PK_Display); });
+        item("Cheat Codes", [] { Push(PK_Cheats); });
+        item("Teleport", [] { Push(PK_Teleport); });
         item("Noclip", [] {
             s_fNoclipWant = !s_fNoclipWant;
             if (s_fNoclipWant) Close();
         }, StrOnOff(s_fNoclipWant));
-        item("Teleport...", [] { Push(PK_Teleport); });
-        item("Jobs...", [] { Push(PK_Jobs); }, StrDebugJobName(psw, PjobDebugCurrent3()));
-        item("Player...", [] { Push(PK_Player); });
-        item("Speed...", [] { Push(PK_Speed); }, s_fTimeFrozen ? std::string("Frozen") : cane::debugmenu::strSpeed(s_rSpeed));
-        item("Free Camera...", [] { Push(PK_FreeCam); },
-             g_fDebugFreeCam ? std::string("Free Camera") : s_freeze != Freeze::Off ? std::string("Freeze: ") + cane::debugmenu::freezeName(s_freeze) : std::string("Off"));
-        item("Display...", [] { Push(PK_Display); });
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+        item("World info", [] { Push(PK_Inspector); }, StrWorldName(g_transition.iwrecCur));
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
         if (slyforge::packs::browser.available()) {
             const auto& text=slyforge::packs::uiText();
             item(std::string(text.shaders)+"...", [] {
                 slyforge::packs::browser.scan();
                 Push(PK_Shaders);
-            }, slyforge::packs::browser.active.empty()?text.off:slyforge::packs::title(slyforge::packs::browser.active));
+            }, slyforge::packs::browser.active.empty()?text.off:ShaderTitle(slyforge::packs::browser.active));
         }
 #endif
-        item("Cheat Codes...", [] { Push(PK_Cheats); });
         item("Reset World", [psw] {
             const int iwrec = g_transition.iwrecCur;
             if (iwrec < 0) return;
@@ -713,7 +662,7 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
     {
         *pstrTitle = "World info";
         auto info = [&](const std::string& key, const std::string& value) { item(key, nullptr, value)->fDim = true; };
-        info("World", StrWorldName(g_transition.iwrecCur) + "  /  " + std::to_string(g_transition.iwrecCur));
+        info("World", StrWorldName(g_transition.iwrecCur));
         info("Episode", StrEpisodeName(g_disc.IepisodeOfWorld(g_transition.iwrecCur)));
         if (LO* player = PloPoCurrent(psw))
         {
@@ -745,14 +694,14 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         }
         break;
     case PK_Episodes:
-        *pstrTitle = "Warps: Episode";
+        *pstrTitle = "Maps";
         for (int iep = sly3::EP_Intro; iep < sly3::EP_Max; ++iep)
             item(StrEpisodeName(iep) + "...", [iep] { Push(PK_Worlds, iep); },
                  iep == g_disc.IepisodeOfWorld(g_transition.iwrecCur) ? "(current)" : "");
         break;
     case PK_Worlds:
     {
-        *pstrTitle = "Warps: " + StrEpisodeName(page.arg);
+        *pstrTitle = StrEpisodeName(page.arg);
         // (Sly 3's 40 worlds by their episode, 0x2EDF10; the Intro's page also lists the game menu and the
         // MultiPlayer worlds)
         for (int i = 0; i < sly3::CWORLD; ++i)
@@ -764,147 +713,108 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
                 RequestWorldWarp(psw, i, sly3::POINT_DEFAULT, -1);
                 Status("warp: world " + std::to_string(i) + " " + StrWorldName(i));
                 Close();
-            }) : std::function<void()>(), (i == g_transition.iwrecCur ? "(current) " : "") + std::string("world ") + std::to_string(i));
+            }) : std::function<void()>(), i == g_transition.iwrecCur ? "Current" : "");
             pit->fDim = !fFile;
         }
         break;
     }
     case PK_Character:
     {
-        *pstrTitle = "Character";
-        LO* pcur = PloPoCurrent(psw);
-        std::vector<LO*> aplo;
-        for (CID cid : {S3CID(0x35), S3CID(0x37), S3CID(0x36)})
-            for (LO* plo : AploOfClass(psw, cid))
-                if (std::find(aplo.begin(), aplo.end(), plo) == aplo.end()) aplo.push_back(plo);
-        const bool fSafeHouse = pcur && FIsLoDerivedFrom(pcur, S3CID(0x46));
-        if (fSafeHouse)
-        {
-            ITEM* pit = item("(in the safe house: choose there, or leave it first)", nullptr);
-            pit->fDim = true;
-        }
-        for (LO* plo : fSafeHouse ? std::vector<LO*>() : aplo)
-        {
-            std::string value = plo == pcur ? "(current)" : plo->fRemoved || !plo->fInWorld ? "(not in the world)" : "";
-            item(StrPlayer(plo), [plo] { Defer([plo](SW* p) { SwitchCharacter(p, plo); }); }, value);
-        }
-        if (aplo.empty() && !fSafeHouse)
-        {
-            ITEM* pit = item("(no playable character in this world)", nullptr);
-            pit->fDim = true;
-        }
-        break;
-    }
-    // PC addition (pccharacter.h, pcloader.h): guest characters, guards and bosses from other worlds' files, debug only.
-    // A model whose world is not kept yet is loaded while this world runs (no reload); the choice applies when ready.
-    case PK_Extras:
-        *pstrTitle = "Extras";
-        item("Characters...", [] { Push(PK_ExtrasChars); }, StrCharsSummary());
-        item("Guards...", [] { Push(PK_ExtrasGuardEps); }, StrKindSummary(PCCHARK_Guard));
-        item("Bosses...", [] { Push(PK_ExtrasBosses); }, StrKindSummary(PCCHARK_Boss));
-        break;
-    case PK_ExtrasChars:
-    {
-        *pstrTitle = "Extras: Characters";
-        const int idefSly = IdefPcCharSlyOutfit(), idefSlyWant = IdefPcCharSlyOutfitWanted();
-        item("Sly...", [] { Push(PK_ExtrasSly); },
-             idefSlyWant >= 0 ? StrShortName(idefSlyWant) + " (loading)" : idefSly >= 0 ? StrShortName(idefSly) : std::string("Normal"));
-        const int idef = IdefPcCharPuppet(), idefWant = IdefPcCharPuppetWanted();
-        item("Carmelita...", [] { Push(PK_ExtrasCarm); },
-             idefWant >= 0 ? StrShortName(idefWant) + " (loading)" : idef >= 0 ? StrShortName(idef) : std::string("Off"));
-        // (pcrc.h: Bentley's RC chopper, flown in this world from world 8's file; again: back to the player where it stood)
-        item("Bentley's RC chopper", [] {
-            Defer([](SW* p) {
-                const bool fOn = !FPcRcActive();
-                RequestPcRc(p, fOn);
-                Status(fOn ? "RC chopper: left stick fly / turn, R2 / L2 up / down, Square gun, Cross bomb" : "RC chopper: back to the player");
-            });
-        }, PchzPcRcStatus());
-        break;
-    }
-    case PK_ExtrasSly:
-    {
-        *pstrTitle = "Extras: Sly";
-        const int idefCur = IdefPcCharSlyOutfit(), idefWant = IdefPcCharSlyOutfitWanted();
-        item("Normal", [] {
-            Defer([](SW* p) {
-                RequestPcCharSlyOutfit(p, -1);
-                Status("Sly outfit: Normal");
-            });
-        }, idefCur < 0 && idefWant < 0 ? "(current)" : "");
-        for (int idef = 0; idef < CPcCharDefs(); ++idef)
-        {
-            if (PcCharDef(idef).kind != PCCHARK_SlyOutfit) continue;
-            item(StrShortName(idef) + " outfit", [idef] {
-                Defer([idef](SW* p) {
-                    RequestPcCharSlyOutfit(p, idef);
-                    Status("Sly outfit: " + StrShortName(idef) + (FPcCharPending() ? " (loading its model, the world keeps running)" : ""));
+        *pstrTitle = "Characters";
+        const bool busy = sly3::debugprops::driving(psw) || sly3::debugprops::pending(psw);
+        if (busy) item("Return to your character first", [] { Push(PK_Rides); });
+        for (const auto& entry : debugcast::list(psw)) {
+            const int key = entry.index;
+            auto* row = item(entry.name, [key] {
+                Defer([key](SW* p) {
+                    if (sly3::debugprops::driving(p) || sly3::debugprops::pending(p)) {
+                        Status("Return to your character first");
+                        return;
+                    }
+                    Status(debugcast::select(p,key));
                 });
-            }, StrRowState(idef, idefCur, idefWant));
+            }, entry.value);
+            row->preview = entry.preview;
+            row->hint = entry.description;
+            row->castKey = key;
+            if (!entry.enabled || busy) { row->pfn = nullptr; row->fDim = true; }
         }
         break;
     }
-    case PK_ExtrasCarm:
+    case PK_Rides:
+    case PK_Props:
     {
-        *pstrTitle = "Extras: Carmelita";
-        const int idefCur = IdefPcCharPuppet(), idefWant = IdefPcCharPuppetWanted();
-        item("Off (the player's own model)", [] {
-            Defer([](SW* p) {
-                RequestPcCharPuppet(p, -1);
-                Status("play as: the player's own model");
-            });
-        }, idefCur < 0 && idefWant < 0 ? "(current)" : "");
-        for (int idef = 0; idef < CPcCharDefs(); ++idef)
-        {
-            if (PcCharDef(idef).kind != PCCHARK_Puppet) continue;
-            item(StrShortName(idef), [idef] {
-                Defer([idef](SW* p) {
-                    RequestPcCharPuppet(p, idef);
-                    Status(std::string("play as: ") + PcCharDef(idef).pchzName + (FPcCharPending() ? " (loading her model, the world keeps running)" : ""));
+        const bool vehicles = page.pagek == PK_Rides;
+        *pstrTitle = vehicles ? "Vehicles" : "Props";
+        for (const auto& entry : sly3::debugprops::list(psw,vehicles)) {
+            const int id = entry.id;
+            auto* row = item(entry.name, [id] {
+                Defer([id](SW* p) {
+                    if (const char* msg = sly3::debugprops::spawn(p,id)) Status(msg);
                 });
-            }, StrRowState(idef, idefCur, idefWant));
+            }, entry.active ? "Active" : "");
+            row->preview = entry.preview;
+            row->propKey = id;
+            row->hint = vehicles ? (entry.active ? "Return to player" : "Spawn and control") : "Place in front";
         }
-        // (her moveset on Sly: her moves, high jump and shock pistol; off: drawn over the player, its moves)
-        item("Her moves", [] {
-            SetPcCarmMoveset(!FPcCarmMovesetOn());
-            Status(std::string("Carmelita's moves: ") + (FPcCarmMovesetOn() ? "on (her moveset on Sly, Bentley or Murray; Triangle: aim on / off)" : "off (the player's own moves)"));
-        }, StrOnOff(FPcCarmMovesetOn()));
+        if (!vehicles) {
+            const int count = sly3::debugprops::count(psw);
+            auto* row = item("Clear placed props", [] {
+                Defer([](SW* p) { if (const char* msg = sly3::debugprops::clear(p)) Status(msg); });
+            }, std::to_string(count));
+            if (!count) { row->fDim = true; row->pfn = nullptr; }
+        }
         break;
     }
-    case PK_ExtrasGuardEps:
-        *pstrTitle = "Extras: Guards";
-        for (int iep = 0; iep <= 8; ++iep)
-        {
-            const int c = CRowsOfKind(PCCHARK_Guard, iep);
-            if (iep == 0 && c == 0) continue;   // (Episodes 1 .. 8; the Prologue only once it has guards)
-            ITEM* pit = item(StrEpisodeName(iep) + "...", [iep] { Push(PK_ExtrasGuards, iep); },
-                             c ? std::to_string(c) + (c == 1 ? " guard" : " guards") : "(none yet)");
-            pit->fDim = c == 0;
+    case PK_Threats:
+    {
+        *pstrTitle = "Guards";
+        const int n = debug_encounters::nearby(psw,s_radius);
+        auto* defeat = item("Defeat nearby enemies", [] {
+            Defer([radius=s_radius](SW* p) {
+                const int done = debug_encounters::defeat(p, radius);
+                Status(TrKit("Defeated") + "   " + std::to_string(done));
+            });
+        }, std::to_string(n));
+        defeat->hint = "Nearby patrols";
+        if (!n) { defeat->fDim = true; defeat->pfn = nullptr; }
+        item("Radius", [] { s_radius = 20; }, std::to_string(s_radius) + " m")->pfnAdjust = [](int dir) {
+            s_radius = std::clamp(s_radius + 5*dir, 5, 100);
+        };
+        item(debug_encounters::paused() ? "Resume spawning" : "Pause spawning", [] {
+            debug_encounters::pause(!debug_encounters::paused());
+        }, debug_encounters::paused() ? "Paused" : "Active")->hint = "Ambient patrols";
+        item("Spawn guard", [] { Push(PK_SpawnGuard); });
+        break;
+    }
+    case PK_SpawnGuard:
+    {
+        *pstrTitle = "Spawn guard";
+        for (const auto& entry : debug_encounters::guards(psw)) {
+            auto* row = item(entry.name, [key=entry.key] {
+                Defer([key](SW* p) { Status(debug_encounters::spawn(p,key) ? "Spawned" : "Not available"); });
+            });
+            row->preview = entry.preview;
+            row->hint = "Place in front";
         }
+        if (a.empty()) item("Not available", nullptr)->fDim = true;
         break;
-    case PK_ExtrasGuards:
-        *pstrTitle = page.arg == 0 ? std::string("Extras: Guards, Prologue") : "Extras: Guards, Episode " + std::to_string(page.arg);
-        AddKindRows(a, PCCHARK_Guard, page.arg);
-        break;
-    case PK_ExtrasBosses:
-        *pstrTitle = "Extras: Bosses";
-        AddKindRows(a, PCCHARK_Boss, -1);
-        break;
+    }
     case PK_Teleport:
     {
-        *pstrTitle = "Teleport (in this world)";
+        *pstrTitle = "Teleport";
         for (CID cid : {S3CID(0x2A), S3CID(0x29)})
             for (LO* plo : AploOfClass(psw, cid))
             {
                 const glm::vec3 pos = PosLoWorld(plo);
                 char ach[64];
                 std::snprintf(ach, sizeof ach, "%.0f %.0f %.0f", pos.x, pos.y, pos.z);
-                item(std::string(cid == S3CID(0x2A) ? "Checkpoint " : "Warp point ") + std::to_string(plo->oid),
+                item(TrKit(cid == S3CID(0x2A) ? "Checkpoint" : "Teleport") + " " + std::to_string(a.size()+1),
                      [plo] { Defer([plo](SW* p) { TeleportPlayer(p, plo); }); }, ach);
             }
         if (a.empty())
         {
-            ITEM* pit = item("(no checkpoints in this world)", nullptr);
+            ITEM* pit = item("No checkpoints", nullptr);
             pit->fDim = true;
         }
         break;
@@ -1035,7 +945,7 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
     }
     case PK_Player:
         *pstrTitle = "Player";
-        item("Infinite Health and Power (F7)", [] { g_fDebugInfinite = !g_fDebugInfinite; }, StrOnOff(g_fDebugInfinite));
+        item("Infinite Health and Power", [] { g_fDebugInfinite = !g_fDebugInfinite; }, StrOnOff(g_fDebugInfinite));
         // (debugphys.h) sliders: left / right; Cross back to 1x
         item("Gravity", [] { SetDebugGravity(s_psw, 1.0f); Status("gravity 1x"); }, StrSlider(s_agGravity, GDebugGravity()))->pfnAdjust = [](int dir) {
             const float g = GStep(s_agGravity, GDebugGravity(), dir);
@@ -1055,9 +965,9 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
             if (s_psw) CheatRefillPlayers(s_psw);
             Status("health and power refilled");
         });
-        item("Unlock Gadgets, 9999 Coins, All Characters (F6)", [] { Defer([](SW* p) { DebugUnlockAll(p); Status("gadgets, coins and characters unlocked"); }); },
+        item("Unlock everything", [] { Defer([](SW* p) { DebugUnlockAll(p); Status("gadgets, coins and characters unlocked"); }); },
              "", true);
-        item("Save Game Now (F5)", [] {
+        item("Save Game Now", [] {
             Defer([](SW*) {
                 const int islot = g_islotChosen >= 0 ? g_islotChosen : 0;
                 Status("save: slot " + std::to_string(islot + 1) + (FWriteSaveSlot(islot) ? " written" : " not written"));
@@ -1066,8 +976,15 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         break;
     case PK_Speed:
     {
-        *pstrTitle = "Speed (game time scale)";
-        item(std::string("Freeze Time (") + cane::debugmenu::kKeyFreezeTime + ")", [] {
+        *pstrTitle = "Time and light";
+        auto* light = item("Brightness", [] { g_debugWorldBrightness = 1.f; },
+            std::to_string(int(std::lround(100.f * g_debugWorldBrightness))) + "%");
+        light->hint = "Reset";
+        light->pfnAdjust = [](int dir) {
+            const int percent = int(std::lround(100.f * g_debugWorldBrightness));
+            g_debugWorldBrightness = float(std::clamp(percent + 5 * dir, 25, 200)) / 100.f;
+        };
+        item("Freeze time", [] {
             SetTimeFrozen(!s_fTimeFrozen);
             if (s_fTimeFrozen) Close();
         }, StrOnOff(s_fTimeFrozen));
@@ -1075,12 +992,12 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         {
             const std::string str = cane::debugmenu::strSpeed(r);
             item(str, [r, str] { SetSpeed(r); Status("speed " + str); s_apage.pop_back(); },
-                 r == s_rSpeed ? "(current)" : r == 1.0f ? "(normal)" : "");
+                 r == s_rSpeed ? "(current)" : r == 1.0f ? "1x" : "");
         }
-        item("Keys", nullptr, std::string(cane::debugmenu::kKeyFaster) + " faster, " + cane::debugmenu::kKeySlower + " slower")->fDim = true;
+
         break;
     }
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
     case PK_Shaders: {
         using namespace slyforge::packs;
         const auto& text=uiText();
@@ -1089,9 +1006,11 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
             browser.scan();
             browser.select(browser.requested.id,browser.requested.watch);
         });
-        item(text.watch, [] {
-            browser.select(browser.requested.id,!browser.requested.watch);
-        }, browser.requested.watch?text.on:text.off);
+        if (browser.canWatch()) {
+            item(text.watch, [] {
+                browser.select(browser.requested.id,!browser.requested.watch);
+            }, browser.watching()?text.on:text.off);
+        } else item(text.watch, nullptr, text.off)->fDim=true;
         item(text.paths, [] {
             browser.requested.paths=(browser.requested.paths+1)%3;
             browser.select(browser.requested.id,browser.requested.watch);
@@ -1111,34 +1030,32 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         if (!browser.message.empty()) item(browser.message, nullptr)->fDim=true;
         item(text.off, [] { browser.select("", browser.requested.watch); }, browser.active.empty()?text.on:"");
         for (const auto& id:browser.library.ids)
-            item(title(id), [id] {browser.select(id,browser.requested.watch);},
+            item(ShaderTitle(id), [id] {browser.select(id,browser.requested.watch);},
                  browser.active==id ? text.on : (browser.library.stock.count(id)?"":text.local));
         break;
     }
 #endif
     case PK_Display:
         *pstrTitle = "Display";
-        item("Hide HUD (F11)", [] { s_fHudHidden = !s_fHudHidden; }, StrOnOff(s_fHudHidden));
-        item("Perf Display (FPS, Position)", [] { s_fPerf = !s_fPerf; }, StrOnOff(s_fPerf));
+        item("Hide HUD", [] { s_fHudHidden = !s_fHudHidden; }, StrOnOff(s_fHudHidden));
+        item("FPS", [] { s_fPerf = !s_fPerf; }, StrOnOff(s_fPerf));
         break;
     case PK_FreeCam:
         *pstrTitle = "Free Camera";
-        item(std::string("Free Camera (") + cane::debugmenu::kKeyFreeCam + ")", [] {
+        item("Free Camera", [] {
             SetFreeCam(!g_fDebugFreeCam);
             if (g_fDebugFreeCam) Close();
-        }, StrOnOff(g_fDebugFreeCam) + "  (W A S D, Q E, right mouse; pad: sticks, R2 / L2, Select)");
+        }, StrOnOff(g_fDebugFreeCam))->hint = PromptKeyboardActive() ? "W A S D    Q / E    F1" : "L / R     L2 / R2     Select";
         {
             // (Select steps through the modes, Left / Right too; choosing one closes the menu: the player plays on)
-            ITEM* pit = item(std::string("Freeze Camera (") + cane::debugmenu::kKeyFreezeCam + ")", [] {
+            ITEM* pit = item("Freeze camera", [] {
                 SetFreeze(cane::debugmenu::freezeNext(s_freeze));
                 if (s_freeze != Freeze::Off) Close();
-            }, std::string("<  ") + cane::debugmenu::freezeName(s_freeze) + "  >");
+            }, cane::debugmenu::freezeName(s_freeze));
             pit->pfnAdjust = [](int dir) {
                 SetFreeze(dir > 0 ? cane::debugmenu::freezeNext(s_freeze) : cane::debugmenu::freezeNext(cane::debugmenu::freezeNext(s_freeze)));
             };
         }
-        item("  Fixed: the view stays. Follow: it turns to the player", nullptr)->fDim = true;
-        item("  You keep the controls; cutscenes use their own camera", nullptr)->fDim = true;
         break;
     }
     return a;
@@ -1149,7 +1066,7 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
 float XCanvasPictureLeft() { return ((-1.0f - g_display.uiOffset.x) / g_display.uiScale.x + 1.0f) * 320.0f; }
 float XCanvasPictureRight() { return ((1.0f - g_display.uiOffset.x) / g_display.uiScale.x + 1.0f) * 320.0f; }
 
-constexpr float SIZE_TITLE = 20.0f, SIZE_ITEM = 18.0f, DY_ROW = 24.0f, Y_TOP = 14.0f;
+constexpr float SIZE_ITEM = 18.0f, DY_ROW = 24.0f, Y_TOP = 14.0f;
 constexpr float DEPTH = 16760000.0f;   // (over the HUD: the screen objects reach about 16.1M)
 
 struct LAYOUT
@@ -1379,8 +1296,18 @@ void ApplyDebugFreezeCam(CAMERA& cam)
 }
 
 bool FDebugTimeFrozen() { return g_pcinput.fDebugKeys && s_fTimeFrozen; }
+bool FDebugFreezeCamera() { return g_pcinput.fDebugKeys && s_freeze != Freeze::Off; }
 
-bool FDebugHudHidden() { return g_pcinput.fDebugKeys && s_fHudHidden; }
+bool FDebugHudHidden() {
+    // Match F11 for an explicitly requested capture sequence. No settings
+    // are persisted, and ordinary launches retain the player's HUD state.
+    static const bool cleanSequence = [] {
+        const char* clean = std::getenv("SLYFORGE_CLEAN_FRAME");
+        const char* frames = std::getenv("SLY2N_SHOTAT");
+        return clean && clean[0]=='1' && !clean[1] && frames && frames[0];
+    }();
+    return cleanSequence || (g_pcinput.fDebugKeys && s_fHudHidden);
+}
 
 
 void UpdateDebugMenu(SW* psw)
@@ -1443,6 +1370,10 @@ void UpdateDebugMenu(SW* psw)
             if (fStepLR && dirLR < 0) page.isel = std::max(0, page.isel - CROW_SHOWN);
         }
     }
+    // Respect the actual rail hit area. A click on a preview must not spawn
+    // an item or trigger a save action selected on a different row.
+    bool mouseClick = false, onRow = false;
+    int mouseAdjust = 0;
     // the mouse: the row under the cursor once it moves
     if (GLFWwindow* w = g_gl.window)
     {
@@ -1451,7 +1382,8 @@ void UpdateDebugMenu(SW* psw)
         int wx = 0, wy = 0, fbw = 0, fbh = 0;
         glfwGetWindowSize(w, &wx, &wy);
         glfwGetFramebufferSize(w, &fbw, &fbh);
-        if ((x != s_xMousePrev || y != s_yMousePrev) && s_xMousePrev >= 0 && wx > 0 && wy > 0)
+        mouseClick = (grfPressed & BTN_Cross) && glfwGetMouseButton(w, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+        if ((mouseClick || ((x != s_xMousePrev || y != s_yMousePrev) && s_xMousePrev >= 0)) && wx > 0 && wy > 0)
         {
             const DISPLAY& d = g_display;
             const float xn = float((x * fbw / wx - d.presentX) / std::max(1, d.presentWidth)) * 2.0f - 1.0f;
@@ -1462,7 +1394,12 @@ void UpdateDebugMenu(SW* psw)
             if (xc >= l.x0 && xc < l.x1 && yc >= l.yFirst && yc < l.yFirst + DY_ROW * float(l.crow))
             {
                 const int i = page.itop + int((yc - l.yFirst) / DY_ROW);
-                if (i >= 0 && i < c) page.isel = i;
+                if (i >= 0 && i < c) {
+                    page.isel = i;
+                    onRow = true;
+                    if (mouseClick && aitem[size_t(i)].pfnAdjust && xc > l.x1 - 84)
+                        mouseAdjust = xc < l.x1 - 44 ? -1 : 1;
+                }
             }
         }
         s_xMousePrev = x;
@@ -1471,6 +1408,27 @@ void UpdateDebugMenu(SW* psw)
     if (page.isel < page.itop) page.itop = page.isel;
     if (page.isel >= page.itop + CROW_SHOWN) page.itop = page.isel - CROW_SHOWN + 1;
     page.itop = std::clamp(page.itop, 0, std::max(0, c - CROW_SHOWN));
+    // The game is paused here. Only the selected row may request a donor.
+    const ITEM& focus = aitem[size_t(page.isel)];
+    if (s_heldPage != page.pagek || s_heldRow != page.isel) {
+        s_heldRow = page.isel;
+        s_heldPage = page.pagek;
+        s_previewTicks = 0;
+        s_preview.reset();
+        s_spin = .32f;
+    }
+    if (s_previewTicks < 12) ++s_previewTicks;
+    if (s_previewTicks == 12 && !focus.preview) {
+        if (focus.castKey >= 0) debugcast::requestPreview(psw, focus.castKey);
+        if (focus.propKey >= 0) {
+            if (!FPcKeptWorldsLoading()) sly3::debugprops::requestPreview(psw, focus.propKey);
+            if (FPcKeptWorldsLoading()) PumpPcKeptWorlds(psw);
+        }
+    }
+    if (s_grfRaw & BTN_L2) s_spin -= .055f;
+    if (s_grfRaw & BTN_R2) s_spin += .055f;
+    if (mouseClick && !onRow) return;
+    if (mouseAdjust && focus.pfnAdjust) { focus.pfnAdjust(mouseAdjust); return; }
     if (grfPressed & BTN_Cross)
     {
         const ITEM& it = aitem[size_t(page.isel)];
@@ -1506,6 +1464,11 @@ void UpdateDebugTools(SW* psw)
         if (GDebugGravity() != 1.0f) SetDebugGravity(psw, 1.0f);
         if (SDebugCharScale() != 1.0f) SetDebugCharScale(1.0f);
         UpdateDebugCharScale(psw);
+        g_debugWorldBrightness = 1.f;
+        if (debug_encounters::paused()) debug_encounters::pause(false);
+        s_apfnDeferred.clear();
+        sly3::debugprops::step(psw,false);
+        debugcast::step(psw,false);
         OnPcWorldStep(psw, false);   // (the guest characters / outfits / guards turned off: pcloader.h)
         return;
     }
@@ -1546,6 +1509,10 @@ void UpdateDebugTools(SW* psw)
     if (s_fNoclipWant && !s_ploNoclip && !g_transition.fPending) BeginNoclip(psw);
     if (s_ploNoclip) StepNoclip(psw);
     OnPcWorldStep(psw, true);   // (PC addition: kept worlds loaded, the guests placed on the player: pcloader.h)
+    if (const char* msg = sly3::debugprops::step(psw,true)) Status(msg);
+    // A temporary vehicle owns the controller until the pilot steps out.
+    if (!sly3::debugprops::driving(psw))
+        if (auto msg = debugcast::step(psw,true); !msg.empty()) Status(msg);
     if (s_cframeStatus > 0) --s_cframeStatus;
 }
 
@@ -1589,76 +1556,171 @@ void DrawDebugMenu()
     const PAGE& page = s_apage.back();
     std::string strTitle;
     const std::vector<ITEM> aitem = AitemPage(page, &strTitle);
-    const glm::vec4 ink(231, 242, 255, 0), muted(157, 189, 217, 0), accent(107, 227, 255, 0),
-        gold(255, 208, 109, 0), disabled(146, 165, 187, 0);
-    const float x0 = XCanvasPictureLeft() + 16.0f;
-    const float x1 = std::min(x0 + 500.0f, XCanvasPictureRight() - 16.0f);
-    if (x1 <= x0 + 80.0f) return;
-    const float xText = x0 + 15.0f, right = x1 - 16.0f, w = right - xText;
+    const glm::vec4 ink(239,245,255,0), muted(157,188,216,0), ice(106,226,250,0),
+        gold(255,208,99,0), disabled(141,162,183,0);
+    const float left = XCanvasPictureLeft(), right = XCanvasPictureRight();
+    const float frame = std::min(right-left-28.f,876.f);
+    if (frame < 240.f) return;
+    const float x0 = (left+right-frame)*.5f, x1 = x0+frame;
+    const float split = std::round(x0+frame*.49f), pad = 13.f;
+    const float x = x0 + pad, w = split - x - pad;
+    const float rx = split+20.f, rw = x1-rx-pad, mid = rx + rw*.5f;
     const int count = int(aitem.size());
-    const int top = std::clamp(page.itop, 0, std::max(0, count - CROW_SHOWN));
-    const int crow = std::min(CROW_SHOWN, count - top);
-    const float yFirst = Y_TOP + 37.0f;
-    const float yHint = yFirst + DY_ROW * float(crow) + 10.0f;
-    const bool fStatus = s_cframeStatus > 0 && !s_strStatus.empty();
-    const float y1 = yHint + (fStatus ? 46.0f : 24.0f);
-    s_layout = LAYOUT{x0, Y_TOP, x1, y1, yFirst, crow};
-    float z = DEPTH / 16777216.0f - 1e-4f;
-    auto rect = [&](float x, float y, float xEnd, float yEnd, glm::vec4 color) {
-        g_hud.FillScreenRect(x, y, xEnd, yEnd, color, z);
-        z += 5e-6f;   // equal depths fail on backends using a strict depth test
+    const int index = std::clamp(page.isel,0,std::max(0,count-1));
+    const int top = std::clamp(page.itop,0,std::max(0,count-CROW_SHOWN));
+    const int crow = std::min(CROW_SHOWN,count-top);
+    const ITEM empty{};
+    const ITEM& sel = count ? aitem[size_t(index)] : empty;
+    constexpr float first = 62.f, footer = 363.f;
+    s_layout = LAYOUT{x0,Y_TOP,split,footer,first,crow};
+    float z = .910f;
+    auto box = [&](float xa,float ya,float xb,float yb,glm::vec4 fill) {
+        if (xa < xb && ya < yb) g_hud.FillScreenRect(xa,ya,xb,yb,fill,z+=.00007f);
     };
-    auto width = [&](const std::string& str, float size) { return DxLine(*pfont, picons, str, size); };
-    // Size complete strings to the available space. Neither localized job names
-    // nor the right-aligned state and save markers should run off the canvas.
-    auto line = [&](const std::string& str, float x, float y, float maxWidth, float size, glm::vec4 color, bool alignRight = false) {
-        if (str.empty() || maxWidth <= 0.0f) return;
-        const float actual = width(str, size);
-        const float fit = actual > maxWidth ? size * maxWidth / actual : size;
-        if (alignRight) x += maxWidth - width(str, fit);
-        DrawLine(*pfont, picons, str, x, y + (size - fit) * 0.45f, fit, color);
+    auto width = [&](const std::string& str,float size) { return DxLine(*pfont,picons,str,size); };
+    // Size complete glyph strings, including game font switches. Avoid cutting
+    // a two-byte character or icon in half on small and 4:3 viewports.
+    auto line = [&](const std::string& str,float px,float py,float avail,float size,glm::vec4 color,int align=0) {
+        if (str.empty() || avail <= 0.f) return;
+        const float actual = width(str,size);
+        const float fit = actual > avail ? size * avail / actual : size;
+        if (align) px += (avail-width(str,fit)) * (align == 1 ? .5f : 1.f);
+        DrawLine(*pfont,picons,str,px,py+(size-fit)*.45f,fit,color);
     };
-    rect(x0, Y_TOP, x1, y1, {7, 18, 35, 122});
-    rect(x0, Y_TOP, x1, Y_TOP + 2.0f, {66, 197, 250, 128});
-    rect(x0 + 8.0f, yFirst - 6.0f, x1 - 8.0f, yFirst - 5.0f, {63, 107, 150, 100});
-    const std::string position = std::to_string(std::min(page.isel + 1, count)) + " / " + std::to_string(count);
-    line(strTitle, xText, Y_TOP + 7.0f, w - 68.0f, SIZE_TITLE, accent);
-    line(position, right - 60.0f, Y_TOP + 10.0f, 60.0f, 14.0f, muted, true);
-    for (int r = 0; r < crow; ++r)
-    {
-        const int i = top + r;
-        const ITEM& it = aitem[size_t(i)];
-        const float y = yFirst + DY_ROW * float(r);
-        const bool selected = i == page.isel;
-        if (selected)
-        {
-            rect(x0 + 6.0f, y, x1 - 7.0f, y + DY_ROW - 1.0f, {24, 77, 120, 122});
-            rect(x0 + 6.0f, y, x0 + 9.0f, y + DY_ROW - 1.0f, {255, 202, 85, 128});
+    auto localized = [](const std::string& src) {
+        const auto sep = src.find("  /  ");
+        if (sep != std::string::npos) return TrKit(src.substr(0,sep)) + "  /  " + TrKit(src.substr(sep+5));
+        if (src == "Cheat Codes (pause or episode menu)") return TrKit("Cheat Codes");
+        return TrKit(src);
+    };
+    // A compact rail at the left keeps row hitboxes stable as previews change.
+    box(x0,Y_TOP,x1,428,{6,15,28,121});
+    box(x0,Y_TOP,x1,55,{13,32,55,127});
+    box(x0,Y_TOP,split,Y_TOP+2,{68,210,239,128});
+    box(split+5,Y_TOP,x1,Y_TOP+2,{253,194,81,128});
+    box(split-1,55,split,footer,{58,91,122,126});
+    const auto position = std::to_string(count ? index+1:0) + " / " + std::to_string(count);
+    line(localized(strTitle),x,24,w-56,20,ice);
+    line(position,split-pad-54,27,54,14,muted,2);
+    line(TrKit(StrWorldName(g_transition.iwrecCur)),rx,26,rw*.58f,17,ink);
+    line(TrKit(StrPlayer(PloPoCurrent(s_psw))),rx+rw*.6f,27,rw*.4f,15,gold,2);
+    for (int r = 0; r < crow; ++r) {
+        const int row = r + top;
+        const auto& it = aitem[size_t(row)];
+        const float y = first + DY_ROW * float(r);
+        const bool active = row == index;
+        if (active) {
+            box(x0+5,y,split-7,y+DY_ROW-1,{23,70,105,127});
+            box(x0+5,y,x0+8,y+DY_ROW-1,{255,199,80,128});
         }
-        const float available = w - (it.fSave ? 46.0f : 0.0f);
-        const float valueWidth = std::min(width(it.value, 15.0f), available * 0.58f);
-        const float labelWidth = available - (it.value.empty() ? 0.0f : valueWidth + 12.0f);
-        line(it.label, xText, y + 1.0f, labelWidth, SIZE_ITEM, it.fDim ? disabled : selected ? gold : ink);
-        line(it.value, xText + available - valueWidth, y + 3.0f, valueWidth, 15.0f, selected ? ink : muted, true);
-        if (it.fSave) line("SAVE", right - 38.0f, y + 4.0f, 38.0f, 13.0f, gold, true);
+        auto value = TrKit(it.value);
+        if (it.pfnAdjust) value = "< " + value + " >";
+        const float available = w - (it.fSave ? 13.f : 0.f);
+        const float valWidth = std::min(width(value,14),available*.37f);
+        const float labelWidth = available - (value.empty() ? 0.f : valWidth+7.f);
+        line(TrKit(it.label),x,y+1,labelWidth,SIZE_ITEM,it.fDim ? disabled : active ? gold : ink);
+        if (width(value,14) < valWidth*1.6f || value.empty())
+            line(value,x+available-valWidth,y+3,valWidth,14,active ? ink : muted,2);
+        else line("...",x+available-valWidth,y+1,valWidth,16,ice,2);
+        if (it.fSave) box(split-pad-6,y+8,split-pad,y+14,{255,200,90,128});
     }
-    if (count > crow)
-    {
-        const float height = DY_ROW * float(crow), step = height / float(count);
-        rect(x1 - 5.0f, yFirst, x1 - 3.0f, yFirst + height, {44, 75, 110, 110});
-        rect(x1 - 5.0f, yFirst + step * top, x1 - 3.0f, yFirst + step * (top + crow), {93, 204, 245, 128});
+    if (count > crow) {
+        const float h = DY_ROW * float(crow);
+        const float thumb = std::max(10.f,h*float(crow)/float(count));
+        const float start = first + (h-thumb)*float(top)/float(count-crow);
+        box(split-5,first,split-3,first+h,{36,67,97,128});
+        box(split-5,start,split-3,start+thumb,{100,210,243,128});
     }
-    const bool fKeyIcons = picons && PromptKeyboardActive() && !g_pcinput.fAlwaysOriginalPs;
-    const PROMPTKEYGLYPH keyF10('!', GLFW_KEY_F10);
-    std::string hint = !picons ? "Cross  Select    Circle  Back    F10 / R1+Select  Close"
-                       : fKeyIcons ? "&2X&. Select    &2O&. Back    &2!&. Close"
-                       : g_pcinput.fAlwaysOriginalPs ? "&2X&. Select    &2O&. Back    F10 / &2R&.+&2_&. Close"
-                       : "&2X&. Select    &2O&. Back    &2R&.+&2_&. Close";
-    if (page.isel >= 0 && page.isel < count && aitem[size_t(page.isel)].pfnAdjust) hint += "    Left / Right  Adjust";
-    else if (count > crow) hint += "    Left / Right  Page";
-    rect(x0 + 8.0f, yHint - 6.0f, x1 - 8.0f, yHint - 5.0f, {63, 107, 150, 100});
-    line(hint, xText, yHint, w, 14.0f, muted);
-    if (fStatus) line(s_strStatus, xText, yHint + 21.0f, w, 14.0f, accent);
+    // The preview has its own bounds and Z range within the normal HUD pass.
+    const std::string selected = count ? TrKit(sel.label) : TrKit("Not available");
+    line(selected,rx,65,rw,22,sel.fDim ? disabled : ink);
+    const bool catalogue = page.pagek == PK_Character || page.pagek == PK_Rides ||
+                           page.pagek == PK_Props || page.pagek == PK_SpawnGuard;
+    const bool wantPreview = catalogue || sel.preview;
+    bool model = false;
+    if (wantPreview) {
+        box(rx,99,rx+rw,283,{10,29,48,127});
+        for (int t = -3; t<=3; ++t) {
+            const float dx = rw * float(t) / 8;
+            box(mid+dx,100,mid+dx+.5f,282,{28,56,78,94});
+        }
+        for (float y = 116; y < 282; y+=25)
+            box(rx+1,y,rx+rw-1,y+.5f,{28,56,78,94});
+        for (float edge : {rx,rx+rw-13}) {
+            box(edge,99,edge+13,101,{76,167,196,128});
+            box(edge,281,edge+13,283,{76,167,196,128});
+        }
+        model = s_preview.draw(sel.preview,mid,191,rw-12,173,s_spin);
+        if (!model) {
+            const bool loading = sel.value == "Loading" || sel.value == "Load" || FPcKeptWorldsLoading();
+            g_hud.DrawRing(mid,177,20,18,1,{53,93,119,128},.935f);
+            g_hud.DrawRing(mid,177,20,18,loading ? .68f : .25f,{107,223,248,128},.94f);
+            line(TrKit(loading ? "Loading" : "Not available"),rx+5,210,rw-10,17,muted,1);
+        }
+        line(TrKit(sel.hint),rx,296,rw,17,ice);
+        line(TrKit(sel.value),rx,322,rw,16,muted);
+    } else {
+        const bool slider = bool(sel.pfnAdjust);
+        const bool guards = page.pagek == PK_Threats;
+        line(TrKit(sel.value),rx,102,rw,22,gold);
+        if (slider) {
+            float t = -1.f;
+            if (page.pagek == PK_Speed) t = (g_debugWorldBrightness-.25f)/1.75f;
+            if (guards) t = float(s_radius-5)/95.f;
+            if (page.pagek == PK_Player && sel.label == "Gravity") t = float(IStop(s_agGravity,GDebugGravity()))/float(std::size(s_agGravity)-1);
+            if (page.pagek == PK_Player && sel.label == "Character Scale") t = float(IStop(s_asScale,SDebugCharScale()))/float(std::size(s_asScale)-1);
+            if (t >= 0.f) {
+                float tx = rx + 4 + (rw-8)*std::min(t,1.f);
+                box(rx,146,rx+rw,150,{42,74,108,128});
+                box(rx,146,tx,150,{68,193,233,128});
+                box(tx-3,141,tx+3,155,{255,205,90,128});
+            }
+            line(TrKit("Adjust"),rx,170,rw,16,muted);
+        } else if (guards) {
+            line(TrKit(sel.hint),rx,143,rw,17,muted);
+            if (index < 2) {
+                const float radius = std::min(57.f,rw*.3f);
+                for (int r=1;r<=3;++r) {
+                    const float outer = radius*r/3.f;
+                    g_hud.DrawRing(mid,233,outer,outer-1.f,1.f,{68,142,171,128},.94f);
+                }
+                line(std::to_string(s_radius) + " m",rx,224,rw,17,gold,1);
+            }
+        } else {
+            auto stat = [&](const char* title,const std::string& value,float y) {
+                line(TrKit(title),rx,y,rw,14,muted);
+                line(TrKit(value),rx,y+19,rw,17,ink);
+            };
+            stat("Episode",StrEpisodeName(g_disc.IepisodeOfWorld(g_transition.iwrecCur)),150);
+            stat("Job",StrDebugJobName(s_psw,PjobDebugCurrent3()),205);
+            if (auto* p = PloPoCurrent(s_psw)) {
+                const auto pos = PosLoWorld(p);
+                char xyz[84];
+                std::snprintf(xyz,sizeof xyz,"X %.0f   Y %.0f   Z %.0f",pos.x,pos.y,pos.z);
+                stat("Position",xyz,260);
+            }
+        }
+        if (sel.fSave) line(TrKit("Save"),rx,325,rw,16,gold);
+        else if (!guards) line(TrKit(sel.hint),rx,325,rw,16,ice);
+    }
+    const bool keyboard = picons && PromptKeyboardActive() && !g_pcinput.fAlwaysOriginalPs;
+    const PROMPTKEYGLYPH shortcut('!',GLFW_KEY_F10);
+    std::string help = picons ? "&2X&. " : "X ";
+    help += TrKit("Select") + (picons ? "    &2O&. " : "    O ") + TrKit("Back");
+    if (sel.pfnAdjust || count > crow)
+        help += "    <  >  " + TrKit(sel.pfnAdjust ? "Adjust" : "Page");
+    if (model) help += (picons && !keyboard ? "    &2l&. / &2r&. " : "    L2 / R2 ") + TrKit("Rotate");
+    std::string exit = !picons ? "F10 / R1 + Select  " : keyboard ? "&2!&. " : "&2R&.+&2_&. ";
+    exit += TrKit("Close");
+    box(x0+9,footer,x1-9,footer+1,{49,85,118,128});
+    line(help,x,371,frame*.70f,15,ink);
+    line(exit,x1-pad-frame*.25f,371,frame*.25f,15,muted,2);
+    if (s_cframeStatus > 0 && !s_strStatus.empty())
+        line(TrKit(s_strStatus),x,399,frame-2*pad,15,ice);
+    else {
+        line("SAFEHOUSE   /   SLY 3",x,400,w,13,muted);
+        line(PchzPortVersion(),rx,400,rw,13,muted,2);
+    }
 }
 }  // namespace
 

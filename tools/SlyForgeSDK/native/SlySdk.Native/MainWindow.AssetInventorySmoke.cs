@@ -43,8 +43,16 @@ public partial class MainWindow
                 if (SafeHouseWorldMeshes.ValidateModel(authoredGlb) != ReadAsset(door).Sum(part => part.Triangles))
                     throw new InvalidOperationException("The SDK's exported original mesh lost triangles before native staging.");
             }
-            else if (originalModelCount != 0 || !AssetEmpty.IsVisible || !AssetEmpty.Text.Contains("Sly 3 USA", StringComparison.Ordinal))
-                throw new InvalidOperationException("PAL mesh exports leaked into the USA inventory.");
+            else
+            {
+                var models = AssetTiles.Items.Cast<BrowserItem>().ToArray();
+                if (originalModelCount != trainerModels.Length || AssetEmpty.IsVisible ||
+                    models.Any(item => IsPalObj(item) || !IsPendingPose(item) || !item.Source.StartsWith("Sly 3 USA", StringComparison.Ordinal)))
+                    throw new InvalidOperationException("PAL mesh exports leaked into the USA inventory.");
+                await Task.WhenAll(pendingBrowserSelection, pendingGameGrid).WaitAsync(TimeSpan.FromSeconds(110));
+                if (AssetTiles.Items.Cast<BrowserItem>().Any(item => item.Gallery?.Pose?.Game != game || item.Thumbnail is null))
+                    throw new InvalidOperationException("A USA trainer pose did not resolve from its own game.");
+            }
             await Capture(Path.Combine(output, $"game-meshes-{region}.png"));
 
             Run("characters");
@@ -119,6 +127,7 @@ public partial class MainWindow
             if (((BrowserItem)AssetTiles.Items[0]).Value == initial)
                 throw new InvalidOperationException("The texture pager did not change the displayed page.");
             BrowserQuery.Text = KnownTexture;
+            await pendingBrowserSelection;
             if (AssetTiles.Items.Count != 1 || textureAsset?.Value != Path.Combine(directory, KnownTexture)
                 || texture is not { PixelWidth: 128, PixelHeight: 128 } || !IsGameTexture(textureAsset))
                 throw new InvalidOperationException("The original game PNG did not load from the selected edition's extraction.");
@@ -150,6 +159,7 @@ public partial class MainWindow
         BrowserQuery.Text = "c_door_square";
         var source = AssetTiles.Items.Cast<BrowserItem>().Single(item => IsPalObj(item) && item.Source == "PAL OBJ · c_ext");
         AssetTiles.SelectedItem = source;
+        await pendingBrowserSelection;
         var originalHash = SHA256.HashData(File.ReadAllBytes(source.Value));
         var original = ReadAsset(source);
         AssetTiles.ScrollIntoView(source);

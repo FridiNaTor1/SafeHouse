@@ -11,10 +11,29 @@ namespace SlySdk.Native;
 public partial class RigWorkshop
 {
     private readonly int[] frameRates = [24,30,60];
-    private bool syncingScroll, compactTools;
+    private bool syncingScroll, compactTools, compactPose;
+
+    private static readonly int[] rangeMs = [0,50,100,200,400,800];
+
+    private void UpdateKeyRange()
+    {
+        KeyRange.IsEnabled = !ReadOnlyMotion && Mode.SelectedIndex == 0 && Track?.Step != true;
+        var radius = KeyRange.IsEnabled && KeyRange.SelectedIndex >= 0 ? rangeMs[KeyRange.SelectedIndex]*.001 : 0;
+        if (radius == Timeline.KeyRadius) return;
+        Timeline.KeyRadius = radius;
+        Timeline.InvalidateVisual();
+    }
 
     private void InitTimelineTools()
     {
+        RangeLabel.Content = T("Bereik","Range");
+        KeyRange.ItemsSource = rangeMs.Select(ms => ms == 0 ? T("1 sleutel","1 key") : $"±{ms} ms").ToArray();
+        KeyRange.SelectedIndex = 0;
+        KeyRange.ToolTip = RangeLabel.ToolTip = T(
+            "Laat de wijziging op dit spoor geleidelijk afnemen aan beide kanten van de gele lijn. Kies een bereik en sleep een bot of druk op I. Alleen voor vloeiende sporen.",
+            "Fade the change on this track to either side of the yellow line. Pick a range and drag a joint or press I. Linear tracks only.");
+        KeyRange.SelectionChanged += (_,_) => UpdateKeyRange();
+        Mode.SelectionChanged += (_,_) => { if (!syncing) UpdateKeyRange(); };
         MotionLabel.Text = T("Nieuwe clip voor selectie","New clip for selection");
         Motion.ItemsSource = new[] { T("Zweven","Hover"), T("Stuwkracht","Boost"), T("Ronddraaien","Spin") };
         Motion.SelectedIndex = 0;
@@ -28,8 +47,8 @@ public partial class RigWorkshop
         Ghost.ToolTip = T("Toon het model bij de vorige sleutel van dit spoor als een transparant voorbeeld.",
             "Show a translucent reference of the model at this track’s previous key.");
         AutoKey.Content = T("Auto-key","Auto key");
-        AutoKey.ToolTip = T("Bewaar een aangepaste pose bij wisselen van tijd, spoor, onderdeel of clip. Esc annuleert een invoer.",
-            "Record pose edits on changing time, track, part or clip. Esc cancels an input.");
+        AutoKey.ToolTip = T("Plaats een sleutel bij het loslaten in 3D of bij wisselen van tijd, spoor, onderdeel of clip. Uitgeschakeld? Druk op I om te bevestigen of Esc om te annuleren.",
+            "Set a key on release in 3D or when changing time, track, part or clip. When off, press I to confirm or Esc to cancel.");
         KeyValue.ToolTip = T("Leg de huidige waarde vast  ·  I","Set the current value  ·  I");
         PoseKey.Content = T("Hele pose","Key pose");
         PoseKey.ToolTip = T("Leg alle drie de sporen vast op dit tijdstip  ·  Shift+I",
@@ -60,7 +79,12 @@ public partial class RigWorkshop
             Timeline.InvalidateVisual();
         };
         Timeline.ViewChanged += RefreshZoom;
-        Timeline.Insert += () => Guard(SetKey);
+        Timeline.Insert += () => { if (!ReadOnlyMotion) Guard(SetKey); };
+        FindBone.ToolTip = T("Zoek een bot of onderdeel  ·  Ctrl+J", "Find a joint or part  ·  Ctrl+J");
+        var regular = (group:GroupParts.Margin, padding:GroupParts.Padding, pane:PosePanel.Margin,
+            selection:Selection.Margin, key:KeyValue.Margin, height:GroupParts.MinHeight, filter:BoneFilter.Margin);
+        GroupParts.GotKeyboardFocus += (_,_) => RevealAction(GroupParts,BonePanel);
+        MorePose.GotKeyboardFocus += (_,_) => RevealAction(MorePose,PoseScroll);
         SizeChanged += (_,_) =>
         {
             if (compactTools != (ActualHeight < 700))
@@ -71,11 +95,27 @@ public partial class RigWorkshop
                 Mode.ToolTip = ModeLabel.Text;
                 ShowClipDetails(!compactTools && !nativeMod);
             }
-            Timeline.Height = ActualHeight < 680 ? 96 : 117;
-            CameraHelp.Text = ActualWidth < 1040 || ActualHeight < 680
-                ? T("I  ·  Sleutel      Shift+I  ·  Hele pose","I  ·  Key      Shift+I  ·  Key pose")
-                : T("Dubbelklik op een spoor voor een sleutel  ·  I voor één spoor  ·  Shift+I voor de hele pose",
-                    "Double-click a track to add a key  ·  I for one track  ·  Shift+I for the whole pose");
+            if (compactPose != (ActualHeight < 630))
+            {
+                compactPose = ActualHeight < 630;
+                // Keep both actions in view with a two-line status, without shrinking the bone list.
+                GroupParts.Margin = compactPose ? new Thickness(0,0,0,1) : regular.group;
+                GroupParts.MinHeight = compactPose ? 22 : regular.height;
+                BoneFilter.Margin = compactPose ? new Thickness(0,0,0,1) : regular.filter;
+                GroupParts.Padding = compactPose ? new Thickness(8,2,8,2) : regular.padding;
+                PosePanel.Margin = compactPose ? new Thickness(11,2,11,1) : regular.pane;
+                Selection.Margin = compactPose ? new Thickness(0,0,0,2) : regular.selection;
+                KeyValue.Margin = compactPose ? new Thickness(0,4,0,2) : regular.key;
+                MorePose.Visibility = compactPose ? Visibility.Visible : Visibility.Collapsed;
+                ShowPoseTools(!compactPose);
+            }
+            Timeline.Height = ActualHeight < 580 ? 84 : ActualHeight < 680 ? 96 : 117;
+            PageTitle.FontSize = ActualWidth < 960 ? 13 : 16;
+            Fit.Content = ActualWidth < 864 ? T("In beeld", "Fit") : T("In beeld", "Fit view");
+            Fit.ToolTip = T("Toon de volledige beweging in beeld", "Fit the entire motion in view");
+            HeaderActions.MaxWidth = Math.Max(310, ActualWidth - 234);
+            PoseColumn.Width = new GridLength(ActualWidth < 864 ? 238 : 260);
+            UpdateMoveTools();
         };
         View.ToolTip = T("Klik op een onderdeel of bot  ·  rechts slepen draait  ·  scrol om te zoomen",
             "Click a part or joint  ·  right-drag to orbit  ·  scroll to zoom");
@@ -88,12 +128,36 @@ public partial class RigWorkshop
             BindAxis(label,box);
     }
 
-    private void ToggleClipTools(object sender,RoutedEventArgs e) => ShowClipDetails(ClipDetails.Visibility != Visibility.Visible);
+    private void ToggleClipTools(object sender,RoutedEventArgs e)
+    {
+        var show = ClipDetails.Visibility != Visibility.Visible;
+        ShowClipDetails(show);
+        if (show) BonePanel.ScrollToTop();
+        else RevealSelectedBone();
+    }
 
     private void ShowClipDetails(bool show)
     {
         ClipDetails.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        MoreClip.Content = (show ? "▾  " : "▸  ") + T("Naam, duur en kopie","Name, duration and copy");
+        MoreClip.Content = (show ? "▾  " : "▸  ") + T("Clip en sjablonen","Clip and presets");
+    }
+
+    private void TogglePoseTools(object sender,RoutedEventArgs e)
+    {
+        var show = PoseTools.Visibility != Visibility.Visible;
+        ShowPoseTools(show);
+        if (show)
+        {
+            PosePanel.UpdateLayout();
+            Delete.BringIntoView();
+        }
+    }
+
+    private void ShowPoseTools(bool show)
+    {
+        PoseTools.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        MorePose.Content = (show ? "▾  " : "▸  ") + (nativeMod
+            ? T("Pose en sleutels", "Pose and keys") : T("Pose, sleutels en kleur", "Pose, keys and color"));
     }
 
     private void RefreshZoom()
@@ -251,6 +315,6 @@ public partial class RigWorkshop
     {
         var unit = dragUnit ?? AxisUnit();
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) unit *= .1;
-        input.Text = (origin+amount*unit).ToString("G7",CultureInfo.CurrentCulture);
+        input.Text = ((float)(origin+amount*unit)).ToString("R",CultureInfo.CurrentCulture);
     }
 }

@@ -440,6 +440,7 @@ unsigned GlTexFromTexels(const std::vector<uint8_t>& ab, int w, int h, int dx, i
     if (!pk)
     {
         glGenTextures(1, &tex);
+        if (!tex) return 0;
         glBindTexture(GL_TEXTURE_2D, tex);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     }
@@ -451,7 +452,9 @@ unsigned GlTexFromTexels(const std::vector<uint8_t>& ab, int w, int h, int dx, i
         // (native: glTexStorage2D's levels with level 0 uploaded, GL's default parameters, no binding left)
         cane::draw::TextureDesc d;
         d.width = uint32_t(w), d.height = uint32_t(h), d.levels = uint32_t(clevel), d.pixels = ab.data();
+        d.sampledMipChain = true;
         tex = pk->createTexture(d);
+        if (!tex) return 0; // keep the original and never count a failed upload
     }
     else
     {

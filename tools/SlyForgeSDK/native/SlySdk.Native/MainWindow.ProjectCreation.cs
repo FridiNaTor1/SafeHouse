@@ -165,8 +165,9 @@ public partial class MainWindow
     private ModCreationDialog BuildNewProjectDialog()
     {
         var panel = new DockPanel { Margin = new Thickness(18) };
-        var width = Math.Min(924, Math.Max(350, SystemParameters.WorkArea.Width - 24));
-        var height = Math.Min(578, Math.Max(315, SystemParameters.WorkArea.Height - 24));
+        var workArea = ComponentWorkArea(this);
+        var width = Math.Min(924, workArea.Width * .96);
+        var height = Math.Min(578, workArea.Height * .94);
         var dialog = new Window
         {
             Owner = this, Icon = Icon, Title = T("Nieuw modproject", "New mod project"), Width = width, Height = height,
@@ -188,7 +189,7 @@ public partial class MainWindow
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         ModKind[] kinds = [
-            new("wasm", "C++ · WebAssembly", ShortcutTip(
+            new("wasm", "C++ · WebAssembly · Hello world", ShortcutTip(
                 "Maak een speelbare Hello world-mod. Kies een bovenliggende map. De SDK maakt een projectmap met src/main.cpp, een header, een tweede bronbestand en manifest.json. Bouw met Ctrl+Shift+B of test met F5.",
                 "Create a playable Hello world mod. Choose a parent folder. The SDK creates a project folder with src/main.cpp, a header, a second source file and manifest.json. Build with Ctrl+Shift+B or test with F5."),
                 "scripts",ModKindGroup.Starter),

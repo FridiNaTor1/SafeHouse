@@ -54,12 +54,12 @@ ShowUninstDetails show
 !insertmacro Words Run "Open ${WIZARD_APP} when setup finishes" "${WIZARD_APP} openen na de installatie"
 !insertmacro Words InProgress "Installing files…" "Bestanden installeren…"
 !insertmacro Words Done "Installation complete" "Installatie voltooid"
-!insertmacro Words Update "Update" "Bijwerken"
 !insertmacro Words un.Subtitle "Uninstall" "Verwijderen"
 !insertmacro Words un.InProgress "Removing files…" "Bestanden verwijderen…"
 !insertmacro Words un.Done "Uninstall complete" "Verwijderen voltooid"
 !insertmacro Words un.Folder "Installed in" "Geïnstalleerd in"
 !ifdef WIZARD_STUDIO
+  !insertmacro Words Update "Update" "Bijwerken"
   !insertmacro Words Subtitle "Level editor and C++ toolkit" "Leveleditor en C++-tools"
   !insertmacro Words Intro "Build mods with the offline compiler, guides and sample projects.$\r$\nUse your own copy of Sly 3 to load game assets." "Maak mods met de offline compiler, handleidingen en voorbeeldprojecten.$\r$\nGebruik je eigen exemplaar van Sly 3 om spelbestanden te laden."
   !insertmacro Words un.Confirm "Remove SlyForge Studio and its build tools? Your saved projects and edited examples will be kept." "SlyForge Studio en de ontwikkeltools verwijderen? Je opgeslagen projecten en aangepaste voorbeelden blijven behouden."
@@ -127,16 +127,18 @@ Function ChooseOptions
   SendMessage $1 ${WM_SETFONT} $BodyFont 0
   SendMessage $0 ${BM_SETCHECK} $AddDesktop 0
   SendMessage $1 ${BM_SETCHECK} $StartAfter 0
-  ReadRegStr $0 HKCU "${WIZARD_KEY}" "InstallLocation"
-  ${If} $0 == $INSTDIR
-  ${AndIf} ${FileExists} "$INSTDIR\${WIZARD_EXE}"
-    SendMessage $mui.Button.Next ${WM_SETTEXT} 0 "STR:$(Update)"
-    !ifdef WIZARD_STUDIO
+  !ifdef WIZARD_STUDIO
+    ReadRegStr $0 HKCU "${WIZARD_KEY}" "InstallLocation"
+    ${If} $0 == $INSTDIR
+    ${AndIf} ${FileExists} "$INSTDIR\${WIZARD_EXE}"
+      SendMessage $mui.Button.Next ${WM_SETTEXT} 0 "STR:$(Update)"
       ; Registered updates must use the existing location.
       SendMessage $mui.DirectoryPage.Directory 0x00CF 1 0 ; EM_SETREADONLY
       EnableWindow $mui.DirectoryPage.BrowseButton 0
-    !endif
-  ${EndIf}
+    ${EndIf}
+  !else
+    Call ShowInstallAction
+  !endif
 FunctionEnd
 
 Function SaveOptions

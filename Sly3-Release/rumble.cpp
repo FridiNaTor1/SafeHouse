@@ -18,6 +18,11 @@
 #ifdef CANE_SDL_RUMBLE
 #include "aipursuit.h"
 #include "controller_bt.h"
+#ifdef _WIN32
+#include "controller_speaker.h"
+#include <SDL_hidapi.h>
+#include <string_view>
+#endif
 #include "controller_family.h"
 #include "game/task3.h"
 #include "po.h"
@@ -148,12 +153,123 @@ LightColor s_sent;
 double s_nextPoll = 0;
 double s_refreshColor = 0;
 
+#ifdef _WIN32
+// SDL 2.30 normally merges these transports itself. Its USB serial is lower
+// case, but Windows can give the same Bluetooth address in upper case.
+template<typename Char> uint64_t Ds4Address(const Char* serial)
+{
+    if (!serial) return 0;
+    const std::basic_string_view<Char> s(serial);
+    if (s.size() != 12 && s.size() != 17) return 0;
+    const bool grouped = s.size() == 17;
+    if (grouped && s[2] != '-' && s[2] != ':') return 0;
+    uint64_t address = 0;
+    for (size_t i = 0; i < s.size(); ++i)
+    {
+        const auto ch = s[i];
+        if (grouped && i % 3 == 2)
+        {
+            if (ch != s[2]) return 0;
+            continue;
+        }
+        address <<= 4;
+        if (ch >= '0' && ch <= '9') address |= ch - '0';
+        else if (ch >= 'A' && ch <= 'F') address |= ch - 'A' + 10;
+        else if (ch >= 'a' && ch <= 'f') address |= ch - 'a' + 10;
+        else return 0;
+    }
+    return address == 0xffffffffffffULL ? 0 : address;
+}
+
+uint64_t Ds4UsbAddress(const unsigned char* report, int size)
+{
+    if (size < 7 || report[0] != 0x12) return 0;
+    uint64_t address = 0;
+    for (int i = 6; i > 0; --i) address = (address << 8) | report[i];
+    return address == 0xffffffffffffULL ? 0 : address;
+}
+
+bool Ds4UsbPath(const char* path)
+{
+    constexpr char prefix[] = R"(\\?\hid#vid_054c&pid_09cc)";
+    constexpr size_t length = sizeof(prefix) - 1;
+    return path && SDL_strncasecmp(path, prefix, length) == 0 &&
+           (path[length] == '&' || path[length] == '#');
+}
+
+uint64_t Ds4DeviceAddress(SDL_GameController* pad, const char* path, bool usb)
+{
+    const char* serial = SDL_GameControllerGetSerial(pad);
+    if (serial && *serial) return Ds4Address(serial);
+    // Only for a missing SDL serial on an exact USB/Bluetooth candidate pair.
+    // Read identity only. Never enable extended mode or send effects here.
+    SDL_hid_device* hid = SDL_hid_open_path(path, 0);
+    if (!hid) return 0;
+    uint64_t address = 0;
+    if (usb)
+    {
+        unsigned char report[16] = {0x12};
+        const int size = SDL_hid_get_feature_report(hid, report, sizeof(report));
+        address = Ds4UsbAddress(report, size);
+    }
+    else
+    {
+        wchar_t value[32]{};
+        if (SDL_hid_get_serial_number_string(hid, value, 31) == 0) address = Ds4Address(value);
+    }
+    SDL_hid_close(hid);
+    return address;
+}
+
+int Ds4PairUsbIndex(const char* a, const char* b)
+{
+    if (Ds4UsbPath(a) && IsBluetoothPad(b, kDualShock4V2)) return 0;
+    if (Ds4UsbPath(b) && IsBluetoothPad(a, kDualShock4V2)) return 1;
+    return -1;
+}
+
+bool SameDs4Address(uint64_t a, uint64_t b) { return a != 0 && a == b; }
+
+SDL_GameController* SameDs4OnUsb(SDL_GameController* a, SDL_GameController* b)
+{
+    const char* paths[] = {SDL_GameControllerPath(a), SDL_GameControllerPath(b)};
+    const int usb = Ds4PairUsbIndex(paths[0], paths[1]);
+    if (usb < 0) return nullptr;
+    SDL_GameController* pads[] = {a, b};
+    const auto wired = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[usb]));
+    const auto radio = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[1 - usb]));
+    if (wired < 0 || radio < 0 || wired == radio) return nullptr;
+    // The game can ask several times per frame. Never retain device pointers.
+    // SDL assigns a fresh instance ID upon reconnection.
+    static SDL_JoystickID lastUsb = -1, lastBt = -1;
+    static bool same = false;
+    static Uint64 retry = 0;
+    const auto now = SDL_GetTicks64();
+    if (wired != lastUsb || radio != lastBt || (!same && now >= retry))
+    {
+        const auto x = Ds4DeviceAddress(pads[usb], paths[usb], true);
+        const auto y = Ds4DeviceAddress(pads[1 - usb], paths[1 - usb], false);
+        same = SameDs4Address(x, y);
+        lastUsb = wired;
+        lastBt = radio;
+        retry = now + 2000;
+        if (FLog()) std::fprintf(stderr, "rumble: DS4 USB + Bluetooth: %s\n",
+                                 same ? "same controller, using USB" : "ambiguous, no shared effects");
+    }
+    return same ? pads[usb] : nullptr;
+}
+#endif
+
 SDL_GameController* SonyPadForJid(int jid, double now)
 {
     const char* guid = glfwGetJoystickGUID(jid);
     const auto ids = cane::input::parseGuid(guid ? guid : "");
     const auto family = cane::input::familyFromIds(ids.vendor, ids.product);
     if (family != cane::input::Family::PS4 && family != cane::input::Family::PS5) return nullptr;
+#ifdef _WIN32
+    if (ids.vendor == 0x054c && ids.product == kDualShock4V2)
+        return s_sdl.uniqueController(ids.vendor, ids.product, now, SameDs4OnUsb);
+#endif
     return s_sdl.uniqueController(ids.vendor, ids.product, now);
 }
 
@@ -236,6 +352,8 @@ void UpdateLightbar(int jid, double now)
     if (color == s_sent && (color == LightColor{} || now < s_refreshColor)) return;
     if (SDL_GameControllerSetLED(pad, color.r, color.g, color.b) == 0)
     {
+        if (FLog() && !(color == s_sent))
+            std::fprintf(stderr, "rumble: lightbar command accepted (%d %d %d)\n", int(color.r), int(color.g), int(color.b));
         s_sent = color;
         s_refreshColor = now + 2.0;
     }
@@ -583,6 +701,24 @@ int RumbleSelfTestCommand()
     checkHero(kDiver, {0, 230, 255}, "Dimitri diving");
     check(HackHero(hackmp3::CHAR_Penelope) == sly3::CID_PENELOPE, "Hackathon player choice");
 #ifdef _WIN32
+#ifdef CANE_SDL_RUMBLE
+    // Synthetic identity data only. Do not initialize SDL or open devices.
+    constexpr auto wire = R"(\\?\HID#VID_054C&PID_09CC&MI_03#test)";
+    constexpr auto radio = R"(\\?\hid#{00001124-0000-1000-8000-00805f9b34fb}#test)";
+    constexpr unsigned char report[] = {0x12, 0xef, 0xcd, 0xab, 0x03, 0x02, 0x01};
+    constexpr unsigned char other[] = {0x11, 0xef, 0xcd, 0xab, 0x03, 0x02, 0x01};
+    const auto id = Ds4UsbAddress(report, 7);
+    check(id == 0x010203abcdefULL && SameDs4Address(id, Ds4Address("010203ABCDEF")), "DS4 USB feature and BT serial");
+    check(SameDs4Address(Ds4Address("01-02-03-ab-cd-ef"), Ds4Address(L"01:02:03:AB:CD:EF")), "DS4 serial formatting");
+    check(!SameDs4Address(id, Ds4Address("010203ABCDE0")), "different controllers stay ambiguous");
+    check(!SameDs4Address(0, 0) && !Ds4Address("000000000000") && !Ds4Address("FFFFFFFFFFFF"), "reject empty identities");
+    check(!Ds4Address("01-02:03-AB-CD-EF") && !Ds4Address("010203ABCDEG") &&
+          !Ds4Address("010203ABCDE") && !Ds4Address("010203ABCDEF0"), "reject malformed identities");
+    check(!Ds4UsbAddress(report, 6) && !Ds4UsbAddress(other, 7), "reject incomplete or unrelated features");
+    check(Ds4PairUsbIndex(wire, radio) == 0 && Ds4PairUsbIndex(radio, wire) == 1, "prefer USB in either order");
+    check(Ds4PairUsbIndex(wire, wire) < 0 && Ds4PairUsbIndex(radio, radio) < 0 &&
+          Ds4PairUsbIndex(nullptr, radio) < 0 && Ds4PairUsbIndex("unknown", radio) < 0, "reject unproven transports");
+#endif
     check(GamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_X, -32768) == -1, "negative stick limit");
     check(GamepadAxis(GLFW_GAMEPAD_AXIS_RIGHT_Y, 32767) == 1, "positive stick limit");
     check(GamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_Y, 0) == 0, "centred stick");

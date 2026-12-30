@@ -15,6 +15,7 @@ import platform
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import urllib.request
 
 NDK_VERSION = '29.0.14206865'
@@ -76,6 +77,40 @@ def complete(build, identity, required):
 
 def finish(build, identity):
     (build / 'safehouse-build.json').write_text(json.dumps(identity, indent=2) + '\n')
+
+
+def build_shaderc(options, target, install, common_identity, environment):
+    """Build the NDK's combined static compiler for the selected ABI, never in the SDK itself."""
+    source = options.ndk / 'sources/third_party/shaderc'
+    if not (source / 'Android.mk').is_file():
+        raise RuntimeError(f'Android shaderc sources missing. Use NDK {NDK_VERSION}: {source}')
+    build = target / 'shaderc-build'
+    identity = {**common_identity, 'ndk_revision': digest(options.ndk / 'source.properties'),
+                'makefile': digest(source / 'Android.mk'), 'stl': 'c++_shared', 'recipe': 1}
+    archive = install / 'lib/libshaderc_combined.a'
+    headers = install / 'include/shaderc'
+    required = [archive, *(headers / name for name in ('shaderc.h', 'env.h', 'status.h', 'visibility.h'))]
+    if complete(build, identity, required) and all(path.stat().st_size for path in required):
+        print('Using completed Android ' + options.abi + ' dependency: shaderc', flush=True)
+        return
+    build.mkdir(parents=True, exist_ok=True)
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    # Keep only installed headers and the combined archive in the CI cache.
+    # The NDK makefiles generate intermediate code and write relative to the project.
+    with tempfile.TemporaryDirectory(dir=build) as tmp:
+        work = Path(tmp) / 'shaderc'
+        shutil.copytree(source, work, ignore=shutil.ignore_patterns('obj', 'libs'))
+        command([options.ndk / 'ndk-build', 'NDK_PROJECT_PATH=.', 'APP_BUILD_SCRIPT=Android.mk',
+                 'APP_ABI=' + options.abi, 'APP_PLATFORM=android-' + str(options.api),
+                 'APP_STL=c++_shared', 'APP_OPTIM=release', '-j' + str(options.parallel), 'libshaderc_combined'],
+                cwd=work, environment=environment)
+        # libs/ contains the complete archive including glslang and SPIRV-Tools.
+        # obj/local/<abi>/libshaderc.a contains only the front-end.
+        shutil.copy2(work / 'libs/c++_shared' / options.abi / 'libshaderc.a', archive)
+        shutil.copytree(work / 'include/shaderc', headers, dirs_exist_ok=True)
+    if not all(path.is_file() and path.stat().st_size for path in required):
+        raise RuntimeError('Incomplete Android shaderc build for ' + options.abi)
+    finish(build, identity)
 
 
 def cmake_build(source, build, install, options, extra, environment):
@@ -189,6 +224,7 @@ def main(argv=None):
                          '-DCMAKE_PREFIX_PATH=' + str(install),
                          '-DSDL2_DIR=' + str(install / 'lib/cmake/SDL2')], base_environment)
         finish(build, identity)
+    build_shaderc(options, target, install, common_identity, base_environment)
     # Recreate notices even when a completed library is reused. An interrupted
     # earlier run must not leave successful binaries without their notices.
     for name, source in sources.items():

@@ -1,46 +1,75 @@
 // Included in editor_create.inc. Never retain an LO across Reload.
+// Every loaded root of one placement shares a matrix offset. Only the
+// first root receives oidInstance and several placements may share that ID.
+std::size_t CEditor::PaletteMatrix(const LO* root) const
+{
+    if (!root) return 0;
+    while (root->paloParent) root=root->paloParent;
+    if (const auto owner=m_sceneProxyOwners.find(root); owner!=m_sceneProxyOwners.end()) root=owner->second;
+    if (const auto live=m_placementRecord.find(root); live!=m_placementRecord.end())
+        return m_rec.aobj[live->second].ibMatrix;
+    // A streaming prop has its own LOX. Its displayed ALO is editor-only.
+    if (root->Cid()==EDCID(6))
+        if (const auto object=m_mpobj.find(root); object!=m_mpobj.end() && object->second.imat>=0)
+            return m_rec.afield[object->second.imat].ib;
+    return 0;
+}
+
 void CEditor::BuildScenePalette()
 {
     m_palette.clear();
-    std::set<std::pair<int,int>> seen;
+    std::set<std::size_t> seen;
     std::set<std::pair<int,int>> actorSources;
     const int baseOid = m_index.maxOid();
-    std::map<int,LO*> roots;
+
     std::unordered_map<const LO*, int> live;
     int current = 0;
-    for (auto& obj : m_psw->aploAll)
-    {
-        live.emplace(obj.get(), current++);
-        if (!obj->paloParent && obj->oidInstance > 0) roots.emplace(obj->oidInstance, obj.get());
-    }
+    for (auto& obj : m_psw->aploAll) live.emplace(obj.get(), current++);
     for (int i = 0; i < int(m_rec.aobj.size()); ++i)
     {
         const auto& r = m_rec.aobj[i];
         if (r.depth || r.oid <= 0) continue;
         const bool proxy = r.ibMatrix && FCidDerivedFrom(r.cid, EDCID(6));
-        LO* object = proxy ? (roots.count(r.oid) ? roots.at(r.oid) : nullptr) : r.plo;
+        LO* object = r.plo;
+        LO* visible = nullptr;
+        if (proxy)
+        {
+            const auto roots=m_rootsByMatrix.find(r.ibMatrix);
+            if (roots!=m_rootsByMatrix.end() && !roots->second.empty())
+                object=roots->second.front();
+            else
+            {
+                // A streaming body is only a thumbnail source, never the editable LO.
+                const auto bodies=m_previewsAt.find(object);
+                if (bodies==m_previewsAt.end() || bodies->second.empty() ||
+                    bodies->second.front()>=m_apalo.size()) continue;
+                visible=m_apalo[bodies->second.front()];
+            }
+            if (PaletteMatrix(object)!=r.ibMatrix) continue;
+        }
         if (!object || object->paloParent || !FHasMatrix(object)) continue;
-        const OBJTYPE type = TypeOfLo(object);
+        if (!visible) visible=object;
+        const OBJTYPE type = TypeOfLo(visible);
         if (type == OT_Player || type == OT_Sky || type == OT_Ui || type == OT_NavMesh || type == OT_Job ||
             type == OT_Task || type == OT_Scene || FIsLoDerivedFrom(object, EDCID(0x31))) continue;
         // The first actor placement can occupy its original template row.
         // Keep its source available for subsequent drops.
-        if (!proxy && object->oidInstance > 0 && !IsNonPlayerActor(type)) continue;
+        if (!proxy && (object->oidInstance > 0 || m_placementRecord.count(object)) && !IsNonPlayerActor(type)) continue;
         const auto meta = m_mpobj.find(object);
         if (!proxy && (meta == m_mpobj.end() || meta->second.imat < 0)) continue;
         const auto mat = proxy ? r.ibMatrix : m_rec.afield[meta->second.imat].ib;
         if (mat <= r.ibRecord || mat + 48 > r.ibBody + r.cb) continue;
-        if (!seen.emplace(r.oid, object->igrp).second) continue;
-        GAMEAREA area = AreaOfLo(object);
+        if (!seen.insert(mat).second) continue;
+        GAMEAREA area = AreaOfLo(visible);
         if (IsNonPlayerActor(type) || type == OT_Spawner || object->Cid() == 0x3A) area = GA_Guards;
         if (type == OT_Light) area = GA_Lights;
         if (type == OT_Other && area == GA_None) continue; // unclassified helper transforms
-        const std::string group = GroupNameOf(object);
-        std::string name = NameOfObject(object);
+        const std::string group = GroupNameOf(visible);
+        std::string name = visible==object ? NameOfObject(object) : PlacementName(object);
         if (type == OT_Proxy && !group.empty()) name = PrettyGroupName(group);
         if (name.empty() || type == OT_Other)
             name = (group.empty() ? std::string(T(SzArea(area))) : PrettyGroupName(group)) + " / " + SzClass(object->Cid());
-        std::string search = Lower(name + " " + group + " " + SzClass(object->Cid()) + " " + SzArea(area) + " " +
+        std::string search = Lower(name + " " + group + " " + SzClass(visible->Cid()) + " " + SzArea(area) + " " +
                                    std::to_string(r.oid) + (area == GA_Guards ? " guard ai spawn bewaker" : ""));
         if (IsNonPlayerActor(type)) search += " npc character personage";
         PATHDATA path;
@@ -72,8 +101,19 @@ void CEditor::BuildScenePalette()
     std::sort(m_palette.begin(), m_palette.end(), [](const PaletteItem& a, const PaletteItem& b) {
         if (a.area != b.area) return (a.area == GA_Guards ? -1 : a.area == GA_None ? GA_Max : int(a.area))
                                          < (b.area == GA_Guards ? -1 : b.area == GA_None ? GA_Max : int(b.area));
-        return a.name != b.name ? a.name < b.name : a.oid < b.oid;
+        if (a.name != b.name) return a.name < b.name;
+        return a.oid != b.oid ? a.oid < b.oid : a.record < b.record;
     });
+    // Preserve numeric order and put the occurrence first on small tiles.
+    for (auto& item:m_palette)
+    {
+        if (!m_rec.aobj[item.record].ibMatrix) continue;
+        const auto occurrence=m_repeatKey.find(m_psw->aploAll[item.live].get());
+        if (occurrence==m_repeatKey.end()) continue;
+        const auto number=std::to_string(occurrence->second);
+        item.name="#"+number+" "+item.name;
+        item.search+=" "+std::to_string(item.oid)+"x"+number;
+    }
 }
 
 // Never select by object name or a shared template ID. Resolve the exact loaded root
@@ -85,7 +125,8 @@ LO* CEditor::ScenePaletteSource(const PaletteItem& item) const
     const auto& record = m_rec.aobj[item.record];
     LO* root = m_psw->aploAll[item.live].get();
     if (!root || root->paloParent || record.oid != item.oid) return nullptr;
-    if (record.ibMatrix && FCidDerivedFrom(record.cid, EDCID(6))) return root->oidInstance == item.oid ? root : nullptr;
+    if (record.ibMatrix && FCidDerivedFrom(record.cid, EDCID(6)))
+        return PaletteMatrix(root)==record.ibMatrix ? root : nullptr;
     if (record.plo == root) return root;
     return record.plo && root->oidInstance > 0 && record.plo->igrp == root->igrp &&
         record.plo->oid == root->oid && record.plo->Cid() == root->Cid() ? root : nullptr;
@@ -114,7 +155,7 @@ bool CEditor::AimPlacement(float x, float y, glm::vec3& point)
 int CEditor::PlaceFromScene(int record, glm::vec3 point)
 {
     const auto it = std::find_if(m_palette.begin(), m_palette.end(), [&](const PaletteItem& p){return p.record == record;});
-    if (it == m_palette.end() || record < 0 || record >= int(m_rec.aobj.size()) || m_rec.aobj[record].oid != it->oid) return 0;
+    if (it == m_palette.end() || !ScenePaletteSource(*it)) return 0;
     std::string error;
     // An actor's materials and behaviour belong to its shared group. An
     // inline copy in the level would resolve shader indices in another
@@ -147,31 +188,42 @@ int CEditor::PlaceFromScene(int record, glm::vec3 point)
         put(int32_t(m_psw->awe[group].x10)); put(int8_t(0)); put(int16_t(-1));
         put(matrix); put(uint32_t(0xff)); put(uint8_t(0)); put(int32_t(2)); put(int16_t(0));
         const auto label = (guard ? "Place guard " : "Place character ") + std::to_string(oid);
-        m_proj.begin(label,true);
-        const bool ok = m_proj.appendRecord(m_index.groups[level].objectsPart,proxy,nullptr,error) &&
-                        FBumpInstances(group,1);
-        m_proj.end();
-        if (ok)
-        {
-            Reload(0);
-            for (const auto& actor : m_psw->aploAll)
-                if (actor->oidInstance == oid && actor->igrp == group && !actor->paloParent &&
-                    actor->oid == actorOid && actor->Cid() == actorClass)
+        if (m_proj.editing() || m_axisDrag>=0 || m_detailPreviewFrame>=0)
+        { Status(T("Finish the current edit first.")); return 0; }
+        LO* placed=nullptr;
+        const auto verified=[&]() {
+            for (const auto& actor:m_psw->aploAll)
+                if (actor->oidInstance==oid && actor->igrp==group && !actor->paloParent &&
+                    actor->oid==actorOid && actor->Cid()==actorClass)
                 {
-                    SelectOnly(actor.get());
-                    m_fOutScroll=true;
-                    Status(guard ? (EditorLanguage()=="nl" ? "Bewaker geplaatst." : "Guard placed.") :
-                                   (EditorLanguage()=="nl" ? "Personage geplaatst." : "Character placed."));
-                    m_gizmo=0;
-                    m_tool=1;
-                    if (m_fScripted) std::printf("editor: placed %s %d group=%d proxy=%d\n",
-                        guard ? "guard" : "character", actorOid, group, oid);
-                    return oid;
+                    if (placed) return false;
+                    placed=actor.get();
                 }
+            return placed!=nullptr;
+        };
+        m_proj.begin(label,true);
+        try
+        {
+            if (!m_proj.appendRecord(m_index.groups[level].objectsPart,proxy,nullptr,error) ||
+                !FBumpInstances(group,1))
+            {
+                m_proj.cancel();
+                Status(error.empty() ? (EditorLanguage()=="nl" ? "Personage kon niet worden geplaatst." :
+                    "Could not place character.") : error);
+                return 0;
+            }
+            if (!Reload(0,true,verified)) return 0;
         }
-        if (m_proj.canUndo() && m_proj.history().back().label == label) { m_proj.undo(); Reload(0); }
-        Status(error.empty() ? (EditorLanguage()=="nl" ? "Personage kon niet worden geplaatst." : "Could not place character.") : error);
-        return 0;
+        catch (...) { if (m_proj.editing()) m_proj.cancel(); throw; }
+        SelectOnly(placed);
+        m_fOutScroll=true;
+        Status(guard ? (EditorLanguage()=="nl" ? "Bewaker geplaatst." : "Guard placed.") :
+                       (EditorLanguage()=="nl" ? "Personage geplaatst." : "Character placed."));
+        m_gizmo=0;
+        m_tool=1;
+        if (m_fScripted) std::printf("editor: placed %s %d group=%d proxy=%d\n",
+            guard ? "guard" : "character", actorOid, group, oid);
+        return oid;
     }
     const int oid = CopyRecord(record, m_igrpCreate, &point, true, error);
     if (!oid) { Status(error); return 0; }
@@ -320,6 +372,8 @@ static void InventoryCategoryIcon(ImDrawList* dl, ImVec2 at, int area, bool sele
     }
 }
 
+#include "editor_inventory_browser.inc"
+
 void CEditor::DrawScenePalette()
 {
     if (m_palette.empty()) BuildScenePalette();
@@ -350,37 +404,47 @@ void CEditor::DrawScenePalette()
     const auto tip = [](const char* title) {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s",title);
     };
-    // A tile has one of three sources. Texture and material inspection can
-    // navigate to their model but cannot accidentally duplicate geometry.
+    const int active=m_index.entry.record;
+    auto& library=Inventory();
+    library.scope=m_inventoryScope;
+    const auto selectedLevel=[&]() { return library.scope<0 || library.scope==active; };
+    const auto currentLevel=inventory::WorldSearch(m_index.entry.code,m_index.entry.name);
+    auto words=inventory::Terms(m_filterCreate);
+    std::array<std::string,InvCount> labels;
+    for (int i=0;i<InvCount;++i) labels[i]=inventory::Words(InventoryCategory(i));
+    library.Filter(active,Lower(m_filterCreate),m_paletteArea,m_paletteSource);
     const int objects=int(m_palette.size()), surfaces=int(m_paletteSurfaces.size());
     const int firstPrefab=objects+surfaces, records=int(m_rec.aobj.size());
+    const int firstRemote=firstPrefab+int(m_aprefab.size());
     const auto category = [&](int key)->int {
+        if (key>=firstRemote)
+        {
+            const auto [level,item]=library.visible[key-firstRemote];
+            return library.index.levels[level].items[item].area;
+        }
         if (key>=firstPrefab) return InvPrefabs;
         if (key>=objects) return m_paletteSurfaces[key-objects].material ? InvMaterials : InvTextures;
-        const auto& p=m_palette[key];
-        if (p.points) return GA_Traversal;
-        if (p.type==OT_Sound) return InvAudio;
-        if (p.type==OT_Animation) return InvAnimations;
-        if (p.area==GA_None && (p.search.find("building")!=std::string::npos ||
-            p.search.find("bridge")!=std::string::npos)) return InvBuildings;
-        return p.area;
+        return InventoryArea(m_palette[key]);
     };
     const auto custom = [&](int key) {
-        return key>=firstPrefab || (key<objects && m_palette[key].oid>m_paletteMaxOid);
+        return (key>=firstPrefab && key<firstRemote) || (key<objects && m_palette[key].oid>m_paletteMaxOid);
     };
     const auto visible = [&](int key) {return !m_paletteSource || m_paletteSource==(custom(key)?2:1);};
-    const int total=firstPrefab+int(m_aprefab.size());
-    std::array<int,InvCount> counts{};
-    int count=0;
-    for (int i=0;i<total;++i) if (visible(i)) { ++counts[category(i)]; ++count; }
-    // A guard shortcut can arrive while a different source is filtered.
-    if (m_paletteArea==GA_Guards && m_paletteSource && !counts[GA_Guards])
+    const auto matches=[&](int key) {
+        if (words.empty()) return true;
+        const auto& search=key<objects?m_palette[key].search:key<firstPrefab?
+            m_paletteSurfaces[key-objects].search:m_aprefab[key-firstPrefab].name;
+        return inventory::Contains(words,inventory::Words(search),currentLevel,labels[category(key)]);
+    };
+    auto counts=library.categoryCounts;
+    int count=0,currentMatches=0;
+    for (int i=0;i<firstRemote;++i) if (visible(i) && matches(i))
     {
-        m_paletteSource=0;
-        counts.fill(0);
-        count=total;
-        for (int i=0;i<total;++i) ++counts[category(i)];
+        const int area=category(i);
+        if (m_paletteArea<0 || m_paletteArea==area) ++currentMatches;
+        if (selectedLevel()) ++counts[area];
     }
+    for (const int n:counts) count+=n;
     bool changed=false;
     const auto size = ImGui::GetContentRegionAvail();
     const bool sidebar=size.x>=556;
@@ -481,9 +545,11 @@ void CEditor::DrawScenePalette()
     }
     ImGui::BeginChild("##inventoryBrowser",{0,0},false,ImGuiWindowFlags_NoScrollbar);
     const float available=ImGui::GetContentRegionAvail().x;
-    const bool wide=available>=715;
-    const bool compact=available<(sidebar?409.f:467.f);
-    const bool tiny=available<385;
+    const float scopeWidth=available<375?row:available<590?108.f:147.f;
+    const float rest=available-scopeWidth-7;
+    const bool wide=rest>=735;
+    const bool compact=rest<(sidebar?459.f:491.f);
+    const bool tiny=rest<385;
     const float tileButton=wide?36.f:row;
     // Size preference belongs to this editor session and works in compact mode too.
     auto* layout=ImGui::GetStateStorage();
@@ -496,7 +562,7 @@ void CEditor::DrawScenePalette()
         changed=true;
     };
     const char* sizes[]={text("Small","Klein"),text("Medium","Normaal"),text("Large","Groot")};
-    const bool zoomBar=available>=846;
+    const bool zoomBar=rest>=846;
     const bool zoomIcon=!zoomBar && !tiny;
     const auto button = [&](const char* key,const char* label,float width,bool active,int icon=0) {
         const auto a=ImGui::GetCursorScreenPos();
@@ -551,7 +617,7 @@ void CEditor::DrawScenePalette()
         filtersWidth+=widths[i]+7;
     }
     const auto begin=ImGui::GetCursorScreenPos();
-    const float right=(compact?row+7:filtersWidth)+(tiny?1:3)*(tileButton+7)+(zoomBar?110.f:zoomIcon?tileButton+7:0.f);
+    const float right=scopeWidth+7+(compact?row+7:filtersWidth)+(tiny?1:3)*(tileButton+7)+(zoomBar?110.f:zoomIcon?tileButton+7:0.f);
     const float searchWidth=std::max(62.f,std::min(wide?318.f:245.f,ImGui::GetContentRegionAvail().x-right));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{8,(row-font)*.5f});
     ImGui::SetNextItemWidth(searchWidth);
@@ -561,17 +627,82 @@ void CEditor::DrawScenePalette()
     if (!m_filterCreate[0] && !ImGui::IsItemActive() && searchWidth>145)
         InventoryIcon(ImGui::GetWindowDrawList(),{begin.x+searchWidth-23,begin.y+(row-16)*.5f},.8f,muted,21);
     ImGui::PopStyleVar();
+    const char* allLevels=text("All levels","Alle levels");
+    const char* thisLevel=text("Current level","Huidig level");
+    const auto* chosen=m_inst.world(library.scope);
+    std::string scope=library.scope==active?thisLevel:chosen?chosen->code:allLevels;
+    const bool busy=library.scanning.valid() || library.graphics.valid() || library.requested>=0;
+    if (busy) scope+=" …";
+    ImGui::SameLine();
+    const auto scopeLabel=scopeWidth==row ? std::string() : InventoryFit(scope,scopeWidth-32);
+    if (button("levels",scopeLabel.c_str(),scopeWidth,library.scope!=inventory::All,scopeWidth==row?13:0))
+        ImGui::OpenPopup("##inventoryLevels");
+    if (scopeWidth>row)
+    {
+        const auto p=ImGui::GetItemRectMax();
+        ImGui::GetWindowDrawList()->AddTriangleFilled({p.x-15,p.y-row*.5f-2},{p.x-7,p.y-row*.5f-2},
+            {p.x-11,p.y-row*.5f+3},muted);
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    {
+        ImGui::BeginTooltip();
+        ImGui::TextUnformatted(text("Filter by source level","Filter op bronlevel"));
+        if (busy) ImGui::TextDisabled("%s",text("Reading level inventory…","Inventaris van levels wordt gelezen…"));
+        if (library.graphics.valid() && library.indexing>=0)
+            ImGui::Text("%s · %s",text("Texture index","Textuurindex"),
+                library.index.levels[library.indexing].code.c_str());
+        if (library.requested>=0)
+            ImGui::Text("%s · %d",text("Loading previews","Voorbeelden laden"),library.requested);
+        ImGui::EndTooltip();
+    }
+    if (ImGui::BeginPopup("##inventoryLevels"))
+    {
+        auto choose=[&](int id,const std::string& label,int matches,const char* control) {
+            ImGui::PushID(id);
+            if (ImGui::Selectable((label+"   ("+std::to_string(matches)+")").c_str(),library.scope==id))
+            {
+                m_inventoryScope=library.scope=id;
+                m_paletteSelection=-1;
+                changed=true;
+            }
+            capture(control);
+            ImGui::PopID();
+        };
+        int allMatches=currentMatches;
+        for (const auto& pair:library.counts) allMatches+=pair.second;
+        choose(inventory::All,allLevels,allMatches,"alllevels");
+        choose(active,std::string(thisLevel)+" · "+m_index.entry.code,currentMatches,"currentlevel");
+        ImGui::Separator();
+        if (library.scanning.valid())
+            ImGui::TextDisabled("%s",text("Reading level indexes…","Levelindexen lezen…"));
+        else if (library.scanFailed)
+        {
+            ImGui::TextDisabled("%s",text("Some indexes are unavailable.","Sommige indexen ontbreken."));
+            if (ImGui::MenuItem(text("Retry indexing","Opnieuw indexeren"),nullptr,false,!library.opened))
+                library.restart=true;
+        }
+        else
+        {
+            const float h=std::min(ImGui::GetIO().DisplaySize.y*.38f,row*10);
+            const float w=std::min(330.f,ImGui::GetIO().DisplaySize.x*.72f);
+            ImGui::BeginChild("##levelRows",{w,h});
+            for (const auto& level:library.index.levels)
+            {
+                const auto chapter=inventory::BrowseOnly(level.record,level.code) ?
+                    std::string(text("Read only","Alleen lezen")) : inventory::Episode(level.code,EditorLanguage()=="nl");
+                const auto full=std::to_string(level.record)+" · "+(chapter.empty()?"":chapter+" · ")+level.code+
+                    (level.name!=level.code && !level.name.empty() ? " · "+level.name : "");
+                const auto label=InventoryFit(full,w-113);
+                choose(level.record,label,library.counts[level.record],("level"+std::to_string(level.record)).c_str());
+                if (full!=label) tip(full.c_str());
+            }
+            ImGui::EndChild();
+            if (changed) ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
     const auto source = [&](int i) {
         m_paletteSource=i;
-        // The sidebar counts still describe the previous source this frame.
-        // Preserve the category only if the new source has entries there.
-        if (m_paletteArea>=0)
-        {
-            bool present=false;
-            for (int key=0;key<total;++key)
-                if (visible(key) && category(key)==m_paletteArea) {present=true;break;}
-            if (!present) m_paletteArea=-1;
-        }
         changed=true;
     };
     ImGui::SameLine();
@@ -644,8 +775,10 @@ void CEditor::DrawScenePalette()
             "Klik om het object in het level te vinden. Sleep naar de grond om een kopie te plaatsen."));
         ImGui::TextUnformatted(text("Shift skips grid snapping. Green means a valid drop. Red means no surface. Esc cancels.",
             "Shift negeert het raster. Groen is plaatsbaar. Rood betekent geen ondergrond. Esc annuleert."));
-        ImGui::TextUnformatted(text("Textures and materials show the first texture pass. Click to inspect an object that uses it.",
-            "Texturen en materialen tonen de eerste textuurlaag. Klik voor een object dat deze gebruikt."));
+        ImGui::TextUnformatted(text("Search by name, ID, collection or level code. Select another level to load previews. Right-click for source actions.",
+            "Zoek op naam, nummer, verzameling of levelcode. Kies een bronlevel voor voorbeelden. Rechtsklik voor acties."));
+        ImGui::TextUnformatted(text("Materials show the first texture pass. For solid colours the model may be shown with a colour sample.",
+            "Materialen tonen de eerste textuurlaag. Bij een effen kleur kan het model met een kleurstaal verschijnen."));
         ImGui::PopTextWrapPos();
         ImGui::Separator();
         if (!zoomBar && !zoomIcon)
@@ -660,17 +793,14 @@ void CEditor::DrawScenePalette()
     }
     std::vector<int> items, others, repeated;
     const auto query=Lower(m_filterCreate);
+    words=inventory::Terms(query);
+    library.Filter(active,query,m_paletteArea,m_paletteSource);
     std::set<std::string> distinct;
-    for (int row=0;row<objects+int(m_aprefab.size());++row)
+    if (selectedLevel()) for (int row=0;row<objects+int(m_aprefab.size());++row)
     {
         const int key=row<objects ? row : row+surfaces;
         if (!visible(key) || (m_paletteArea>=0 && category(key)!=m_paletteArea)) continue;
-        if (!query.empty())
-        {
-            const bool match=key<objects ? m_palette[key].search.find(query)!=std::string::npos :
-                Lower(m_aprefab[key-firstPrefab].name).find(query)!=std::string::npos;
-            if (!match && Lower(InventoryCategory(category(key))).find(query)==std::string::npos) continue;
-        }
+        if (!matches(key)) continue;
         if (key<objects)
         {
             if (m_paletteImages[key].entries.empty()) others.push_back(key);
@@ -693,25 +823,57 @@ void CEditor::DrawScenePalette()
     }
     items.insert(items.end(),others.begin(),others.end());
     items.insert(items.end(),repeated.begin(),repeated.end());
-    if (m_paletteSource!=2)
+    if (selectedLevel() && m_paletteSource!=2)
         for (int i=0;i<surfaces;++i)
         {
             const auto& s=m_paletteSurfaces[i];
             const auto area=s.material ? InvMaterials : InvTextures;
             if (m_paletteArea>=0 && m_paletteArea!=area) continue;
-            if (query.empty() || s.search.find(query)!=std::string::npos || Lower(InventoryCategory(area)).find(query)!=std::string::npos)
-                items.push_back(objects+i);
+            if (matches(objects+i)) items.push_back(objects+i);
         }
-    m_paletteMatches=int(items.size());
+    const int currentItems=int(items.size());
+    // Virtual rows avoid copying and sorting every foreign asset each frame.
+    m_paletteMatches=currentItems+int(library.visible.size());
+    inventory::Level* failure=nullptr;
+    if (library.scope>=0 && library.scope!=active && m_paletteSource!=2)
+        for (int i=0;i<int(library.index.levels.size());++i)
+        {
+            auto& level=library.index.levels[i];
+            if (level.record!=library.scope) continue;
+            if (level.failed) failure=&level;
+            else if (!level.exact) library.Queue(i,-1,true);
+            break;
+        }
+    const auto retry=[&](inventory::Level& level) {
+        library.focus=-1;
+        library.wanted.clear();
+        if (inventory::BrowseOnly(level.record,level.code) || !inventory::ValidHash(level.fnv64)) library.restart=true;
+        else if (!library.Submit(level,m_inst.region,{},true))
+            Status(text("Could not request the source preview.","Het bronvoorbeeld kon niet worden aangevraagd."));
+    };
     if (changed) ImGui::SetNextWindowScroll({-1,0});
     ImGui::BeginChild("##sceneInventory");
-    if (items.empty())
+    if (failure)
     {
-        ImGui::TextWrapped("%s",m_paletteSource==2 && !counts[InvPrefabs] && query.empty() ?
+        ImGui::BeginDisabled(library.opened);
+        if (ImGui::Button(text("Retry","Opnieuw proberen"))) retry(*failure);
+        capture("retry");
+        ImGui::EndDisabled();
+        if (ImGui::GetContentRegionAvail().x>360.f) ImGui::SameLine();
+        ImGui::TextWrapped("%s",text("Source unavailable. Your current level is unchanged.",
+                                     "Bron niet beschikbaar. Het huidige level blijft behouden."));
+    }
+    if (m_paletteMatches==0 && !failure)
+    {
+        ImGui::TextWrapped("%s",busy ? text("Reading the level inventory…","De inventaris wordt gelezen…") :
+            m_paletteSource==2 && !selectedLevel() ?
+            text("Custom assets are in the current level. Choose Current level or All levels.",
+                 "Eigen assets staan in het huidige level. Kies Huidig level of Alle levels.") :
+            m_paletteSource==2 && !counts[InvPrefabs] && query.empty() ?
             text("No custom assets here yet. Save a selection as a prefab or drag an original into your level.",
                  "Nog geen eigen assets. Bewaar een selectie als prefab of sleep een origineel naar je level.") :
-            T("No matching records in this level. Clear the search or change category."));
-        if (ImGui::Button(text("Show all","Alles tonen"))) {m_filterCreate[0]=0;m_paletteSource=0;m_paletteArea=-1;}
+            text("No matches. Change the search, category or level.","Geen resultaat. Wijzig de zoekterm, categorie of het level."));
+        if (ImGui::Button(text("Show all","Alles tonen"))) {m_filterCreate[0]=0;m_paletteSource=0;m_paletteArea=-1;m_inventoryScope=inventory::All;}
     }
     const auto avail=ImGui::GetContentRegionAvail();
     // Keep an exact number of rows inside the dock. A little extra space
@@ -725,11 +887,11 @@ void CEditor::DrawScenePalette()
     // Cap the image, never the row: otherwise a strip of the next row leaks in.
     const float height=std::max(std::floor((avail.y+vGap)/pageRows)-vGap,m_paletteList?font*2+13:78.f);
     const float caption=font+(height>=122?12.f:8.f);
-    if (m_paletteArea<0 && m_paletteSource!=2 && query.empty() && !m_paletteList && columns*pageRows>=10)
+    if (selectedLevel() && m_paletteArea<0 && m_paletteSource!=2 && query.empty() && !m_paletteList && columns*pageRows>=10)
     {
         // Make image and material discovery possible on the first page, while
         // keeping all items individually searchable by name or original ID.
-        int pos=std::max(0,std::min(int(items.size()),columns*pageRows)-4);
+        int pos=std::max(0,std::min(currentItems,columns*pageRows)-4);
         std::set<int> swatches;
         for (bool material : {false,true})
         {
@@ -747,22 +909,38 @@ void CEditor::DrawScenePalette()
             }
         }
     }
-    const int rows=(int(items.size())+columns-1)/columns;
+    const int rows=(m_paletteMatches+columns-1)/columns;
     int add=-1;
     glm::vec3 point{};
     ImGuiListClipper clip;
     clip.Begin(rows,height+vGap);
     while (clip.Step()) for (int r=clip.DisplayStart;r<clip.DisplayEnd;++r)
-    for (int col=0;col<columns && r*columns+col<int(items.size());++col)
+    for (int col=0;col<columns && r*columns+col<m_paletteMatches;++col)
     {
-        const int index=r*columns+col, key=items[index], area=category(key);
+        const int index=r*columns+col;
+        const int key=index<currentItems ? items[index] : firstRemote+index-currentItems;
+        const int area=category(key);
         const auto* p=key<objects ? &m_palette[key] : nullptr;
         const auto* s=key>=objects && key<firstPrefab ? &m_paletteSurfaces[key-objects] : nullptr;
-        const auto* group=key>=firstPrefab ? &m_aprefab[key-firstPrefab] : nullptr;
-        const int place=p?p->record:group?records+key-firstPrefab:-1;
-        const int image=p?key:s?s->image:-1;
+        const auto* group=key>=firstPrefab && key<firstRemote ? &m_aprefab[key-firstPrefab] : nullptr;
+        const auto remote=key>=firstRemote ? library.visible[key-firstRemote] : InventoryBrowser::Row{-1,-1};
+        auto* level=remote.first>=0 ? &library.index.levels[remote.first] : nullptr;
+        const auto* asset=level ? &level->items[remote.second] : nullptr;
+        const bool readOnly=level && inventory::BrowseOnly(level->record,level->code);
+        const int local=asset && !readOnly ? InventoryLocal(*asset) : -1;
+        bool transfer=false;
+#if __has_include("editor_inventory_transfer.inc")
+        if (asset && asset->at.row>=0 && local<0 && inventory::ValidHash(level->fnv64))
+            transfer=CanTransferInventoryObject(level->record,asset->at.group,asset->at.row,asset->at.oid,asset->at.cid);
+#endif
+        const int place=p?p->record:group?records+key-firstPrefab:local>=0?m_palette[local].record:
+            transfer?records+key-firstPrefab:-1;
+        const int image=p?key:s?s->image:local;
         auto* preview=image>=0?&m_paletteImages[image]:nullptr;
         LO* owner=p?ScenePaletteSource(*p):s && s->sceneIndex<int(m_apalo.size())?m_apalo[s->sceneIndex]:nullptr;
+        if (local>=0) owner=ScenePaletteSource(m_palette[local]);
+        if (s)
+            if (const auto actual=m_sceneProxyOwners.find(owner); actual!=m_sceneProxyOwners.end()) owner=actual->second;
         ImGui::PushID(key);
         if (col) ImGui::SameLine(0,hGap);
         const auto a=ImGui::GetCursorScreenPos();
@@ -774,7 +952,15 @@ void CEditor::DrawScenePalette()
         if (click && m_paletteDrag==-1 && !ImGui::IsMouseDragging(0))
         {
             m_paletteSelection=key;
-            m_iobjPalette=p?p->record:-1;
+            library.selected=remote;
+            m_iobjPalette=p?p->record:local>=0?m_palette[local].record:-1;
+            if (readOnly)
+                Status(text("DVD menu index only. No placement or live preview.",
+                            "Alleen de dvd-menu-index. Geen plaatsing of livevoorbeeld."));
+            else if (level && local<0)
+                Status(level->code+" · "+(transfer?text("Drag to try a static decoration.","Sleep om een statisch decorstuk te proberen.") :
+                    library.sdk.empty()?text("View the source in its own level.","Bekijk de bron in het eigen level.") :
+                    text("Right-click to open the source level.","Rechtsklik om het bronlevel te openen.")));
             if (group) m_prefabSelection=group->path;
             if (owner)
             {
@@ -784,11 +970,17 @@ void CEditor::DrawScenePalette()
                 m_fOutScroll=true;
             }
         }
-        const bool selected=m_paletteSelection==key && (group?m_prefabSelection==group->path:owner && owner==m_plSel);
-        const std::string title = p ? (p->points ? std::string(text("Path #","Pad #")) + std::to_string(p->oid) : p->name) :
+        // The visible order can change as another source finishes loading.
+        // Keep the actual source row selected without narrowing All levels.
+        const bool selected=asset ? library.selected==remote :
+            m_paletteSelection==key && (group?m_prefabSelection==group->path:owner && owner==m_plSel);
+        const bool material=area==InvMaterials, surface=material || area==InvTextures;
+        const std::string title = asset ? (surface ? std::string(material ? "Mat. " : "Tex. ")+std::to_string(asset->at.oid) :
+            asset->name==asset->collection ? PrettyGroupName(asset->name) : asset->name) : p ? (p->points ? std::string(text("Path #","Pad #")) + std::to_string(p->oid) : p->name) :
             group ? group->name : std::string(s->material?(width<114?"Mat. ":text("Material ","Materiaal ")) :
                 width<105?"Tex. ":text("Texture ","Textuur "))+std::to_string(s->id);
-        const std::string info = p ? (p->points ? std::to_string(p->points)+text(" control points"," controlepunten") :
+        const std::string info = asset ? level->code+" · #"+std::to_string(asset->at.oid)+" · "+
+            (surface?asset->name:asset->collection) : p ? (p->points ? std::to_string(p->points)+text(" control points"," controlepunten") :
             "#"+std::to_string(p->oid)+"   "+InventoryCategory(area)) :
             group ? std::to_string(group->c)+text(" objects"," objecten") :
             std::to_string(preview->texture.pbmp->dx)+" × "+std::to_string(preview->texture.pbmp->dy)+"   "+s->name;
@@ -822,26 +1014,34 @@ void CEditor::DrawScenePalette()
                 else m_paletteWanted.push_back(image);
             }
         }
-        if (preview && preview->tex)
+        const unsigned tex=preview ? preview->tex :
+            asset && !readOnly && (library.scope==level->record || selected) ? InventoryImage(remote.first,*asset,selected) : 0;
+        const int pixelWidth=asset?asset->width:s?preview->texture.pbmp->dx:0;
+        const int pixelHeight=asset?asset->height:s?preview->texture.pbmp->dy:0;
+        if (tex)
         {
             ++m_paletteShown;
             if (selected) m_paletteHasImage=true;
             float dx=0,dy=0;
-            if (const auto* bmp=preview->texture.pbmp)
+            if (pixelWidth>0 && pixelHeight>0)
             {
-                const float scale=side/std::max(bmp->dx,bmp->dy);
-                dx=(side-bmp->dx*scale)*.5f;dy=(side-bmp->dy*scale)*.5f;
+                const float scale=side/std::max(pixelWidth,pixelHeight);
+                dx=(side-pixelWidth*scale)*.5f;dy=(side-pixelHeight*scale)*.5f;
             }
-            const auto tid=ImTextureID(intptr_t(preview->tex));
-            if (s && s->material)
+            const auto tid=ImTextureID(intptr_t(tex));
+            if (surface)
             {
-                const float diameter=side-6;
-                dl->AddImageRounded(tid,{top.x+3,top.y+3},{bottom.x-3,bottom.y-3},{0,0},{1,1},IM_COL32_WHITE,diameter*.5f);
-                dl->AddCircle({top.x+side*.5f,top.y+side*.5f},diameter*.5f,IM_COL32(178,199,232,106),40,1.3f);
+                const ImVec2 min(top.x+dx,top.y+dy),max(bottom.x-dx,bottom.y-dy);
+                // Square, uncropped first pass. A subtle background distinguishes
+                // transparency from missing texture data.
+                for (int y=0;y<6;++y) for (int x=0;x<6;++x)
+                    dl->AddRectFilled({min.x+(max.x-min.x)*x/6,min.y+(max.y-min.y)*y/6},
+                        {min.x+(max.x-min.x)*(x+1)/6,min.y+(max.y-min.y)*(y+1)/6},
+                        (x+y)%2 ? IM_COL32(40,52,73,255) : IM_COL32(29,37,55,255));
+                dl->AddImage(tid,min,max);
+                dl->AddRect(min,max,IM_COL32(178,199,232,96));
             }
-            else if (s)
-                dl->AddImageRounded(tid,{top.x+dx,top.y+dy},{bottom.x-dx,bottom.y-dy},{0,0},{1,1},IM_COL32_WHITE,4);
-            else dl->AddImage(tid,{top.x+dx,top.y+dy},{bottom.x-dx,bottom.y-dy});
+            else dl->AddImage(tid,top,bottom);
         }
         else if (p && p->points && owner)
         {
@@ -878,6 +1078,13 @@ void CEditor::DrawScenePalette()
             dl->AddImageRounded(tid,top,bottom,{0,0},{1,1},IM_COL32_WHITE,4);
         }
         else InventoryBadge({top.x+side*.26f,top.y+side*.26f},side*.48f,area,p?p->type:OT_Other);
+        if (!m_paletteList && level && space>font+9)
+        {
+            const auto code=InventoryFit(level->code,width-17);
+            const auto w=ImGui::CalcTextSize(code.c_str()).x;
+            dl->AddRectFilled({a.x+3,a.y+3},{a.x+w+12,a.y+font+7},IM_COL32(10,17,34,223),4);
+            dl->AddText({a.x+7,a.y+5},IM_COL32(156,211,247,255),code.c_str());
+        }
         if (!m_paletteList && custom(key))
         {
             auto x=b.x-16;
@@ -922,12 +1129,43 @@ void CEditor::DrawScenePalette()
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+250);
             ImGui::TextColored(st::vec(st::forge::accentHover),"%s",title.c_str());
             ImGui::TextWrapped("%s",info.c_str());
-            if (preview && preview->tex && (m_paletteList || side<144))
+            if (!group)
+            {
+                const auto& src=level?level->code:m_index.entry.code;
+                ImGui::TextWrapped("%s · %s · %s",text("Source","Bron"),src.c_str(),m_inst.region.c_str());
+                if (p && owner && m_rec.aobj[p->record].ibMatrix && m_repeatKey.count(owner))
+                {
+                    const auto pos=PosWorld(owner);
+                    ImGui::TextWrapped("X %.1f   Y %.1f   Z %.1f",pos.x,pos.y,pos.z);
+                }
+                if (asset)
+                {
+                    if (asset->at.row>=0) ImGui::TextWrapped("%s %d · %s %d · %s",
+                        text("Group","Groep"),asset->at.group,text("row","rij"),asset->at.row,asset->collection.c_str());
+                    if (readOnly)
+                        ImGui::TextWrapped("%s",text("DVD menu index. No live preview.",
+                            "Dvd-menu-index. Geen livevoorbeeld."));
+                    else if (level->failed)
+                        ImGui::TextWrapped("%s",text("Preview unavailable. Right-click to retry.",
+                            "Voorbeeld niet beschikbaar. Rechtsklik om opnieuw te proberen."));
+                    else if (!level->exact && !library.sdk.empty())
+                        ImGui::TextWrapped("%s",text("Source index. Select the level for live previews.",
+                            "Bronindex. Kies het level voor live voorbeelden."));
+                    else if (level->exact && !asset->loaded)
+                        ImGui::TextWrapped("%s",text("Listed in the index, absent from the loaded scene.",
+                            "In de index, niet zichtbaar in de geladen scène."));
+                    else if (level->exact && asset->image<0)
+                        ImGui::TextWrapped("%s",text("No visible model in this source.","Geen zichtbaar model in deze bron."));
+                }
+                if (material)
+                    ImGui::TextWrapped("%s",text("Base pass or model with a solid colour sample.",
+                        "Basislaag of model met een effen kleurstaal."));
+            }
+            if (tex && (m_paletteList || side<144))
             {
                 const float extent=std::min(172.f,ImGui::GetIO().DisplaySize.y*.24f);
-                const auto* bmp=preview->texture.pbmp;
-                const float scale=bmp ? extent/std::max(bmp->dx,bmp->dy) : 1.f;
-                ImGui::Image(ImTextureID(intptr_t(preview->tex)),bmp ? ImVec2(bmp->dx*scale,bmp->dy*scale):ImVec2(extent,extent));
+                const auto scale=extent/std::max({1,pixelWidth,pixelHeight});
+                ImGui::Image(ImTextureID(intptr_t(tex)),surface ? ImVec2(pixelWidth*scale,pixelHeight*scale):ImVec2(extent,extent));
             }
             if (preview && !preview->tex && !(p && p->points))
             {
@@ -941,7 +1179,17 @@ void CEditor::DrawScenePalette()
                         "Er is geen bruikbaar modelbeeld. Het pictogram toont de categorie."));
             }
             const bool sourceOnly=owner && FUnplacedTemplate(owner);
-            const char* action = s ? (sourceOnly ? text("Click to inspect the source template.","Klik voor het bronsjabloon.") :
+            const char* action = readOnly ? text("Read only. Cannot be placed.","Alleen lezen. Niet plaatsbaar.") :
+                local>=0 ? text("Drag to place the matching local character.",
+                    "Sleep om het overeenkomstige lokale personage te plaatsen.") :
+                transfer ? text("Drag to try a static decoration. No collision, AI or scripts.",
+                    "Sleep voor een statisch decorstuk. Geen botsingen, AI of scripts.") :
+                level && !level->exact && library.scope==inventory::All && !library.sdk.empty() ?
+                    text("Click for a preview. Right-click for actions.","Klik voor een voorbeeld. Rechtsklik voor acties.") :
+                level ? (library.sdk.empty()?text("Open this level in Studio to inspect the source.",
+                    "Open dit level in Studio om de bron te bekijken.") :
+                    text("Right-click to open the source level.","Rechtsklik om het bronlevel te openen.")) :
+                s ? (sourceOnly ? text("Click to inspect the source template.","Klik voor het bronsjabloon.") :
                                                   text("Click to inspect the model.","Klik voor het model.")) :
                 group ? text("Drag to place.","Sleep om te plaatsen.") :
                 p && IsNonPlayerActor(p->type) ? text("Drag into the level to place this character.",
@@ -952,10 +1200,32 @@ void CEditor::DrawScenePalette()
             ImGui::PopTextWrapPos();
             ImGui::EndTooltip();
         }
-        if (place>=0 && ImGui::BeginPopupContextItem("##place"))
+        if ((place>=0 || asset) && ImGui::BeginPopupContextItem("##place"))
         {
-            ImGui::TextDisabled("%s",info.c_str());
-            if (ImGui::MenuItem(p && IsNonPlayerActor(p->type) ? text("Place character","Personage plaatsen") :
+            ImGui::TextDisabled("%s",InventoryFit(info,270).c_str());
+            if (level)
+            {
+                if (!readOnly && level->failed && !library.sdk.empty() &&
+                    ImGui::MenuItem(text("Retry preview","Voorbeeld opnieuw laden"),nullptr,false,!library.opened))
+                {
+                    library.selected=remote;
+                    retry(*level);
+                }
+                if (ImGui::MenuItem(text("Browse this level","Dit level bekijken")))
+                {
+                    m_inventoryScope=level->record;
+                    m_paletteSelection=-1;
+                }
+                if (!readOnly && !library.sdk.empty() && ImGui::MenuItem(text("Open source level","Bronlevel openen"),nullptr,false,!library.opened))
+                {
+                    if (!library.Open(*level,m_inst.region))
+                        Status(text("Source level could not be opened.","Het bronlevel kon niet worden geopend."));
+                }
+                if (place>=0) ImGui::Separator();
+            }
+            if (place>=0 && ImGui::MenuItem(transfer ? text("Try static decoration","Statisch decorstuk proberen") :
+                               local>=0 ? text("Place local character","Lokaal personage plaatsen") :
+                               p && IsNonPlayerActor(p->type) ? text("Place character","Personage plaatsen") :
                                text("Place copy","Plaats kopie")))
             {
                 if (m_top.active)
@@ -979,7 +1249,21 @@ void CEditor::DrawScenePalette()
     ImGui::EndChild();
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
+    FinishInventoryRequests();
     if (const int dropped=FinishPaletteDrag(m_paletteDrag,point);dropped>=0) add=dropped;
+#if __has_include("editor_inventory_transfer.inc")
+    const int remoteKey=add-records-int(m_aprefab.size());
+    if (remoteKey>=0 && remoteKey<int(library.visible.size()))
+    {
+        const auto [i,j]=library.visible[remoteKey];
+        const auto& level=library.index.levels[i];
+        const auto id=level.items[j].at;
+        if (id.row>=0 && inventory::ValidHash(level.fnv64) &&
+            CanTransferInventoryObject(level.record,id.group,id.row,id.oid,id.cid))
+            TransferInventoryObject(level.record,id.group,id.row,id.oid,id.cid,point);
+        return;
+    }
+#endif
     if (add>=records && add-records<int(m_aprefab.size()))
     {
         const auto path=m_aprefab[add-records].path;

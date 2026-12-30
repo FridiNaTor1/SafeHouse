@@ -26,6 +26,9 @@ public partial class MainWindow
         Open(CreateGuestLevelCopy(pattern, game, copy));
         var archive = project ?? throw new InvalidOperationException("Failed to open the C++ level project.");
         var ws = guestWorkspace ?? throw new InvalidOperationException("Expected a writable C++ checkout.");
+        if (archive.ReadText(GuestWorkspace.CppMain).Trim() != BlankCpp.Trim() ||
+            archive.Entries.ContainsKey("src/message.cpp") || archive.Entries.ContainsKey("include/message.hpp"))
+            throw new InvalidOperationException("Converting a level to C++ added unrelated sample behaviour.");
         if (archive.Regions.Single() != game.Region || sourcePath != "src/main.cpp" || CodeEditor.IsReadOnly ||
             !LevelBoundTest || PreferFreeRoam || DefaultModPlaytestWorld(game) != cave || !GameToolbarButton.IsEnabled ||
             ModTestWorldButton.IsEnabled || GuestReloadButton.IsEnabled || FreeRoamMenu.IsEnabled ||

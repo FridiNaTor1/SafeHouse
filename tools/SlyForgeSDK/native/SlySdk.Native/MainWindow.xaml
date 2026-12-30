@@ -9,6 +9,7 @@
         Background="{StaticResource WindowBackground}" Foreground="{StaticResource Text}" FontSize="12"
         FontFamily="Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
     <Window.Resources>
+        <Geometry x:Key="StudioVehicleIcon">M3 16 V11 L6 5 H18 L21 11 V16 M3 11 H21 M3 16 H21 M5 16 V19 H8 V16 M16 16 V19 H19 V16 M6 13.5 H8 M16 13.5 H18</Geometry>
         <Geometry x:Key="ExplorerPinIcon">M14 3 L21 10 M15 4 L8 9 L5 9 L3 11 L13 21 L15 19 L15 16 L20 9 M8 16 L2 22</Geometry>
         <Geometry x:Key="ExplorerConfigIcon">M3 6 H8 M13 6 H21 M3 17 H13 M18 17 H21 M13 6 A2.5 2.5 0 1 1 8 6 A2.5 2.5 0 1 1 13 6 M18 17 A2.5 2.5 0 1 1 13 17 A2.5 2.5 0 1 1 18 17</Geometry>
         <Geometry x:Key="ExplorerShieldIcon">M12 2 L21 6 V12 Q20 18 12 22 Q4 18 3 12 V6 Z M8 12 L11 15 L16 9</Geometry>
@@ -179,6 +180,12 @@
                 <MenuItem x:Name="ExportSdkProjectMenu" Tag="export-sdk-project" Click="Command"/>
             </MenuItem>
             <MenuItem x:Name="ProjectTasksMenu" Header="_Project">
+                <MenuItem x:Name="NewBlankMenu" Tag="blank-project" Click="Command"/>
+                <MenuItem x:Name="NewCodeMenu" Tag="blank-sdk" Click="Command"/>
+                <MenuItem x:Name="NewShaderMenu" Tag="new-shader" Click="Command"/>
+                <MenuItem x:Name="NewLogicMenu" Tag="logic-studio" Click="Command"/>
+                <MenuItem x:Name="NewCampaignMenu" Tag="campaign-studio" Click="Command"/>
+                <MenuItem x:Name="NewVehicleMenu" Tag="mobility-studio" Click="Command"/>
                 <MenuItem x:Name="ComponentProjectMenu" Tag="component-builder" Click="Command"/>
                 <MenuItem x:Name="NewDesignMenu" Tag="level-design-new" Click="Command"/>
                 <MenuItem x:Name="EditDesignMenu" Tag="level-design-edit" Click="Command" Visibility="Collapsed"/>
@@ -187,14 +194,10 @@
                 <MenuItem x:Name="ModelBindingsMenu" Tag="model-bindings" Click="Command" Visibility="Collapsed"/>
                 <MenuItem x:Name="HudDesignerMenu" Tag="hud-designer" Click="Command"/>
                 <MenuItem x:Name="EventBindingMenu" Tag="runtime-assist" Click="Command"/>
+                <Separator/>
                 <MenuItem x:Name="ExampleProjectsMenu" Tag="mod-examples" Click="Command"/>
                 <MenuItem x:Name="GameSamplesMenu" Tag="game-samples" Click="Command"/>
-                <MenuItem x:Name="BehaviorSamplesMenu" Header="C++-mod uit voorbeeld">
-                    <MenuItem x:Name="SpeedCameraGuestMenu" Header="Snelheidscamera…" Tag="newCameraGuest" Click="Command"/>
-                    <MenuItem x:Name="JetpackGuestMenu" Header="Survey Jetpack importeren…" Tag="newJetpackGuest" Click="Command"/>
-                    <MenuItem x:Name="DashboardGuestMenu" Header="Jetpack + dashboard…" Tag="newDashboardGuest" Click="Command"/>
-                    <MenuItem x:Name="CoupeGuestMenu" Header="Canal Coupe importeren…" Tag="newCoupeGuest" Click="Command"/>
-                </MenuItem>
+                <Separator/>
                 <MenuItem x:Name="LibraryMenu" Tag="guestLibrary" Click="Command"/>
             </MenuItem>
             <MenuItem x:Name="EditActionsMenu" Header="_Bewerken" SubmenuOpened="RefreshEditActions"/>
@@ -203,9 +206,11 @@
                 <MenuItem x:Name="LevelPanelsMenu" Click="ToggleLevelPanels" Visibility="Collapsed"/>
             </MenuItem>
             <MenuItem Header="_Tools">
+                <MenuItem x:Name="AssistantMenu" Header="AI-assistent…" Click="OpenAssistant"/>
                 <MenuItem x:Name="FindToolsMenu" Tag="commands" Click="Command" InputGestureText="Ctrl+K"/>
                 <MenuItem Header="Game API…" Click="OpenGameApi"/>
                 <Separator/>
+                <MenuItem Header="Shader Studio" Tag="shader-studio" Click="Command"/>
                 <MenuItem x:Name="ToolLevels" Tag="pick-level" Click="Command"/>
                 <MenuItem x:Name="LevelWorkshopMenu" Tag="level-workshop" Click="Command"/>
                 <MenuItem x:Name="RigWorkshopMenu" Tag="rig-workshop" Click="Command"/>
@@ -354,6 +359,9 @@
                     <Button x:Name="ToolbarScripts" Style="{StaticResource ToolbarNavigationButton}" Tag="scripts" Click="Command">
                         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource ToolbarSmallGlyph}" Data="{StaticResource ToolbarCodeGlyph}"/><TextBlock x:Name="ToolbarScriptsCaption" Text="Scripts"/></StackPanel>
                     </Button>
+                    <Button x:Name="ToolbarShader" Style="{StaticResource ToolbarNavigationButton}" Tag="shader-studio" Click="Command">
+                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource ToolbarSmallGlyph}" Data="{StaticResource LightIcon}"/><TextBlock x:Name="ToolbarShaderCaption" Text="Shader Studio"/></StackPanel>
+                    </Button>
                 </WrapPanel>
                 <Button x:Name="ToolbarCommands" Tag="commands" Click="Command" Style="{StaticResource ToolbarNavigationButton}">
                     <StackPanel Orientation="Horizontal"><Path Style="{StaticResource ToolbarSmallGlyph}" Data="M16 10 A6.5 6.5 0 1 1 3 10 A6.5 6.5 0 1 1 16 10 M14 15 L21 22"/><TextBlock x:Name="ToolbarCommandsCaption"/></StackPanel>
@@ -426,8 +434,8 @@
                     <Setter Property="Width" Value="14"/><Setter Property="Height" Value="14"/><Setter Property="Margin" Value="0,0,9,0"/>
                 </Style>
                 <Style x:Key="HubCard" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                    <Setter Property="MinHeight" Value="72"/><Setter Property="Margin" Value="4"/>
-                    <Setter Property="Padding" Value="12,9"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                    <Setter Property="MinHeight" Value="57"/><Setter Property="Margin" Value="4"/>
+                    <Setter Property="Padding" Value="12,7"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                     <Setter Property="Background" Value="{StaticResource Raised}"/>
                 </Style>
                 <Style x:Key="HubCardIcon" TargetType="Path" BasedOn="{StaticResource Glyph}">
@@ -469,6 +477,8 @@
                     <Button x:Name="HubWorlds" Style="{StaticResource HubNav}" Tag="pick-level" Click="Command"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource HubNavIcon}" Data="{StaticResource WorldIcon}"/><TextBlock x:Name="HubWorldsText"/></StackPanel></Button>
                     <Button x:Name="HubBuilder" Style="{StaticResource HubNav}" Tag="builder" Click="Command"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource HubNavIcon}" Data="{StaticResource MeshIcon}"/><TextBlock x:Name="HubBuilderText"/></StackPanel></Button>
                     <Button Style="{StaticResource HubNav}" Tag="assets" Click="Command"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource HubNavIcon}" Data="{StaticResource MeshIcon}"/><TextBlock x:Name="HubAssetsCaption"/></StackPanel></Button>
+                    <Button x:Name="HubLogic" Style="{StaticResource HubNav}" Tag="logic-studio" Click="Command"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource HubNavIcon}" Data="{StaticResource ObjectsIcon}"/><TextBlock x:Name="HubLogicCaption"/></StackPanel></Button>
+                    <Button x:Name="HubShader" Style="{StaticResource HubNav}" Tag="shader-studio" Click="Command"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource HubNavIcon}" Data="{StaticResource LightIcon}"/><TextBlock Text="Shader Studio"/></StackPanel></Button>
                     <Button Style="{StaticResource HubNav}" Tag="scripts" Click="Command"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource HubNavIcon}" Data="{StaticResource HubCodeIcon}"/><TextBlock Text="Scripts"/></StackPanel></Button>
                     <Button Style="{StaticResource HubNav}" Click="OpenGettingStarted"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource HubNavIcon}" Data="{StaticResource HubBookIcon}"/><TextBlock x:Name="HubHandbookCaption"/></StackPanel></Button>
                     <Button x:Name="HubSettingsButton" Style="{StaticResource HubNav}" Click="OpenWelcomeSettings">
@@ -502,7 +512,7 @@
                                 <GradientStop Color="#A60D1830" Offset=".53"/>
                                 <GradientStop Color="#110D1830" Offset=".90"/>
                             </LinearGradientBrush></Rectangle.Fill></Rectangle>
-                            <StackPanel Margin="22,16" MaxWidth="540" VerticalAlignment="Center" HorizontalAlignment="Left">
+                            <StackPanel Margin="22,16" MaxWidth="746" VerticalAlignment="Center" HorizontalAlignment="Left">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Image Source="{StaticResource BrandMark}" Width="29" Height="29" Margin="0,0,10,0"/>
                                     <TextBlock x:Name="WelcomeWordmark" Text="SlyForge Studio" FontWeight="SemiBold" FontSize="26"/>
@@ -513,11 +523,19 @@
                                 </StackPanel>
                                 <TextBlock x:Name="WelcomeSubtitle" TextWrapping="Wrap" Foreground="{StaticResource Text}" Margin="1,4,0,12"/>
                                 <WrapPanel>
-                                    <Button x:Name="WelcomeGenerate" Click="Command" Tag="level-design-new" Style="{StaticResource Primary}"
-                                            IsEnabled="{Binding IsEnabled, ElementName=NewDesignMenu}" Margin="0,0,8,2" ToolTipService.ShowOnDisabled="True">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Style="{StaticResource HubNavIcon}" Data="{StaticResource WorldIcon}"/>
-                                            <TextBlock x:Name="WelcomeGenerateCaption"/>
+                                    <Button x:Name="WelcomeNewButton" Click="Command" Tag="new" Style="{StaticResource Primary}" Margin="0,0,8,2">
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource HubNavIcon}" Data="{StaticResource AddIcon}"/>
+                                            <TextBlock x:Name="NewCaption"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="WelcomeOpenButton" Click="Command" Tag="open" MinHeight="30" Margin="0,0,8,2">
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource HubNavIcon}" Data="{StaticResource FolderIcon}"/>
+                                            <TextBlock x:Name="OpenCaption"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="WelcomeLogic" Click="Command" Tag="logic-studio" MinHeight="30" Margin="0,0,8,2">
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource HubNavIcon}" Data="{StaticResource ObjectsIcon}"/>
+                                            <TextBlock x:Name="WelcomeLogicCaption"/>
                                         </StackPanel>
                                     </Button>
                                     <Button x:Name="WelcomeBlender" Click="OpenBlenderStudio_Click" MinHeight="30" Margin="0,0,0,2">
@@ -531,33 +549,13 @@
                         </Grid>
                     </Border>
                     <UniformGrid x:Name="WelcomeActions" Columns="3" Margin="-4,8,-4,8">
-                        <Button x:Name="WelcomeNewButton" Tag="new" Click="Command" Style="{StaticResource HubCard}">
+                        <Button x:Name="WelcomeGenerate" Tag="level-design-new" IsEnabled="{Binding IsEnabled, ElementName=NewDesignMenu}" ToolTipService.ShowOnDisabled="True" Click="Command" Style="{StaticResource HubCard}">
                             <DockPanel>
-                                <Path DockPanel.Dock="Left" Style="{StaticResource HubCardIcon}" Data="{StaticResource NewIcon}"/>
+                                <Path DockPanel.Dock="Left" Style="{StaticResource HubCardIcon}" Data="{StaticResource AddIcon}"/>
                                 <Path DockPanel.Dock="Right" Style="{StaticResource HubCardChevron}"/>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock x:Name="NewCaption" Text="Nieuw project" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="TemplateCaption" Text="Kies een modtype" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
-                                </StackPanel>
-                            </DockPanel>
-                        </Button>
-                        <Button x:Name="WelcomeOpenButton" Tag="open" Click="Command" Style="{StaticResource HubCard}">
-                            <DockPanel>
-                                <Path DockPanel.Dock="Left" Style="{StaticResource HubCardIcon}" Data="{StaticResource FolderIcon}" Stroke="{StaticResource Warning}"/>
-                                <Path DockPanel.Dock="Right" Style="{StaticResource HubCardChevron}"/>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock x:Name="OpenCaption" Text="Open project" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="WelcomeOpenHint" Text="Open een .slyn-project" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap"/>
-                                </StackPanel>
-                            </DockPanel>
-                        </Button>
-                        <Button x:Name="WelcomeComponentsButton" Tag="component-builder" Click="Command" Style="{StaticResource HubCard}">
-                            <DockPanel>
-                                <Path DockPanel.Dock="Left" Style="{StaticResource HubCardIcon}" Data="{StaticResource ObjectsIcon}"/>
-                                <Path DockPanel.Dock="Right" Style="{StaticResource HubCardChevron}"/>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock x:Name="WelcomeComponentsCaption" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="WelcomeComponentsHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                    <TextBlock x:Name="WelcomeGenerateCaption" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="WelcomeGenerateHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
                                 </StackPanel>
                             </DockPanel>
                         </Button>
@@ -568,6 +566,16 @@
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="LevelCaption" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                     <TextBlock x:Name="WelcomeLevelHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="WelcomeCampaignButton" Tag="campaign-studio" Click="Command" Style="{StaticResource HubCard}">
+                            <DockPanel>
+                                <Path DockPanel.Dock="Left" Style="{StaticResource HubCardIcon}" Data="{StaticResource ExplorerLayerIcon}"/>
+                                <Path DockPanel.Dock="Right" Style="{StaticResource HubCardChevron}"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="WelcomeCampaignCaption" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="WelcomeCampaignHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
                                 </StackPanel>
                             </DockPanel>
                         </Button>
@@ -588,6 +596,46 @@
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="WelcomeRigCaption" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                     <TextBlock x:Name="WelcomeRigHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="WelcomeVehicleButton" Tag="mobility-studio" Click="Command" Style="{StaticResource HubCard}">
+                            <DockPanel>
+                                <Path DockPanel.Dock="Left" Style="{StaticResource HubCardIcon}" Data="{StaticResource StudioVehicleIcon}"/>
+                                <Path DockPanel.Dock="Right" Style="{StaticResource HubCardChevron}"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="WelcomeVehicleCaption" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="WelcomeVehicleHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="WelcomeShaderButton" Tag="shader-studio" Click="Command" Style="{StaticResource HubCard}">
+                            <DockPanel>
+                                <Path DockPanel.Dock="Left" Style="{StaticResource HubCardIcon}" Data="{StaticResource LightIcon}"/>
+                                <Path DockPanel.Dock="Right" Style="{StaticResource HubCardChevron}"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="WelcomeShaderCaption" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="WelcomeShaderHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="WelcomeCodeButton" Tag="blank-sdk" Click="Command" Style="{StaticResource HubCard}">
+                            <DockPanel>
+                                <Path DockPanel.Dock="Left" Style="{StaticResource HubCardIcon}" Data="{StaticResource CodeIcon}"/>
+                                <Path DockPanel.Dock="Right" Style="{StaticResource HubCardChevron}"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="WelcomeCodeCaption" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="WelcomeCodeHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="WelcomeComponentsButton" Tag="component-builder" Click="Command" Style="{StaticResource HubCard}">
+                            <DockPanel>
+                                <Path DockPanel.Dock="Left" Style="{StaticResource HubCardIcon}" Data="{StaticResource ObjectsIcon}"/>
+                                <Path DockPanel.Dock="Right" Style="{StaticResource HubCardChevron}"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="WelcomeComponentsCaption" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="WelcomeComponentsHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
                                 </StackPanel>
                             </DockPanel>
                         </Button>
@@ -665,7 +713,21 @@
                                             <TextBlock x:Name="GameStatus" Text="SafeHouse · Nog te koppelen" Style="{StaticResource HubDetail}"/>
                                         </DockPanel>
                                     </Border>
-                                    <DockPanel Margin="1,2"><Path DockPanel.Dock="Left" Style="{StaticResource HubNavIcon}" Data="{StaticResource MeshIcon}"/>
+                                    <DockPanel x:Name="WelcomeAssetRow" Margin="1,2">
+                                        <DockPanel.Style>
+                                            <Style TargetType="DockPanel">
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding Visibility, ElementName=AssetStatus}" Value="Collapsed"/>
+                                                            <Condition Binding="{Binding Text, ElementName=GameAssetStatus}" Value=""/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </DockPanel.Style>
+                                        <Path DockPanel.Dock="Left" Style="{StaticResource HubNavIcon}" Data="{StaticResource MeshIcon}"/>
                                         <StackPanel>
                                             <TextBlock x:Name="AssetStatus" Style="{StaticResource HubDetail}"/>
                                             <TextBlock x:Name="GameAssetStatus" Foreground="{StaticResource Good}">
@@ -750,7 +812,7 @@
             </DockPanel></Border>
         </Grid>
         <Grid Grid.Row="2" x:Name="Workspace" Visibility="Collapsed" Margin="3">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="248" MinWidth="166"/><ColumnDefinition Width="4"/><ColumnDefinition x:Name="BrowserColumn" Width="184" MinWidth="130"/><ColumnDefinition Width="4"/><ColumnDefinition x:Name="PreviewColumn" Width="*" MinWidth="330"/><ColumnDefinition Width="4"/><ColumnDefinition Width="238" MinWidth="170"/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="286" MinWidth="180"/><ColumnDefinition Width="4"/><ColumnDefinition x:Name="BrowserColumn" Width="184" MinWidth="130"/><ColumnDefinition Width="4"/><ColumnDefinition x:Name="PreviewColumn" Width="*" MinWidth="330"/><ColumnDefinition Width="4"/><ColumnDefinition Width="238" MinWidth="170"/></Grid.ColumnDefinitions>
             <Border x:Name="ProjectExplorerDock" Style="{StaticResource Dock}"><DockPanel>
                 <Border DockPanel.Dock="Top" Style="{StaticResource Heading}" Padding="7,3,3,3">
                     <DockPanel>
@@ -802,10 +864,10 @@
                         <Button x:Name="ExplorerCompanion" Style="{StaticResource ExplorerTool}" DockPanel.Dock="Right" Click="OpenExplorerCompanion">
                             <Path Data="{StaticResource ExplorerPairIcon}" Style="{StaticResource Glyph}" Width="14" Height="14"/>
                         </Button>
-                        <TextBlock x:Name="ExplorerSelectionPath" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="ExplorerSelectionPath" VerticalAlignment="Center" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                 </Border>
-                <TextBlock x:Name="ExplorerMatches" DockPanel.Dock="Top" Margin="7,5,7,4" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
+                <TextBlock x:Name="ExplorerMatches" AutomationProperties.LiveSetting="Polite" DockPanel.Dock="Top" Margin="7,5,7,4" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
                 <Grid>
                     <ListBox x:Name="ExplorerResults" Visibility="Collapsed" PreviewKeyDown="ExplorerKeyDown" MouseLeftButtonUp="ExplorerMouseUp" ContextMenuOpening="OpenExplorerResultsMenu"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
@@ -813,23 +875,68 @@
                         <ListBox.ItemTemplate><DataTemplate>
                             <DockPanel ToolTip="{Binding Location}">
                                 <Path DockPanel.Dock="Left" Data="{Binding Header.Icon}" Style="{StaticResource Glyph}" Stroke="{Binding Header.Color}"
-                                      Width="13" Height="13" Margin="1,0,6,0"/>
+                                      Width="15" Height="15" Margin="1,0,7,0"/>
                                 <StackPanel>
-                                    <TextBlock Text="{Binding Header.Label}" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding Location}" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Header.Label}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding Location}" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
                             </DockPanel>
                         </DataTemplate></ListBox.ItemTemplate>
                     </ListBox>
 
-                <TreeView x:Name="ProjectTree" Padding="1,3" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                <TreeView x:Name="ProjectTree" Padding="3,3" IsTextSearchEnabled="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                           SelectedItemChanged="NavigateTree" ContextMenuOpening="OpenExplorerMenu" PreviewKeyDown="ExplorerTreeKeys">
                     <TreeView.ContextMenu><ContextMenu/></TreeView.ContextMenu>
                     <TreeView.Resources>
+                        <!-- Keep a narrow guide and the whole label clickable at every depth. -->
+                        <Style TargetType="TreeViewItem">
+                            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="TreeViewItem">
+                                        <Grid>
+                                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <ToggleButton x:Name="ExpandNode" Focusable="False"
+                                                          IsChecked="{Binding IsExpanded,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}">
+                                                <ToggleButton.Template>
+                                                    <ControlTemplate TargetType="ToggleButton">
+                                                        <Grid Background="Transparent">
+                                                            <Path x:Name="Chevron" Data="M0 0 L4 4 0 8" Stroke="{StaticResource Muted}"
+                                                                  StrokeThickness="1.5" StrokeLineJoin="Round" HorizontalAlignment="Center"
+                                                                  VerticalAlignment="Center" RenderTransformOrigin=".5,.5"/>
+                                                        </Grid>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsChecked" Value="True">
+                                                                <Setter TargetName="Chevron" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90"/></Setter.Value></Setter>
+                                                            </Trigger>
+                                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chevron" Property="Stroke" Value="{StaticResource Text}"/></Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </ToggleButton.Template>
+                                            </ToggleButton>
+                                            <Border x:Name="NodeSurface" Grid.Column="1" Background="Transparent" BorderBrush="Transparent"
+                                                    BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                                                <ContentPresenter x:Name="PART_Header" ContentSource="Header"/>
+                                            </Border>
+                                            <Border Grid.Row="1" Grid.ColumnSpan="2" Margin="6,0,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" IsHitTestVisible="False"/>
+                                            <ItemsPresenter x:Name="Children" Grid.Row="1" Grid.Column="1"/>
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="HasItems" Value="False"><Setter TargetName="ExpandNode" Property="Visibility" Value="Hidden"/></Trigger>
+                                            <Trigger Property="IsExpanded" Value="False"><Setter TargetName="Children" Property="Visibility" Value="Collapsed"/></Trigger>
+                                            <Trigger SourceName="NodeSurface" Property="IsMouseOver" Value="True"><Setter TargetName="NodeSurface" Property="Background" Value="{StaticResource Raised}"/></Trigger>
+                                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="NodeSurface" Property="Background" Value="{StaticResource Selected}"/></Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="NodeSurface" Property="BorderBrush" Value="{StaticResource AccentHover}"/></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
                         <DataTemplate x:Key="ExplorerEntry">
                             <DockPanel>
                                 <Path DockPanel.Dock="Left" Style="{StaticResource Glyph}" Data="{Binding Icon}" Stroke="{Binding Color}"
-                                      Width="13" Height="13" Margin="1,0,6,0"/>
+                                      Width="15" Height="15" Margin="1,0,7,0"/>
                                 <Path DockPanel.Dock="Right" Margin="3,0,2,0" Width="10" Height="10" Stroke="{StaticResource Warning}" Data="{StaticResource ExplorerPinIcon}">
                                     <Path.Style>
                                         <Style TargetType="Path" BasedOn="{StaticResource Glyph}">
@@ -840,7 +947,16 @@
                                 </Path>
                                 <local:ExplorerCaption ClipToBounds="True">
                                     <TextBlock Text="{Binding Label}" FontWeight="{Binding Weight}" TextWrapping="{Binding Wrapping}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding Detail}" Foreground="{StaticResource Muted}" FontSize="10" VerticalAlignment="Center" Margin="5,0,3,0"/>
+                                    <Border CornerRadius="4" Background="{StaticResource Input}" Padding="5,1" Margin="5,0,1,0" VerticalAlignment="Center">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Detail}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding Detail}" Foreground="{StaticResource Muted}" FontSize="11" FontWeight="Normal"/>
+                                    </Border>
                                 </local:ExplorerCaption>
                             </DockPanel>
                         </DataTemplate>
@@ -967,11 +1083,31 @@
                                           Width="29" Height="29" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <Path.Style><Style TargetType="Path"><Setter Property="Visibility" Value="Collapsed"/>
                                             <Setter Property="Data" Value="{StaticResource MeshIcon}"/><Style.Triggers>
-                                            <DataTrigger Binding="{Binding Thumbnail}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Thumbnail}" Value="{x:Null}"/>
+                                                    <Condition Binding="{Binding Gallery}" Value="{x:Null}"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
                                             <DataTrigger Binding="{Binding IsSourceRecord}" Value="True"><Setter Property="Data" Value="{StaticResource CharacterIcon}"/></DataTrigger>
                                         </Style.Triggers></Style></Path.Style>
                                     </Path>
-                                    <Image Source="{Binding Thumbnail}" Margin="1" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <Image Margin="1" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
+                                        <Image.Style>
+                                            <Style TargetType="Image">
+                                                <Setter Property="Source" Value="{Binding Gallery.Image}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Gallery}" Value="{x:Null}">
+                                                        <Setter Property="Source" Value="{Binding Thumbnail}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Image.Style>
+                                    </Image>
+                                    <TextBlock Text="{Binding Gallery.Status}" ToolTip="{Binding Gallery.Error}"
+                                               TextWrapping="Wrap" TextAlignment="Center" Margin="4"
+                                               VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
                                 </Grid>
                             </Border>
                             <TextBlock Grid.Row="1" Text="{Binding Label}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Margin="2,4,1,1"
@@ -1012,7 +1148,7 @@
                                        VerticalAlignment="Center" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
                         </Border>
                         <ScrollViewer x:Name="ScriptTabs" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
-                                      IsTabStop="False" Visibility="Collapsed">
+                                      IsTabStop="False" Visibility="Collapsed" ScrollChanged="ResizeScriptTabStrip">
                             <ItemsControl x:Name="ScriptTabItems">
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate><DataTemplate>
@@ -1242,11 +1378,13 @@
                         <Border x:Name="SurfacePreview" Grid.Row="3" Grid.Column="1" Style="{StaticResource Dock}" Margin="4" Visibility="Collapsed">
                             <DockPanel>
                                 <Border DockPanel.Dock="Top" Style="{StaticResource Heading}">
-                                    <DockPanel>
-                                        <Button x:Name="ToggleSurfaceTools" DockPanel.Dock="Right" Content="▾" Click="ToggleMaterialTools"
-                                                Style="{StaticResource Quiet}" MinWidth="22" MinHeight="26" Margin="4,0,0,0" Padding="2,0"/>
-                                        <TextBlock x:Name="SurfaceHeading" Text="Materiaal en UV" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                    </DockPanel>
+                                    <Button x:Name="ToggleSurfaceTools" Click="ToggleMaterialTools" Style="{StaticResource Quiet}"
+                                            MinHeight="26" Padding="3,0" HorizontalContentAlignment="Stretch">
+                                        <DockPanel>
+                                            <TextBlock x:Name="MaterialDisclosure" DockPanel.Dock="Right" Text="▾" Margin="8,0,3,0"/>
+                                            <TextBlock x:Name="SurfaceHeading" Text="Materiaal en UV" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                    </Button>
                                 </Border>
                                 <ScrollViewer x:Name="SurfaceScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                               Visibility="{Binding Visibility, ElementName=SurfaceTools}" IsTabStop="False">
@@ -1480,7 +1618,10 @@
                                                     </Grid.ColumnDefinitions>
                                                     <Path Style="{StaticResource Glyph}" Data="{StaticResource WorldIcon}" Stroke="{StaticResource AccentHover}"/>
                                                     <TextBlock Grid.Column="1" Margin="10,0" Text="{Binding Number}" Foreground="{StaticResource Muted}"/>
-                                                    <TextBlock Grid.Column="2" FontWeight="SemiBold" Text="{Binding Code}" TextTrimming="CharacterEllipsis"/>
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                        <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextWrapping="Wrap"/>
+                                                        <TextBlock Foreground="{StaticResource Muted}" FontSize="12" Text="{Binding Summary}" TextWrapping="Wrap"/>
+                                                    </StackPanel>
                                                 </Grid>
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
@@ -1636,17 +1777,36 @@
                             </Border>
                             <Border x:Name="ShaderBar" Visibility="Collapsed" Background="{StaticResource Panel}"
                                     BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
-                                <StackPanel Margin="6,2">
+                                <StackPanel Margin="5,2">
                                     <WrapPanel>
-                                        <Button Style="{StaticResource ToolbarIcon}" Click="OpenFindBar" ToolTip="{Binding ToolTip, ElementName=LocalFindButton}"><Path Style="{StaticResource Glyph}" Data="{StaticResource SearchIcon}" Stroke="{StaticResource AccentHover}" Width="14" Height="14"/></Button>
-                                        <Button Style="{StaticResource ToolbarIcon}" Click="ToggleCodeWrap" ToolTip="{Binding ToolTip, ElementName=WrapCodeButton}"><Path Style="{StaticResource Glyph}" Data="{StaticResource SourceWrapIcon}" Stroke="{StaticResource AccentHover}" Width="14" Height="14"/></Button>
                                         <Button x:Name="CheckShaderButton" Click="CheckShaderClick" Style="{StaticResource Primary}"
-                                                Margin="0,2,5,2" Padding="9,3"/>
-                                        <Button x:Name="ShaderExamplesButton" Click="ShaderExamples" Padding="8,3" Margin="0,2,5,2"/>
-                                        <Button x:Name="ShaderHelpButton" Click="ShaderHelp" Padding="8,3" Margin="0,2,5,2"/>
-                                        <TextBlock x:Name="ShaderSize" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="4,2"/>
+                                                Margin="0,2,4,2" Padding="7,2" AutomationProperties.AcceleratorKey="Ctrl+Enter"/>
+                                        <Button x:Name="ShaderExamplesButton" Click="ShaderExamples" Padding="6,2" Margin="0,2,4,2"/>
+                                        <Button x:Name="ShaderHelpButton" Click="ShaderHelp" Padding="6,2" Margin="0,2,6,2"/>
+                                        <Button x:Name="ShaderPreviewButton" Content="Visueel" Click="SwitchShaderView" Padding="6,2" Margin="0,2,3,2"
+                                                AutomationProperties.AcceleratorKey="Alt+1"/>
+                                        <Button x:Name="ShaderCodeButton" Content="GLSL" Click="SwitchShaderView" Padding="6,2" Margin="0,2,3,2"
+                                                AutomationProperties.AcceleratorKey="Alt+2"/>
+                                        <Button x:Name="ShaderSplitButton" Content="Beide" Click="SwitchShaderView" Padding="6,2" Margin="0,2,5,2"
+                                                AutomationProperties.AcceleratorKey="Alt+3"/>
+                                        <Button x:Name="ShaderPlayButton" Tag="playtest" Style="{StaticResource PlaytestAction}" Click="PlayOrView" Padding="7,2" Margin="0,2,3,2"
+                                                IsEnabled="{Binding IsEnabled, ElementName=GameToolbarButton}" ToolTipService.ShowOnDisabled="True"
+                                                ToolTip="{Binding ToolTip, ElementName=GameToolbarButton}"/>
+                                        <Button x:Name="ShaderSaveButton" Tag="save" Click="Command" Style="{StaticResource ToolbarIcon}">
+                                            <Path Style="{StaticResource Glyph}" Data="{StaticResource SaveIcon}"/>
+                                        </Button>
+                                        <Button x:Name="ShaderExportButton" Tag="export" Click="Command" Style="{StaticResource ToolbarIcon}">
+                                            <Path Style="{StaticResource Glyph}" Data="{StaticResource ExportIcon}"/>
+                                        </Button>
+                                        <Button Style="{StaticResource ToolbarIcon}" Click="OpenFindBar" ToolTip="{Binding ToolTip, ElementName=LocalFindButton}" AutomationProperties.Name="{Binding ToolTip, ElementName=LocalFindButton}"><Path Style="{StaticResource Glyph}" Data="{StaticResource SearchIcon}" Stroke="{StaticResource AccentHover}" Width="14" Height="14"/></Button>
+                                        <Button Style="{StaticResource ToolbarIcon}" Click="ToggleCodeWrap" ToolTip="{Binding ToolTip, ElementName=WrapCodeButton}" AutomationProperties.Name="{Binding ToolTip, ElementName=WrapCodeButton}"><Path Style="{StaticResource Glyph}" Data="{StaticResource SourceWrapIcon}" Stroke="{StaticResource AccentHover}" Width="14" Height="14"/></Button>
                                     </WrapPanel>
-                                    <TextBlock x:Name="ShaderFeedback" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="2,1,2,2"/>
+                                    <ScrollViewer MaxHeight="86" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel>
+                                            <TextBlock x:Name="ShaderFeedback" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="2,2,2,3" AutomationProperties.LiveSetting="Polite"/>
+                                            <StackPanel x:Name="ShaderDiagnostics"/>
+                                        </StackPanel>
+                                    </ScrollViewer>
                                 </StackPanel>
                             </Border>
                             <local:SourceFindBar x:Name="LocalFindBar"/>
@@ -1675,8 +1835,72 @@
                                 </StackPanel>
                             </Border>
                         </StackPanel>
-                        <avalon:TextEditor Grid.Row="1" x:Name="CodeEditor" ShowLineNumbers="True" FontFamily="Consolas" FontSize="13"
-                                           Background="{StaticResource Input}" Foreground="{StaticResource Text}" LineNumbersForeground="#878DA4" Padding="3" TextChanged="CodeChanged"/>
+                        <Grid Grid.Row="1" x:Name="ShaderSurface" SizeChanged="ResizeShaderView" IsVisibleChanged="ShaderSurfaceVisibility">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="ShaderSourceColumn" Width="*"/>
+                                <ColumnDefinition x:Name="ShaderDividerColumn" Width="0"/>
+                                <ColumnDefinition x:Name="ShaderPreviewColumn" Width="0"/>
+                            </Grid.ColumnDefinitions>
+                            <avalon:TextEditor x:Name="CodeEditor" ShowLineNumbers="True" FontFamily="Consolas" FontSize="13"
+                                               Background="{StaticResource Input}" Foreground="{StaticResource Text}" LineNumbersForeground="#878DA4" Padding="3" TextChanged="CodeChanged"/>
+                            <GridSplitter x:Name="ShaderSplitter" Grid.Column="1" Visibility="Collapsed" Background="{StaticResource Line}"
+                                          HorizontalAlignment="Stretch" ResizeBehavior="PreviousAndNext" ResizeDirection="Columns"/>
+                            <Grid x:Name="ShaderStage" Grid.Column="2" Visibility="Collapsed" Background="{StaticResource Input}">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Background="{StaticResource Panel}" Padding="9,7">
+                                    <StackPanel>
+                                        <DockPanel LastChildFill="True">
+                                            <Button x:Name="StageStart" DockPanel.Dock="Right" Margin="7,0,0,0" Padding="12,4" Click="ToggleStage"
+                                                    Background="#113F3D" BorderBrush="#347467" Foreground="#A5FFDE" FontWeight="SemiBold"/>
+                                            <ComboBox x:Name="StageWorld" DisplayMemberPath="Title" MinWidth="90" IsTextSearchEnabled="True"
+                                                      TextSearch.TextPath="Title" SelectionChanged="ChooseStageWorld"/>
+                                        </DockPanel>
+                                        <DockPanel LastChildFill="True" Margin="0,6,0,0" x:Name="StageCameras">
+                                            <Button x:Name="StagePicture" DockPanel.Dock="Right" Margin="7,0,0,0" Padding="10,3" Click="ToggleStageImage"/>
+                                            <Button x:Name="StageBrowse" DockPanel.Dock="Left" Visibility="Collapsed" Padding="10,3"
+                                                    Background="#113F3D" BorderBrush="#347467" Foreground="#A5FFDE" FontWeight="SemiBold"/>
+                                            <ComboBox x:Name="StageShot" DisplayMemberPath="Title" SelectionChanged="ChooseStageShot"/>
+                                        </DockPanel>
+                                        <TextBox x:Name="StagePosition" Margin="0,6,0,0" Visibility="Collapsed" MaxLength="120" TextChanged="StagePositionChanged"
+                                                 FontFamily="Consolas" AutomationProperties.Name="X, Y, Z, yaw, pitch"/>
+                                        <WrapPanel x:Name="StageLiveControls" Visibility="Collapsed" Margin="0,4,0,0">
+                                            <CheckBox x:Name="StageAuto" IsChecked="True" VerticalAlignment="Center" Margin="0,2,12,2"/>
+                                            <Button x:Name="StageApply" Padding="10,2" Margin="0,2,6,2" Click="SendShaderClick"/>
+                                            <Button x:Name="StageRevert" Padding="10,2" Margin="0,2,0,2" Click="RestoreShaderClick"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+                                <Border x:Name="StageIdle" Grid.Row="1" Background="#0C1525" BorderThickness="0">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel Margin="18,16" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock x:Name="StageKicker" FontSize="12" FontWeight="SemiBold" Foreground="#83DCCA" TextWrapping="Wrap" />
+                                            <TextBlock x:Name="StageTitle" Margin="0,5,0,6" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="StageIntro" TextWrapping="Wrap" Foreground="#BDCFE6" LineHeight="21" />
+                                            <TextBlock x:Name="StageMessage" TextWrapping="Wrap" Foreground="#F6C779" Margin="0,7,0,0"/>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Border>
+                                <local:ShaderFramePreview x:Name="ShaderPreview" Grid.Row="1" Visibility="Collapsed"/>
+                                <local:EditorPlayHost x:Name="ShaderGame" Grid.Row="1" Panel.ZIndex="1"/>
+                                <StackPanel Grid.Row="2" Background="{StaticResource Panel}">
+                                    <WrapPanel x:Name="StageSun" Margin="8,4,5,2">
+                                        <Button x:Name="StageDay" Padding="9,3" Margin="0,2,4,2" Tag="day" Click="StageSunPreset"/>
+                                        <Button x:Name="StageDusk" Padding="9,3" Margin="0,2,4,2" Tag="dusk" Click="StageSunPreset"/>
+                                        <Button x:Name="StageNight" Padding="9,3" Margin="0,2,7,2" Tag="night" Click="StageSunPreset"/>
+                                        <Button x:Name="StageSky" Padding="8,3" Margin="0,2,4,2" Tag="atmosphere" Click="OpenStageParameters"/>
+                                        <Button x:Name="StageWater" Padding="8,3" Margin="0,2,4,2" Tag="water" Click="OpenStageParameters"/>
+                                        <CheckBox x:Name="StageLens" VerticalAlignment="Center" Margin="6,4,4,4" Visibility="Collapsed" Click="StageLensClick"/>
+                                    </WrapPanel>
+                                    <ScrollViewer MaxHeight="64" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <TextBlock x:Name="StageStatus" TextWrapping="Wrap" Margin="10,4,10,7" Foreground="#BBD2ED" FontSize="12"/>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
                         <ScrollViewer Grid.Row="1" x:Name="HandbookView" Visibility="Collapsed"
                                       Background="{StaticResource Input}" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="HandbookContent" MaxWidth="900" Margin="22,18,22,26"/>
@@ -1709,6 +1933,7 @@
                         <Border Grid.Row="3" MinHeight="22" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Background="{StaticResource Panel}">
                             <DockPanel Margin="8,0">
                                 <TextBlock x:Name="CodePosition" DockPanel.Dock="Right" Text="UTF-8" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+                                <TextBlock x:Name="ShaderSize" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="3,0,9,0"/>
                                 <TextBlock x:Name="CodeSourceLanguage" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
                             </DockPanel>
                         </Border>
@@ -1744,7 +1969,7 @@
                         </StackPanel>
                     </DockPanel>
                 </Border>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="7">
+                <ScrollViewer x:Name="InspectorScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="7">
                     <TextBlock x:Name="InspectorName" Text="Scène" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="14" Margin="2,4,0,4"/><TextBlock x:Name="InspectorDetails" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="2,0,0,7"/>
                     <Button x:Name="SceneEditModelButton" Content="Model bewerken…" Click="EditSceneModelFromButton"
                             HorizontalAlignment="Left" Visibility="Collapsed" Margin="0,0,0,7" ToolTipService.ShowOnDisabled="True"/>
@@ -1846,6 +2071,87 @@
                         </DockPanel>
                     </Border>
                     <StackPanel x:Name="SymbolPanel" Visibility="Collapsed">
+                        <StackPanel x:Name="ShaderInspector" Visibility="Collapsed" Margin="0,0,0,12">
+                            <TextBlock x:Name="ShaderLookName" FontSize="17" Foreground="{StaticResource AccentHover}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="ShaderLookDescription" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,3,0,5"/>
+                            <WrapPanel>
+                                <Button x:Name="ShaderUndo" Click="UndoShader" Content="↶" Padding="7,1" Margin="0,0,3,3"/>
+                                <Button x:Name="ShaderRedo" Click="UndoShader" Content="↷" Padding="7,1" Margin="0,0,3,3"/>
+                                <Button x:Name="ShaderReset" Click="ResetShaderValues" Padding="6,2" Margin="0,0,0,3"/>
+                                <Button x:Name="ShaderCopy" Click="CopyShaderVersion" Padding="6,2" Margin="3,0,0,3"/>
+                            </WrapPanel>
+                            <local:ShaderLightMeter x:Name="ShaderLights" Visibility="Collapsed"/>
+                            <StackPanel x:Name="ShaderAssets" Visibility="Collapsed" Margin="0,1,0,4"/>
+                            <Expander x:Name="PipelinePanel" Visibility="Collapsed" Foreground="{StaticResource Text}" Margin="0,3,0,6" IsExpanded="True">
+                                <Expander.Header>
+                                    <TextBlock x:Name="PipelineTitle" TextWrapping="Wrap" Foreground="{StaticResource AccentHover}" FontWeight="SemiBold"/>
+                                </Expander.Header>
+                                <StackPanel>
+                                    <Button x:Name="PipelineFile" Style="{StaticResource Quiet}" Click="OpenPipelineSource" Padding="2,1" Content="pipeline.json ↗"/>
+                                    <Button x:Name="PipelineLibraries" Click="EditShaderLibraries" Padding="5,2" Margin="0,3"/>
+                                    <TextBlock x:Name="PipelineWarning" TextWrapping="Wrap" Foreground="{StaticResource Warning}" Margin="0,3,0,5"/>
+                                    <Expander x:Name="PipelineScope" Visibility="Collapsed" Foreground="{StaticResource AccentHover}" Margin="0,0,0,6">
+                                        <Expander.Header>
+                                            <TextBlock x:Name="PipelineScopeHeader" TextWrapping="Wrap" Foreground="{StaticResource AccentHover}"/>
+                                        </Expander.Header>
+                                        <TextBlock x:Name="PipelineScopePasses" Margin="9,4,0,2" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                                    </Expander>
+                                    <StackPanel x:Name="PipelineEditor">
+                                        <TextBlock x:Name="PipelineModeName" TextWrapping="Wrap" Margin="0,0,0,2"/>
+                                        <ComboBox x:Name="PipelineMode" AutomationProperties.LabeledBy="{Binding ElementName=PipelineModeName}" SelectionChanged="PipelineSelection"/>
+                                        <TextBlock x:Name="PipelinePassHeading" TextWrapping="Wrap" Margin="0,6,0,2"/>
+                                        <StackPanel x:Name="PipelinePasses"/>
+                                        <TextBlock x:Name="PipelineViewName" TextWrapping="Wrap" Margin="0,6,0,2"/>
+                                        <ComboBox x:Name="PipelineView" AutomationProperties.LabeledBy="{Binding ElementName=PipelineViewName}" SelectionChanged="PipelineSelection"/>
+                                        <StackPanel x:Name="PipelineParameters" Margin="0,3,0,5"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Expander>
+                            <TextBlock x:Name="ShaderBindingWarning" Foreground="{StaticResource Warning}" TextWrapping="Wrap" Margin="0,3,0,4" Visibility="Collapsed"/>
+                            <StackPanel x:Name="ShaderControls"/>
+                            <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,1" Padding="0,8" Margin="0,6,0,7">
+                                <StackPanel>
+                                    <TextBlock x:Name="ShaderProject" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                    <Button x:Name="ShaderAuthor" Style="{StaticResource Quiet}" Padding="0,2" Click="ShaderMetadata" HorizontalContentAlignment="Stretch">
+                                        <TextBlock x:Name="ShaderAuthorLabel" TextWrapping="Wrap" Foreground="{StaticResource AccentHover}"/>
+                                    </Button>
+                                    <TextBlock x:Name="ShaderBackendLabel" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,5,0,3"/>
+                                    <ComboBox x:Name="ShaderBackend" SelectedIndex="0" AutomationProperties.LabeledBy="{Binding ElementName=ShaderBackendLabel}">
+                                        <ComboBoxItem Content="Auto"/>
+                                        <ComboBoxItem Content="OpenGL"/>
+                                        <ComboBoxItem Content="Vulkan"/>
+                                    </ComboBox>
+                                    <TextBlock x:Name="ShaderGameState" TextWrapping="Wrap" Foreground="{StaticResource Good}" Margin="0,4,0,5"/>
+                                    <StackPanel x:Name="ShaderRayPanel" Visibility="Collapsed" Margin="0,1,0,6">
+                                        <WrapPanel>
+                                            <Button x:Name="ShaderRayProbeButton" Click="RayProbeClick" Padding="6,2" Margin="0,0,5,3"
+                                                    AutomationProperties.AutomationId="StudioTestVulkan"/>
+                                            <CheckBox x:Name="ShaderRayChoice" Visibility="Collapsed" Click="RayChoiceClick"
+                                                      VerticalAlignment="Center" Margin="1,2,0,4" AutomationProperties.AutomationId="StudioRayQuery">
+                                                <TextBlock x:Name="ShaderRayChoiceLabel" TextWrapping="Wrap"/>
+                                            </CheckBox>
+                                        </WrapPanel>
+                                        <TextBlock x:Name="ShaderRayStatus" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
+                                                   AutomationProperties.LiveSetting="Polite"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ShaderLive" Margin="1,2,0,5" Content="Live GLSL"/>
+                                    <StackPanel x:Name="ShaderReplay" Visibility="Collapsed" Margin="0,3,0,7">
+                                        <Button x:Name="ShaderReplaySave" Click="ChooseReplayDestination" Padding="4,3"/>
+                                        <TextBlock x:Name="ShaderReplayState" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel x:Name="ShaderLivePanel" Visibility="Collapsed">
+                                        <WrapPanel>
+                                            <Button x:Name="ShaderSend" Click="SendShaderClick" Padding="6,2" Margin="0,0,4,4"/>
+                                            <Button x:Name="ShaderRestore" Click="RestoreShaderClick" Padding="6,2" Margin="0,0,0,4"/>
+                                        </WrapPanel>
+                                        <TextBlock x:Name="ShaderLinkState" TextWrapping="Wrap" Foreground="{StaticResource AccentHover}" Margin="0,1,0,5" AutomationProperties.LiveSetting="Polite"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="ShaderPlayGuide" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                                    <Button x:Name="ShaderGuide" Click="ShaderGuideClick" Padding="4,3" Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock x:Name="ShaderSymbolHeading" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        </StackPanel>
                         <Grid Margin="0,0,0,5">
                             <TextBox x:Name="SymbolQuery" Padding="22,3,5,3" TextChanged="FilterSymbols"/>
                             <Path Data="{StaticResource SearchIcon}" Style="{StaticResource Glyph}" Stroke="{StaticResource Muted}" Width="11" Height="11"
@@ -1949,7 +2255,17 @@
             <local:ScriptCallGraphView x:Name="ScriptGraphPane" Grid.Column="4" Visibility="Collapsed"/>
             <local:LuaDebuggerView x:Name="LuaDebuggerPane" Grid.Column="4" Visibility="Collapsed"/>
         </Grid>
-        <Border Grid.Row="5" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Background="{StaticResource Raised}" Padding="8,2"><DockPanel><TextBlock x:Name="BottomTarget" DockPanel.Dock="Right" Text="Doel · Sly 3 PAL" Foreground="{StaticResource Muted}"/><Button x:Name="DiskConflictButton" DockPanel.Dock="Right" Visibility="Collapsed" Tag="disk-change" Click="Command"
+        <Border Grid.Row="5" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Background="{StaticResource Raised}" Padding="8,2"><DockPanel>
+                <Button x:Name="AssistantStatus" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="OpenAssistant"
+                        Padding="7,0" MinHeight="18" MinWidth="38" Margin="9,0,0,0" VerticalAlignment="Center"
+                        AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Fill="{StaticResource Warning}"
+                              Data="M8 3 Q9 10 16 11 Q9 12 8 19 Q7 12 0 11 Q7 10 8 3 M16 0 Q16.5 3.5 20 4 Q16.5 4.5 16 8 Q15.5 4.5 12 4 Q15.5 3.5 16 0"/>
+                        <TextBlock Text="AI" FontSize="11" Margin="4,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <TextBlock x:Name="BottomTarget" DockPanel.Dock="Right" Text="Doel · Sly 3 PAL" Foreground="{StaticResource Muted}"/><Button x:Name="DiskConflictButton" DockPanel.Dock="Right" Visibility="Collapsed" Tag="disk-change" Click="Command"
                     Margin="8,0" Padding="6,1" Foreground="{StaticResource Warning}"/>
                 <TextBlock x:Name="DraftTime" DockPanel.Dock="Right" Visibility="Collapsed" Margin="8,0"
                     VerticalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="11"/>

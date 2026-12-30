@@ -54,13 +54,27 @@ public partial class MainWindow
                 T("Genereer eilanden, grachten of een binnenplaats", "Generate islands, canals or a courtyard"),
                 "wereld genereren generate world level startgetal seed terrain terrein water");
         Tool("builder", "MeshIcon", "Modelbouwer", "Model Builder", "3D   ·   GLB   ·   UV", "mesh modeling texture textuur");
-        Link(Tools, "BuildIcon", "Jetpack   ·   Blender / VFX",
+        Tool("shader-studio", "LightIcon", "Shader Studio", "Shader Studio",
+            T("GLSL bewerken en het resultaat vergelijken", "Edit GLSL and compare the preview"),
+            "shaders post.frag common.glsl screen.vert pipeline belichting lighting");
+        Tool("new-shader", "LightIcon", "Nieuw shaderproject", "New shader project", "GLSL   ·   .slyn");
+        Tool("blank-project", "NewIcon", "Leeg project", "Blank project", ".slyn", "empty workspace vanaf nul");
+        Tool("blank-sdk", "CodeIcon", "Nieuwe C++-mod", "New C++ mod", "C++   ·   WebAssembly", "empty custom starter sdk c++");
+        Tool("logic-studio", "ObjectsIcon", "Visuele logica", "Logic Studio",
+            T("Plaats objecten en verbind gebeurtenissen en acties.", "Place objects and connect events and actions."),
+            "mod zonder code no-code mod no code visueel visual actions conditions graph nodes knopen events triggers");
+        Tool("campaign-studio", "WorldIcon", "Campagne", "Campaign",
+            T("Gebieden, missies en doelen", "Areas, missions and objectives"), "portalen portals checkpoint");
+        Tool("mobility-studio", "MeshIcon", "Voertuigen", "Vehicles",
+            T("Land, water en lucht", "Land, sea and air"), "auto car boot boat plane vliegtuig helicopter");
+        Link(Starters, "BuildIcon", "Jetpack   ·   Blender / VFX",
             T("Bewerk het model en de effecten", "Edit the model and effects"),
-            () => OpenBlenderStudio_Click(this, new RoutedEventArgs()), "particles engine vuur vlam fire smoke rook");
-        Link(Tools, "MeshIcon", T("Jetpack modelleren", "Model a jetpack"), "Astra   ·   GLB   ·   UV",
+            () => EditJetpackStudio(), "particles engine vuur vlam fire smoke rook");
+        Link(Starters, "MeshIcon", T("Jetpack modelleren", "Model a jetpack"), "Astra   ·   GLB   ·   UV",
             () => OpenModelBuilder(ModelBuilderDocument.Jetpack()), "modeling nozzle 3D");
         Tool("pick-level", "ViewportIcon", "Level bewerken", "Edit level", "3D   ·   PAL / USA");
-        Tool("new", "NewIcon", "Nieuwe mod", "New mod", "Ctrl+N   ·   C++ / WASM, Lua, JSON");
+        Tool("new", "NewIcon", "Nieuw project", "New project", "Ctrl+N   ·   .slyn",
+            "nieuwe mod new mod C++ WASM Lua JSON GLSL");
         Tool("open", "FolderIcon", "Open project", "Open project", "Ctrl+O   ·   .slyn, .sly3mod, .zip");
         foreach (var item in DevelopmentMenus())
             if (item.IsEnabled && item.Visibility == Visibility.Visible && item.Tag is string command)
@@ -118,7 +132,7 @@ public partial class MainWindow
         Tool("recent", "FolderIcon", "Recente projecten", "Recent projects", "Start");
         Tool("recover", "FolderIcon", "Project herstellen", "Recover unsaved projects", "SlyForge");
         Tool("recover-model", "MeshIcon", "Model herstellen", "Recover model", "Model Builder");
-        Tool("guestLibrary", "ObjectsIcon", "Modbibliotheek", "Mod library", ".sly3mod");
+        Tool("guestLibrary", "ObjectsIcon", "Modbibliotheek", "Mod library", ".sly3mod", "mijn mods eigen mods my mods");
         Tool("docs", "BookIcon", "Handleiding", "Handbook", "Ctrl+F1");
         Tool("layouts", "OverviewIcon", "Vensterindelingen", "Workspace layouts", T("Beeld", "View"));
         Tool("shortcuts", "CodeIcon", "Sneltoetsen", "Keyboard shortcuts", "SlyForge");
@@ -142,9 +156,12 @@ public partial class MainWindow
             Link(PaletteArea.Assets, path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) ? "MeshIcon" : "TextureIcon",
                 Path.GetFileName(path), path, () => PreviewExplorerAsset(path));
         if (activeInstallation is { } game)
-            foreach (var world in game.Worlds.Where(w => w.Code is not ("dvd_menu" or "sampler_menu")))
-                Link(Worlds, "WorldIcon", world.Code, $"{GameLabel(game)}   ·   {world.Record:D2}",
-                    () => { if (activeInstallation == game) EditCatalogWorld(world); });
+            foreach (var world in game.Worlds.Where(LevelCatalog.Playable))
+            {
+                var info = LevelCatalog.Describe(world, game.Region, settings.Language != "en");
+                Link(Worlds, "WorldIcon", info.Title, $"{info.Identity}   ·   {info.Details}",
+                    () => { if (activeInstallation == game) EditCatalogWorld(world); }, info.Keywords);
+            }
 
         // Parse the user's sources only on an explicit symbol search, using unsaved editor buffers.
         IReadOnlyList<PaletteItem> Symbols() => files.SelectMany(path => ReadProjectOutline(path).Select(symbol =>

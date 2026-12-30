@@ -27,6 +27,7 @@ public partial class MainWindow
         internal CancellationTokenSource Stop { get; } = new();
         internal Stopwatch Opening { get; } = Stopwatch.StartNew();
         internal LiveSceneState Scene { get; } = new();
+        internal SourceInventory Inventory { get; } = new();
         internal bool Ready { get; set; }
         internal bool OpenFromAbove { get; set; }
         internal bool Above { get; set; }
@@ -307,9 +308,10 @@ public partial class MainWindow
                 UpdateNativeWorldControls();
                 UpdatePlaytestControls();
             }
-            if (session.CaptureFailed && !session.DiscardOnClose)
-                LogBuild(T($"Opslaan mislukt. Levelbestanden bewaard in {session.ProjectDirectory}",
-                    $"Save failed. Level files kept in {session.ProjectDirectory}"), OutputLevel.Error);
+            await session.Inventory.StopAsync();
+            if (!session.DiscardOnClose && session.Dirty)
+                LogBuild(T($"Level niet volledig opgeslagen. Herstelbestanden bewaard in {session.ProjectDirectory}",
+                    $"Level not fully saved. Recovery files kept in {session.ProjectDirectory}"), OutputLevel.Error);
             else await Task.Run(() => SafeHousePlaytest.RemoveSession(session.Scratch));
             session.Stop.Dispose();
         }
@@ -423,6 +425,17 @@ public partial class MainWindow
 
     private async void CloseAfterWorldEditor(object? sender, CancelEventArgs args)
     {
+        if (rayCheck != null)
+        {
+            args.Cancel = true;
+            if (rayClosing) return;
+            rayClosing = true;
+            rayCheck.Cancel();
+            await rayTask;
+            rayClosing = false;
+            await Dispatcher.InvokeAsync(Close, DispatcherPriority.Background);
+            return;
+        }
         if (EditorGame.IsPlaying) { args.Cancel = true; EditorGame.RequestStop(); return; }
         if (closingNativeWorld) { args.Cancel = !nativeWorldTask.IsCompleted; return; }
         if (!ConfirmNativeSourceDiscard() || !ConfirmClose()) { args.Cancel = true; return; }
@@ -557,6 +570,8 @@ public partial class MainWindow
                 UpdateWorldEditControls();
             }
             if (!environmentDialogOpen) PollEditorPlay(session);
+            Try(() => PollSourceInventory(session));
+            if (session != nativeWorldSession) return;
             if (!environmentDialogOpen && ReadNativeIndicator(saveRequest) == "save")
             {
                 File.Delete(saveRequest);

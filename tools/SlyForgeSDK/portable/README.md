@@ -83,7 +83,9 @@ If you have two split projects, this command builds both and compares the compil
 
 Both projects must contain native level edits or both must omit them. The edits may use different records, indices, world fingerprints, file names and contents. A different shared module, asset, version or local vehicle link stops the merge. A common binary can still depend on edition-specific IDs or world layouts. Verify both editions in gameplay before distributing it.
 
-Generic packages and older single-edition level packages keep their existing layouts. A v3 package with two native level sets requires a launcher and game runtime that support regional level files. Its `levelParts` object maps `Europe` and `USA` to separate lists. Each entry's logical `Worlds/...` path is stored under `files/Regional/<edition>/` in the archive. One `level.patch` permission covers both sets. Together they may contain at most 16 files and 12 MiB. Approval checks all files in both sets. Changing either set requires a new approval. The runtime applies only the active edition's files.
+Generic packages and older single-edition level packages keep their existing layouts. A v3 package with two native level sets requires a launcher and game runtime that support regional level files. Its `levelParts` object maps `Europe` and `USA` to separate lists. Each entry's logical `Worlds/...` path is stored under `files/Regional/<edition>/` in the archive. One `level.patch` permission covers both sets. Approval checks all files in both sets. Changing either set requires a new approval. The runtime applies only the active edition's files.
+
+An object edit includes its entire `Objects.bin` group. Both editions share a budget of 16 level files and 256 MiB in total. Each `Objects.bin` may use up to 64 MiB, including shared placements. Each paired `Groups.bin` may use up to 256 KiB. Older tools and game builds may reject large groups or combined regional packages. Update the tools and the game together before testing these packages.
 
 ## Game requirements
 

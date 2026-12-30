@@ -3,6 +3,7 @@
 from collections import deque
 import math
 from pathlib import Path
+import re
 import runpy
 
 
@@ -10,6 +11,125 @@ HERE = Path(__file__).resolve().parent
 replay = runpy.run_path(str(HERE.parent / "sly3-pal" / "replay.py"))
 check_inputs = replay["check_inputs"]
 SEA = "flow: world 32 p_at_sea loaded "
+PORT = "flow: world 31 p_ext loaded "
+
+RECON_MEET = (
+    PORT,
+    "exec 3855 [28] 33 ",
+    "exec 3855 [34] 36 ",
+    "exec 3855 [70] 1E ",
+    "task3: state 3854 -> 2 (state 1)",
+    "task3: state 3858 -> 1 ",
+)
+
+DUO_KEEP = (
+    PORT,
+    "exec 3949 [135] 62 ",
+    "exec 3949 [176] 62 ",
+    "exec 3949 [177] 0E ",
+    "scpt3: alarm 50506 set",
+    "exec 3949 [179] 0E ",
+    "scpt3: alarm 50508 set",
+    "exec 3949 [180] 19 ",
+    "exec 3949 [225] 1E ",
+    "task3: state 3938 -> 2 (state 1)",
+    "task3: state 3950 -> 1 ",
+)
+
+# Follow the four ships in sailing order. All rudders share a model ID,
+# so a destroyed prop alone does not prove that the correct task advanced.
+JOLLY_WHEELS = (
+    PORT,
+    "row3: jolly 50641 shot 62592 (cid 0x59)",
+    *(event for task in (4044, 4046, 4047, 4045) for event in (
+        "breakable 45199 hit by 62592 ",
+        "event 5 of 45199 ",
+        f"task3: state {task} -> 2 (state 1)",
+    )),
+    "task3: state 4049 -> 1 (state 0)",
+    "task3: state 4049 -> 2 (state 1)",
+    "task3: state 4051 -> 1 (state 0)",
+)
+
+JOLLY_BOARD = (
+    PORT,
+    "exec 4040 [27] 36 ",
+    "exec 4040 [28] 39 ",
+    "exec 4040 [43] 36 ",
+    "task3: state 4039 -> 2 (state 1)",
+    "task3: state 4044 -> 1 ",
+)
+
+SEA_CHART = (SEA, "task3: state 4014 -> 1 ", "ship3: 44092 mode 2 -> 3 ", "ship3: 44092 map ")
+
+
+SEA_CHEST = (
+    SEA,
+    "task3: state 4014 -> 1 ",
+    "pickup 44111 (cid 0x6C): first move at ",
+    "ship3: 44092 took pickup 44111: ",
+    "pickup 44111: given to 44092 (cid 0x58)",
+    "pickup 44111: collected (cid 0x6C)",
+    "pickup 44111 (cid 0x6C): state 0 -> 2 ",
+)
+
+
+def verify_sea_chest(lines):
+    # The first crate appears ahead of the fully repaired ship. Require actual
+    # proximity, a single cash payout and one HUD counter tick per earned coin.
+    positions = {}
+    reward = 0
+    ticks = []
+    for line in lines:
+        if line.startswith(("track 44092 f ", "track 44111 f ")):
+            words = line.split()
+            positions[words[1]] = (int(words[3]), tuple(map(float, words[9:12])))
+        elif line.startswith(SEA_CHEST[3]):
+            match = re.fullmatch(r"ship3: 44092 took pickup 44111: (\d+) coins", line.strip())
+            if not match or reward or not 5 <= int(match[1]) <= 10:
+                raise ValueError(f"Unexpected sea chest reward: {line.strip()}")
+            reward = int(match[1])
+            if len(positions) != 2:
+                raise ValueError("Missing ship or crate position")
+            (frame, ship), (other, crate) = positions["44092"], positions["44111"]
+            if frame != other or not math.dist(ship, crate) <= 3000:
+                raise ValueError(f"No ship contact with the sea chest at frame {frame}")
+        elif line.startswith("sound: sfx 150 ") and reward:
+            # UpdateCoins3 (gauge3.cpp) reads the progress balance independently.
+            ticks.append(int(line.split()[-1]))
+        yield line
+    if not reward or len(ticks) != reward or ticks != sorted(set(ticks)) or not 0 <= ticks[0] - frame <= 1:
+        raise ValueError(f"Sea chest paid {reward} coins, observed HUD ticks at {ticks}")
+
+
+def verify_boarding(lines):
+    takeoff = None
+    seated = False
+    riding = False
+    for line in lines:
+        command = re.match(r"scpt3: frame (\d+) exec 4040 \[(27|28)\] ", line)
+        if command:
+            frame, step = map(int, command.groups())
+            if step == 27:
+                takeoff = frame
+            elif takeoff is None or frame <= takeoff + 1:
+                raise ValueError("Sly disappeared without a boarding arc")
+        if line.startswith("row3: Murray seated in 50641 ") and "(seat tag 1)" in line:
+            seated = True
+        if seated and line.startswith("row3: rower 26 in world 1 parent 50641 "):
+            riding = True
+        yield line
+    if not riding:
+        raise ValueError("Murray did not remain on the jollyboat's seat")
+
+
+def verify_chart(lines):
+    for line in lines:
+        if line.startswith("ship3: 44092 map ") and not re.search(r"with [1-3] markers \(visible 1\)", line):
+            raise ValueError(f"No mission marker on the sea chart: {line.strip()}")
+        yield line
+
+
 DECK = (
     SEA,
     "task3: state 4121 -> 2 (state 1)",
@@ -18,6 +138,53 @@ DECK = (
     "interact 24 uses 44938 (cid 0x21)",
     "ship3: 44092/0 broadside 0 by its user 24's cannon 44908/",
     *("ship3: 44092/0 fires side 0 from 44908 at 19322 " for _ in range(6)),
+)
+
+RC_SENTRY = (
+    PORT,
+    "route: step 1's player 38546 current ",
+    "rccar3: 38546 mode 1 drive 1050 ",
+    "route: completed at frame ",
+    "sentry: stationary RC car",
+    "sentry: clear sight",
+    "sentry: detected",
+    *(event for hp in (95, 90, 85, 80) for event in (
+        "sentry: attack", "sentry: targeted shot",
+        f"rc3: 38546 hit by 24849 (kind 0x100 amount -5): hp {hp} / 100 ",
+        "sentry: hit confirmed")),
+)
+
+
+def verify_sentry(lines):
+    # A patrol can launch the same projectile without a target. Associate each
+    # shot with its own gun and owner before counting damage on the RC car.
+    targeted = False
+    for line in lines:
+        yield line
+        if line.startswith("rccar3: 38546 mode 1 drive 0 ") and "vel 0 wheels 4" in line and "hp 100/100" in line:
+            yield "sentry: stationary RC car"
+        elif line.startswith("det 46739 k 0 ") and " in 1 in2 -1 hidden 0 blocked 0 grf 0 vol 8701" in line:
+            yield "sentry: clear sight"
+        elif re.match(r"detstate t \S+ det 648 owner 46739 target 38546 0 -> 1$", line):
+            yield "sentry: detected"
+        elif re.match(r"stack: t \S+ guard 46739 \S+ 9C A5 A4 9F\b", line):
+            yield "sentry: attack"
+        elif line.startswith("launch: "):
+            targeted = bool(re.match(r"launch: t \S+ 24849 \(cid 0x5B\) .* target 38546 ", line))
+        elif line.startswith("  target cid "):
+            if targeted and line.rstrip() == "  target cid 0x55 parent -1 in 1; launcher 8439 parent 46739":
+                yield "sentry: targeted shot"
+            targeted = False
+        elif re.match(r"act: t \S+ guard 46739: its hit on 38546 landed$", line):
+            yield "sentry: hit confirmed"
+
+
+RC_MARKER = (
+    "flow: world 31 p_ext loaded ",
+    "route: step 1's player 38546 current ",
+    "route: step 3 at frame ",
+    "markers: L3 at ",  # The same action as the on-foot stick reveal.
+    "active objective marker",
 )
 
 ISLAND = (
@@ -653,9 +820,21 @@ ASCENT = (
 
 # Checkpoint, frame budget, trace flags, ordered proof.
 SCENARIOS = {
+    "recon-meet": ("31:3854", 9100, dict(SLY2_LANGUAGE="dutch"), RECON_MEET),
+    "duo-keep": ("31:3938", 9100, dict(SLY2_LANGUAGE="dutch", SLY3_ALARMPRINT="1"), DUO_KEEP),
+    "jolly-wheels": ("31:4044", 5300, dict(SLY3_ROWPRINT="1", SLY2N_BRKDEBUG="2",
+                                           SLY2N_EVENTPRINT="1"), JOLLY_WHEELS),
+    "jolly-board": ("31:4039", 7100, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1"), JOLLY_BOARD),
+    "sea-chest": ("32:4012", 1100, dict(SLY3_SHIPPRINT="1", SLY2N_PICKUPPRINT="1", SLY2N_SNDLOG="1",
+                                      SLY2N_TRACKOID="44111,44092:1", SLY2_LANGUAGE="dutch"), SEA_CHEST),
+    "sea-chart": ("32:4012", 1000, dict(SLY3_SHIPPRINT="1"), SEA_CHART),
     "ascent": ("31:4169", 14500, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
     "wharf": ("31:4147", 8160, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), WHARF),
     "heist-squid": ("31:4176", 15300, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), HEIST_SQUID),
+    "rc-sentry": ("31:3916", 2100, dict(SLY2N_HITDEBUG="1", SLY2N_ACTDEBUG="1", SLY2N_DETSTATE="1",
+                                        SLY2N_DETDEBUG="1", SLY2N_DETOID="38546", SLY3_RCPRINT="1",
+                                        SLY2_LANGUAGE="dutch"), RC_SENTRY),
+    "rc-marker": ("31:3916", 3500, dict(SLY2N_MARKERPRINT="1"), RC_MARKER),
     "harbour": ("31:4164", 3200, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="1", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), HARBOUR),
     "plank": ("31:4150", 8490, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), PLANK),
     "squid-intro": ("32:4074", 10620, dict(SLY2N_OPTWATCH="2119"), SQUID_INTRO),
@@ -692,6 +871,18 @@ SCENARIOS = {
 
 
 def verify(lines, expected, *, usa=False):
+    if expected is JOLLY_BOARD:
+        lines = verify_boarding(lines)
+    if expected is SEA_CHEST:
+        lines = verify_sea_chest(lines)
+    if expected is SEA_CHART:
+        lines = verify_chart(lines)
+    if expected is RC_SENTRY:
+        lines = verify_sentry(lines)
+    if expected is RC_MARKER:
+        # A stick click alone is insufficient if no job objective is live.
+        lines = ("active objective marker" if line.startswith("  marker ") and
+                 " kind 1 inworld 1 removed 0 " in line else line for line in lines)
     triggers = escort_triggers(usa)
     if expected is ESCORT or expected is ESCORT_ROUTE:
         lines = verify_escort_positions(lines)
@@ -699,6 +890,14 @@ def verify(lines, expected, *, usa=False):
         lines = verify_escort_walk(lines)
     pickups = ("event 5 of 54398 ", "event 5 of 54732 ", "event 5 of 54373 ")
     strict_events = pickups if expected is RINGS or expected is DIVE_RETRY else ()
+    if expected is SEA_CHEST:
+        strict_events = SEA_CHEST[3:]
+    if expected is RC_SENTRY:
+        strict_events = ("sentry: targeted shot", "rc3: 38546 hit by ", "sentry: hit confirmed")
+    if expected is JOLLY_WHEELS:
+        strict_events = ("event 5 of 45199 ", *(f"task3: state {n} -> 2 " for n in range(4044, 4048)))
+        if usa:
+            expected = tuple(event.replace("62592", "62589") for event in expected)
     if expected is ESCORT_ROUTE:
         strict_events = triggers[:3]
     if expected is ESCORT:
@@ -720,4 +919,4 @@ def verify(lines, expected, *, usa=False):
 
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"},
-                  usa_scenarios={"escort", "escort-route"})
+                  usa_scenarios={"escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "sea-chart", "rc-marker", "rc-sentry"})

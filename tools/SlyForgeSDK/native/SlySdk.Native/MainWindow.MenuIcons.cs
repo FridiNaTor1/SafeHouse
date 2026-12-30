@@ -89,12 +89,16 @@ public partial class MainWindow
             "pick-level" or "worlds" or "help-worlds" => "WorldIcon",
             "game-samples" => "M12 2 L21 7 12 12 3 7 Z M3 7 V17 L12 22 21 17 V7 M12 12 V22",
             "mod-examples" => "M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M14 17 H21 M17.5 14 V21",
-            nameof(BehaviorSamplesMenu) or "scripts" or "runtime-lua" or "choose-cpp-language-server"
+            "shader-studio" or "new-shader" => "LightIcon",
+            "logic-studio" => "ObjectsIcon",
+            "campaign-studio" => "WorldIcon",
+            "blank-project" => "NewIcon",
+            "blank-sdk" or "scripts" or "runtime-lua" or "choose-cpp-language-server"
                 or "help-scripts" or nameof(PlatformMenu) or "platform-mode" => "CodeIcon",
             "newCameraGuest" => "M2 7 H6 L8 4 H15 L17 7 H22 V20 H2 Z M16 13 A4 4 0 1 1 8 13 A4 4 0 1 1 16 13",
             "newJetpackGuest" => "M5 16 H2 V7 L5 3 8 7 V16 H5 M16 16 V7 L19 3 22 7 V16 Z M8 10 H16 M5 19 V22 M19 19 V22",
             "newDashboardGuest" or "overview" or "hud-designer" or "edit-value-form" => "OverviewIcon",
-            "newCoupeGuest" => "M3 11 L6 4 H18 L21 11 V18 H3 Z M3 11 H21 M5 18 V21 M19 18 V21 M6 14 H8 M16 14 H18",
+            "mobility-studio" or "newCoupeGuest" => "M3 11 L6 4 H18 L21 11 V18 H3 Z M3 11 H21 M5 18 V21 M19 18 V21 M6 14 H8 M16 14 H18",
             "Ctrl+Z" => "UndoIcon",
             "Ctrl+Y" => "RedoIcon",
             "Ctrl+C" => "CopyIcon",

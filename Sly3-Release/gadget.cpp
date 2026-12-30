@@ -118,6 +118,13 @@ struct ABILITIES
     int lastGadget = -1;
     bool followAirborne = false;
     std::unordered_map<int, GadgetState> gadgetStates;
+    CSndRef gadgetSound;
+    void StopGadgetAudio()
+    {
+        // A loop beyond its falloff can still be active without a mixer voice.
+        if (gadgetSound) gadgetSound->Stop();
+        gadgetSound = CSndRef();
+    }
     CSndRef snd2044;  // Sly's +0x2044 (the time gadgets' loop)
     bool fShadow2 = false;   // (Sly 3) Shadow Power Level 2 held: Sly's +0x1F1C
     SMA* psmaShield = nullptr;   // (Sly 3) the shield's SMA (+0x1F2C)
@@ -128,7 +135,20 @@ WORLD_TABLE(s_mpab);   // (PC: moved aside while a kept world loads, worldglobal
 }  // namespace
 // (at a world's load: the old world's objects are freed, and a new object at a freed one's address must not
 // inherit its record; the SW check below misses a new SW at the old one's address)
-void ResetAbilities() { s_mpab.clear(); }
+void ResetAbilities()
+{
+    for (auto& [actor, ab] : s_mpab) ab.StopGadgetAudio();
+    s_mpab.clear();
+}
+
+// PLAYER option 882 (PAL) / 880 (USA), EOPID 818. Read the script's field,
+// independent of the current level or outfit. The menu and the action gate
+// both use this flag (PAL 0x21F2C8 / 0x154510, USA 0x21EE68 / 0x154518).
+bool FActorGadgetsLocked3(const LO* player)
+{
+    return player && player->U32Field3(0, 0x1274) != 0;
+}
+
 namespace
 {
 
@@ -151,6 +171,7 @@ void ReplaceSlot(ACTOR* live, ABILITIES& ab, ABSLOT& slot, int id)
 {
     if (slot.id == id) return;
     if (live) SetAbilityState(live, slot, 0);
+    if (slot.id >= 0 && (slot.id == ab.activeGadget || slot.id == ab.lastGadget)) ab.StopGadgetAudio();
     if (slot.id == ab.activeGadget) ab.activeGadget = -1;
     if (slot.id == ab.lastGadget)
     {
@@ -182,6 +203,7 @@ ABILITIES& AbOf(ACTOR* pa)
     ABILITIES& ab = s_mpab[pa];
     if (ab.psw != g_psw)
     {
+        ab.StopGadgetAudio();
         ab = ABILITIES{};
         ab.psw = g_psw;
         static const bool s_fGrant = std::getenv("SLY3_GADGETS") != nullptr;   // debug: every power-up owned
@@ -324,7 +346,7 @@ slyforge::behavior::AbilityFrame BuildGadgetFrame(ACTOR* actor, const sly3::MODG
 
 bool FCanGadget(ACTOR* actor, int id)
 {
-    if (!actor || GadgetPlayer() != actor || actor->nSubDF4 != -1 || actor->prunScript ||
+    if (!actor || GadgetPlayer() != actor || FActorGadgetsLocked3(actor->palo) || actor->nSubDF4 != -1 || actor->prunScript ||
         !actor->stack.ajob.empty() || unsigned(actor->nF04) < 3 || GadgetMovement(actor) < 0) return false;
     if (GadgetMovement(actor) == jts::Jump && unsigned(actor->jump.state) > 4) return false;
     if (const auto* bentley = dynamic_cast<const BENTLEY*>(actor);
@@ -359,9 +381,20 @@ bool FCanGadget(ACTOR* actor, int id)
 
 void PlayGadgetSound(ACTOR* actor, int id, const std::shared_ptr<const sly3::MODGADGETSOUND>& clip)
 {
-    const auto position = PosAloCenter(actor->palo);
-    if (!sly3::FPlayGadgetSound(clip, position) && id >= 0)
-        PsndStartSound(id, 1.0f, 0, nullptr, &position);
+    ABILITIES& ab = AbOf(actor);
+    ab.gadgetSound = sly3::PlayGadgetClip(clip, actor->palo);
+    if (ab.gadgetSound || id < 0) return;
+    auto* cue = PsndNewPlain(id);
+    ab.gadgetSound = CSndRef(cue);
+    cue->SetSource(actor->palo);
+    cue->m_trackOneShot = true;
+    // A looping bank effect needs a held owner to stop it. A release or
+    // overheat notification can only be a finite cue.
+    if (ab.activeGadget < 0 && cue->Kind() == 2)
+    {
+        WarnOnce("ignoring looping gadget release sound " + std::to_string(id));
+        ab.StopGadgetAudio();
+    }
 }
 
 template<class Style>
@@ -452,6 +485,7 @@ void StartGadget(ACTOR* actor, int id, const sly3::MODGADGET& def)
         if (!behavior::run(def.key, 0.f, input, reply)) return;
     }
 #endif
+    ab.StopGadgetAudio(); // rapid retrigger ends the previous release or overheat clip
     ab.activeGadget = id;
 #ifdef SLY_RUNTIME_BEHAVIOR
     ab.heldAbility = {};
@@ -468,6 +502,7 @@ void StopGadget(ACTOR* actor, int id, const sly3::MODGADGET& def)
 {
     ABILITIES& ab = AbOf(actor);
     if (ab.activeGadget != id) return;
+    ab.StopGadgetAudio();
     ab.activeGadget = -1;
     const GadgetState& state = ab.gadgetStates.at(id);
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -510,6 +545,8 @@ SLY::POCKET* PpocketSly(SLY* p, int id)
 // vt slot 99 (may the action n start): Sly 0x18D760, Bentley 0x136870, Murray 0x1B98A0
 bool FSlyCanDo(SLY* p, int n)
 {
+    // Check before the disguise toggle so it cannot remove a scripted outfit.
+    if (n != 2 && n != 3 && FActorGadgetsLocked3(p->palo)) return false;
     if (static_cast<unsigned>(p->nF04) < 3) return false;  // 0x1443D8 (the binocucom)
     const int st = p->jts;
     // orig3 0x1AF308 case 0x22 (Shadow Power Level 2): not in Sly 3's state 5 (the native's 4, as Thief Reflexes)
@@ -599,8 +636,8 @@ bool FCanDo(ACTOR* pa, int n)
     return FMurrayAbilityOk(pa, n);  // 0x1B98A0
 }
 
-// vt slot 100 (the action n starts): Sly 0x18DA48, Bentley 0x136A90, Murray 0x1B9A08. Each first sets the task
-// manager's +0xC to n and broadcasts the task event 0x3C with the player.
+// The Sly 3 event names the player. Scripts read that player's original item
+// number while handling the event, before a disguise is taken off.
 void StartAbility(ACTOR* pa, int n)
 {
     if (const auto* def = sly3::FindGadgetDefinition(n))
@@ -609,7 +646,14 @@ void StartAbility(ACTOR* pa, int n)
             StartGadget(pa, n, *def);
         return;
     }
-    if (g_psw) BroadcastTaskEvent(g_psw, 0x3C, pa->palo);   // (taskmgr +0xC = n: not kept natively)
+    if (g_psw)
+    {
+        // PAL 0x1AF978, 0x140150 and 0x1E2C00: +0x1400 is valid only during
+        // broadcast 0x4D (translated from 0x3C). Never expose a port item ID.
+        pa->palo->SetField3(0, 0x1400, uint32_t(sly3::Item3FromItem2(n)));
+        BroadcastTaskEvent(g_psw, 0x3C, pa->palo);
+        pa->palo->SetField3(0, 0x1400, 0xFFFFFFFFu);
+    }
     if (FPrint()) std::printf("gadget: %s starts %d (power %d, t %.3f)\n", SzPlayer(pa), n, NActorPower(pa), g_clock.t);
     if (n == sly3::ITEM2_SLY3 + 34 && dynamic_cast<SLY*>(pa))
     {
@@ -1359,6 +1403,18 @@ struct INITRESOURCEPROPERTIES
 {
     INITRESOURCEPROPERTIES()
     {
+        // The photographer job tests 39 and the current outfit together. Let
+        // the job itself enforce its restricted areas and choose the retry.
+        RegisterObjectGetter3(806, [](LO* plo) {
+            CRef r;
+            r.SetS32(int32_t(plo->U32Field3(0, 0x1400, 0xFFFFFFFFu)));
+            return r;
+        });
+        RegisterObjectGetter3(815, [](LO* plo) {  // PAL 0x2BCC40 -> 0x173418
+            CRef r;
+            r.SetBool(FOutfitWorn3(plo));
+            return r;
+        });
         // orig: 0x001FFD98 / 0x00200598, EOPIDs 726..729: the actor's live counters and capacities.
         RegisterObjectGetter(726, [](LO* plo) {
             CRef r;

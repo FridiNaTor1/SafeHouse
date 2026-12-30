@@ -1,0 +1,5 @@
+after-warp 0
+waitpo 38546 2500
+wait 800
+input 150 R3@1+5,CROSS@20+100
+wait 60

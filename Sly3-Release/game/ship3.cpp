@@ -856,7 +856,8 @@ void ShowShipMap(SHIP3& s)
 
     constexpr std::array<int, 3> markerParts{0x3EC, 0x3ED, 0x3EE};
     size_t index = 0;
-    for (LO* marker : g_psw->mpcidaplo[S3CID(0x78)])
+    // PAL 0x219768 requests Sly 3 MARKER (0x78). 0x78 in Sly 2 is a guard action.
+    for (LO* marker : g_psw->mpcidaplo[S3CID(0x6B)])
     {
         if (!marker || !marker->fInWorld || marker->fRemoved) continue;
         const int part = markerParts[index++];
@@ -2200,7 +2201,7 @@ bool FAcceptShipContact(ALO* palo, CTMSG* pctm)
     if (s.phase == 2 && pown && pown->phase == s.phase) damage /= 4;
     // (test, tools/galleon3.sh: SLY3_GALLEONDMG=k, every hit k times as strong: short rounds)
     if (static const int s_k = std::getenv("SLY3_GALLEONDMG") ? std::atoi(std::getenv("SLY3_GALLEONDMG")) : 0; s_k > 1) damage *= s_k;
-    if (pctm->nKill3 || pctm->fKill3) s.hp = {0, 0};
+    if (pctm->nKill3) s.hp = {0, 0};
     else
     {
         s.side = -1;
@@ -2596,10 +2597,14 @@ void TakePickupShip3(LO* pso, LO* ppickup)
     SHIP3* ps = Pship(pso);
     if (!ps) return;
     SHIP3& s = *ps;
-    auto g = [&](uint32_t ib) { return std::bit_cast<float>(ppickup->U32Field3(0, ib, 0)); };
+    // PAL 0x1F96F0 / USA 0x1F9278 initialize the reward ranges before
+    // the crate's optional overrides. A missing range used to pay zero.
+    auto g = [&](uint32_t ib, float fallback) {
+        return std::bit_cast<float>(ppickup->U32Field3(0, ib, std::bit_cast<uint32_t>(fallback)));
+    };
     if (ppickup->U32Field3(0, 0x1B0, 0))
     {
-        int amount = static_cast<int>(GRandInRange(g(0x1A0), g(0x1A4)));
+        int amount = static_cast<int>(GRandInRange(g(0x1A0, 25.0f), g(0x1A4, 50.0f)));
         const int first = s.hp[0], second = s.hp[1], diff = first - second;
         int addFirst = 0, addSecond = 0;
         if (diff < 0) addFirst = std::min(amount, -diff);
@@ -2614,7 +2619,11 @@ void TakePickupShip3(LO* pso, LO* ppickup)
         if (NPrint() >= 1) std::printf("ship3: %d took pickup %d: hp %d / %d\n", pso->oid, ppickup->oid, s.hp[0], s.hp[1]);
     }
     else
-        AddCoins3(static_cast<int>(GRandInRange(g(0x1A8), g(0x1AC))));
+    {
+        const int coins = static_cast<int>(GRandInRange(g(0x1A8, 5.0f), g(0x1AC, 15.0f)));
+        AddCoins3(coins);
+        if (NPrint() >= 1) std::printf("ship3: %d took pickup %d: %d coins\n", pso->oid, ppickup->oid, coins);
+    }
 }
 
 int NShipMode3(const LO* plo)

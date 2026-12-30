@@ -113,13 +113,19 @@ internal static class JsonSchemaAssistance
         FieldFor(nameof(FormField.Choices), "Array · 1–40 choices of the same type as the target value.",
             "Lijst · 1–40 keuzes van hetzelfde type als de doelwaarde.")
     ];
-    private static readonly Field[] VehicleFields =
+    private static readonly Field[] DriveFields =
     [
         FieldFor(nameof(Vehicle.SpeedKmh), "Number · 1–180 km/h forward.", "Getal · 1–180 km/u vooruit."),
         FieldFor(nameof(Vehicle.ReverseKmh), "Number · 1–60 km/h in reverse.", "Getal · 1–60 km/u achteruit."),
         FieldFor(nameof(Vehicle.SteerDegrees), "Number · 1–60° steering limit.", "Getal · 1–60° maximale stuurhoek."),
         FieldFor(nameof(Vehicle.AccelerationMps2), "Number · 0.1–40 m/s² under throttle.", "Getal · 0,1–40 m/s² wanneer je gas geeft."),
         FieldFor(nameof(Vehicle.BrakeMps2), "Number · 0.1–60 m/s² under braking.", "Getal · 0,1–60 m/s² bij het remmen."),
+        FieldFor(nameof(Vehicle.RagdollExitKmh), "Number · 0–180 km/h · minimum speed for a fall when the driver leaves the vehicle. Omit or set to 0 to disable.",
+            "Getal · 0–180 km/u · minimumsnelheid voor een val zodra de bestuurder loskomt van de auto. Weglaten of 0 schakelt dit uit.")
+    ];
+    private static readonly Field[] VehicleFields =
+    [
+        .. DriveFields,
         FieldFor(nameof(Vehicle.WaterBehavior), "Text · stock, sink or sinkWithDriverDeath.", "Tekst · stock, sink of sinkWithDriverDeath."),
         FieldFor(nameof(Vehicle.WaterDepthMetres), "Number · 0.05–5 metres submerged.", "Getal · 0,05–5 meter onder water."),
         FieldFor(nameof(Vehicle.HeadlightsEnabledAtSpawn), "Boolean · turn the headlights on when the car is placed.",
@@ -158,6 +164,7 @@ internal static class JsonSchemaAssistance
             Schema.Form => string.Join("\n", DescribeFields(FormFields)
                 .Concat(DescribeFields(FieldProperties, "fields[]."))),
             Schema.Vehicle => string.Join("\n", DescribeFields(VehicleFields)),
+            Schema.VehicleFile => string.Join("\n", DescribeFields(DriveFields, "vehicles[].drive.")),
             _ => ""
         };
 
@@ -299,7 +306,8 @@ internal static class JsonSchemaAssistance
     }
 
     private static Schema RootSchema(string path) => SafeHouseGadgetDefinitions.IsSource(path) ? Schema.Gadget
-        : ModValueForm.IsSource(path) ? Schema.Form : path == SafeHouseVehicleAppearance.SettingsPath ? Schema.Vehicle : Schema.None;
+        : ModValueForm.IsSource(path) ? Schema.Form : path == SafeHouseVehicleAppearance.SettingsPath ? Schema.Vehicle
+        : path == "files/vehicles.json" ? Schema.VehicleFile : Schema.None;
 
     private static Schema ChildSchema(Frame frame, bool isObject) => (frame.Schema, frame.Property, frame.Next, isObject) switch
     {
@@ -308,6 +316,9 @@ internal static class JsonSchemaAssistance
         (Schema.Translations, not null, Next.Value, true) => Schema.Translation,
         (Schema.Form, "fields", Next.Value, false) => Schema.FieldList,
         (Schema.FieldList, null, Next.Value, true) => Schema.FormField,
+        (Schema.VehicleFile, "vehicles", Next.Value, false) => Schema.VehicleList,
+        (Schema.VehicleList, null, Next.Value, true) => Schema.VehicleRecord,
+        (Schema.VehicleRecord, "drive", Next.Value, true) => Schema.Drive,
         _ => Schema.None
     };
 
@@ -319,12 +330,14 @@ internal static class JsonSchemaAssistance
         Schema.Form => FormFields,
         Schema.FormField => FieldProperties,
         Schema.Vehicle => VehicleFields,
+        Schema.Drive => DriveFields,
         _ => []
     };
 
     private static Field FieldFor(string name, string english, string dutch) => new(JsonNamingPolicy.CamelCase.ConvertName(name), english, dutch);
 
-    private enum Schema { None, Gadget, Translations, Translation, Attachment, Form, FieldList, FormField, Vehicle }
+    private enum Schema { None, Gadget, Translations, Translation, Attachment, Form, FieldList, FormField, Vehicle,
+        VehicleFile, VehicleList, VehicleRecord, Drive }
     private enum Next { Property, Colon, Value, Delimiter }
     private enum Kind { End, OpenObject, CloseObject, OpenArray, CloseArray, Colon, Comma, Quoted, Unfinished, Plain }
     private readonly record struct Token(Kind Kind, int Start, int End);

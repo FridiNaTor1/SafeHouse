@@ -1,0 +1,6 @@
+after-warp 0
+waittask 3603 1 5400
+waitpo 24 240
+wait 25
+aim 128 288 1213 walk CROSS@10+6
+wait 60

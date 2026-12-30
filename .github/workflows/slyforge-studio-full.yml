@@ -47,7 +47,12 @@ jobs:
           sparse-checkout: |
             /scripts/slyforge/
             /scripts/slyforge-full/
+            /scripts/sly3/embed_shaders.py
             /tools/SlyForgeSDK/native/SlySdk.Native/
+            /tools/SlyForgeSDK/shaders/build_venice.py
+            /tools/SlyForgeSDK/shaders/pipeline.json
+            /tools/SlyForgeSDK/shaders/venice-adaptive.frag
+            /tools/SlyForgeSDK/shaders/venice-weather.glsl
             /tools/SlyForgeSDK/native/MotionReader/test_motion_reader.py
             /tools/SlyForgeSDK/guest/Guest.targets
             /tools/SlyForgeSDK/guest/include/
@@ -85,6 +90,7 @@ jobs:
             /downloads/slyforge-sdk/universal/Samples/canal-taxi/
             /downloads/slyforge-sdk/universal/Samples/jetpack/
             /downloads/slyforge-sdk/universal/Samples/npc-arena/
+            /downloads/slyforge-sdk/universal/Samples/pip-vs-cinder/
             /downloads/slyforge-sdk/universal/Packages/
             /docs/sly-runtime/API-CATALOG.json
             /Sly3-Release/gadget.cpp

@@ -10,6 +10,12 @@ public partial class MainWindow
 
     private BeginnerExample[] BeginnerExamples() =>
     [
+        new("material-preview", T("Havenpaal met tegelpatroon", "Tiled harbor bollard"),
+            T("Verander de tegels op een model in je eigen project.", "Change the tile pattern on a project model."),
+            T("Kies Tiles onder Materiaal en UV. Verander de UV-schaal en vergelijk beide zijden.",
+                "Choose Tiles under Material and UV. Change the UV scale and compare both sides."),
+            T("Bewaar het project en open het opnieuw. Een los model heeft nog een spelkoppeling nodig.",
+                "Save and reopen your project. A standalone model still needs a game binding.")),
         new("world", T("Venetiaanse springplank", "Venice Bouncer"),
             T("Verplaats de originele springplank bij de Venetiaanse straten.", "Move the original bounce pad in the Venice streets."),
             T("Open v_ext. Zoek v_bouncer in Objecten en vergelijk de positie met het origineel.",
@@ -62,8 +68,8 @@ public partial class MainWindow
             T("Test het Lua-world-event en exporteer het als SafeHouse-mod.", "Test the Lua world event and export it as a SafeHouse mod."), "v_ext"),
         new("characters", T("Sly’s originele rig", "Sly’s Original Rig"),
             T("Bekijk het skelet en de beschikbare originele clips in een lokale Sly-export.", "Inspect the skeleton and available original clips in a local Sly export."),
-            T("Open Sly Cooper onder Personages. Kies Animatie-editor. Importeer een lokale GLB-export zodra die beschikbaar is.",
-                "Open Sly Cooper under Characters. Choose Animation Editor. Import a local GLB export when available."),
+            T("Open Animatiestudio en kies een lokaal personage of een eigen GLB met skelet en clip.",
+                "Open Animation Studio and choose a local character or your own GLB with a skeleton and clip."),
             T("Bewerk een animatiesleutel en exporteer een GLB voor je eigen project.",
                 "Edit an animation key and export a GLB for your own project.")),
         new("missions", T("De Outback-missiewerkbank", "Outback Mission Workshop"),
@@ -123,8 +129,15 @@ public partial class MainWindow
     {
         var choices = ProjectExamples();
         var dialog = CreateBeginnerExamplesDialog(choices);
-        if (dialog.ShowDialog() != true || dialog.Examples.SelectedItem is not ExampleCard chosen) return;
-        if (chosen.Key is "game-samples" or "newUiWorkshopGuest" or "newCameraGuest" or "newJetpackGuest" or "newCoupeGuest" or "newDashboardGuest")
+        if (dialog.ShowDialog() != true) return;
+        if (dialog.GalleryAction is { } action) { Run(action); return; }
+        if (dialog.Examples.SelectedItem is not ExampleCard chosen) return;
+        if (IndependentExample(chosen.Key))
+        {
+            Try(() => StartIndependentExample(chosen));
+            return;
+        }
+        if (chosen.Key is "game-samples" or "newJetpackGuest" or "newCoupeGuest" or "newDashboardGuest")
         {
             Run(chosen.Key);
             return;
@@ -142,8 +155,10 @@ public partial class MainWindow
         var vehicles = T("Voertuigen", "Vehicles");
         var scripts = T("Scripts en HUD", "Scripts and HUD");
         var characters = T("Personages", "Characters");
-        var builtIn = T("Ingebouwd", "Built-in");
-        var gameData = T("Spelbestanden", "Game files");
+        var builtIn = T("Bewerkbare data", "Editable data");
+        var gameData = T("Vereist speldata", "Requires game data");
+        var sourceProjects = T("Eigen C++-projecten", "C++ projects");
+        var sourceLabel = T("Zelfstandig · PAL + USA", "Standalone · PAL + USA");
         var builder = T("Modelbouwer", "Model Builder");
         var editor = T("Leveleditor", "Level editor");
         var tools = new Dictionary<string, (string category, string icon, string tool)>
@@ -153,6 +168,7 @@ public partial class MainWindow
             ["lighting"] = (levels, "LightIcon", editor),
             ["missions"] = (levels, "BookIcon", "Splice"),
             ["textures"] = (models, "TextureIcon", "PNG"),
+            ["material-preview"] = (models, "TextureIcon", "UV · GLB"),
             ["replace-model"] = (models, "MeshIcon", editor),
             ["model-project"] = (models, "MeshIcon", builder),
             ["custom"] = (models, "ObjectsIcon", builder),
@@ -167,7 +183,7 @@ public partial class MainWindow
         };
         var categoryIcons = new Dictionary<string, string>
         {
-            [levels] = "WorldIcon", [models] = "MeshIcon", [vehicles] = "MoveIcon",
+            [sourceProjects] = "CodeIcon", [levels] = "WorldIcon", [models] = "MeshIcon", [vehicles] = "MoveIcon",
             [scripts] = "CodeIcon", [characters] = "CharacterIcon", ["Gadgets"] = "BuildIcon"
         };
         var cards = new List<ExampleCard>();
@@ -177,7 +193,12 @@ public partial class MainWindow
             var (category, icon, tool) = tools[example.Kind];
             var source = example.NeedsGame ? gameData : builtIn;
             var guided = example.Kind is "characters" or "player-model";
-            if (guided) source = T("Eigen model", "Local model");
+            if (guided) source = T("Oefening · eigen GLB", "Guided · bring a GLB");
+            if (example.Kind == "missions") source = T("Missieconcept · speldata", "Mission draft · game data");
+            if (example.Kind == "lua") source = T("Lua-bron · PAL + USA", "Lua source · PAL + USA");
+            if (example.Kind == "hud") source = T("Lua-bron · speldata", "Lua source · game data");
+            if (example.Kind is "custom" or "model-project" or "material-preview")
+                source = T("Modelstudie", "Model study");
             var issue = example.NeedsGame ? MissingInput(example) : null;
             var requirement = issue ?? (example.NeedsGame ? GameLabel(game!) + (example.GameWorld is null ? "" : $" · {example.GameWorld}")
                 : guided ? T("Je kunt nu beginnen. Gebruik je eigen GLB met skelet voor het model.", "Start now and supply your own rigged GLB for the model.")
@@ -189,7 +210,7 @@ public partial class MainWindow
         }
 
         cards.Add(new ExampleCard("game-samples", T("Spelvoorbeelden", "Game samples"), vehicles,
-            (Geometry)FindResource("ObjectsIcon"), "C++ \u00b7 GLB", builtIn, T("Voertuigen en gadgets", "Vehicles and gadgets"),
+            (Geometry)FindResource("ObjectsIcon"), "C++ \u00b7 GLB", T("Bibliotheek", "Library"), T("Voertuigen en gadgets", "Vehicles and gadgets"),
             T("Start met een programmeerbaar object of bekijk de voertuigen en gadgets uit jouw spel.",
               "Start with a programmable object or browse vehicles and gadgets from your game."),
             T("Kies een categorie en maak een project in een eigen map.", "Choose a category and create a project in its own folder."),
@@ -197,8 +218,17 @@ public partial class MainWindow
               "Edit the C++ and model, or test a change to an existing gadget."),
             T("Voor de spelcatalogus heb je de bijbehorende installatie nodig.", "The game catalog needs your installed edition."),
             T("Open bibliotheek", "Open library"), true, null));
-        cards.Add(new ExampleCard("newUiWorkshopGuest", "Pulse Workshop", scripts,
-            (Geometry)FindResource("ViewportIcon"), "C++ · WASM", builtIn, "C++ · WASM · PAL + USA",
+        cards.Add(new ExampleCard("newGuest", T("Mijn eerste HUD-bericht", "My first HUD message"), sourceProjects,
+            (Geometry)FindResource("CodeIcon"), "C++ · WASM", sourceLabel, "C++ · WASM · PAL + USA",
+            T("Toon je eigen tekst in het spel. Je krijgt de volledige C++-bron en een eigen manifest.",
+                "Show your own text in the game. Get the full C++ source and your own manifest."),
+            T("Stel je bericht in of bewerk show_message() in src/message.cpp. Volg de aanroep vanuit src/main.cpp.",
+                "Set your message or edit show_message() in src/message.cpp. Follow the call from src/main.cpp."),
+            ShortcutTip("Start met F5. Controleer of je eigen tekst verschijnt.", "Press F5 and look for your message."),
+            T("Vraagt runtime.basic en hud.write aan.", "Requests runtime.basic and hud.write."),
+            T("Eigen project maken…", "Create my project…"), true, null));
+        cards.Add(new ExampleCard("newUiWorkshopGuest", "Pulse Workshop", sourceProjects,
+            (Geometry)FindResource("ViewportIcon"), "C++ · WASM", sourceLabel, "C++ · WASM · PAL + USA",
             T("Maak een interactief menu met een bewegende meter en eigen kleuren.",
                 "Create an interactive menu with an animated meter and custom colors."),
             ShortcutTip("Wijzig Title en Aqua in src/main.cpp. Test met F5 of in de Testwereld.",
@@ -207,14 +237,15 @@ public partial class MainWindow
                 "Hold L3 and tap L1. Choose a row with Up or Down. Change it with Left or Right and confirm."),
             T("Ingebouwd voorbeeld met ui.draw en ui.input. Geen import nodig.",
                 "Built-in example with ui.draw and ui.input. No import needed."),
-            T("Maak voorbeeldproject", "Create example project"), true, null));
-        cards.Add(new ExampleCard("newCameraGuest", T("Dynamische beeldhoek", "Speed camera"), scripts,
-            (Geometry)FindResource("ViewportIcon"), "C++ · WASM", builtIn, "C++ · WASM · PAL + USA",
+            T("Eigen project maken…", "Create my project…"), true, null));
+        cards.Add(new ExampleCard("newCameraGuest", T("Dynamische beeldhoek", "Speed camera"), sourceProjects,
+            (Geometry)FindResource("ViewportIcon"), "C++ · WASM", sourceLabel, "C++ · WASM · PAL + USA",
             T("Verbreed het camerabeeld als de speler sneller beweegt.", "Widen the field of view as the player speeds up."),
             T("Open src/main.cpp en wijzig ExtraDegrees.", "Open src/main.cpp and edit ExtraDegrees."),
             ShortcutTip("Test met F5. Ren en stop om de beeldhoek weer te herstellen.", "Press F5, run and stop to restore the normal view."),
             T("Geen import nodig. Kies een Sly 3-installatie om te testen.", "No import needed. Choose a Sly 3 installation to playtest."),
-            T("Maak voorbeeldproject", "Create example project"), true, null));
+            T("Eigen project maken…", "Create my project…"), true, null));
+        cards.AddRange(IndependentObjectCards(sourceProjects, sourceLabel));
         AddImport("newJetpackGuest", "Survey Jetpack", "Gadgets", "Survey Jetpack",
             T("Wijzig de stuwkracht en het brandstofverbruik in C++.", "Change thrust and fuel consumption in C++."),
             T("Kies het pakket en de projectnaam. Open src/main.cpp en bewerk de vliegcode.",
@@ -231,8 +262,11 @@ public partial class MainWindow
             ShortcutTip("Twee .slyn-projecten. Test met F5 of het dashboard de brandstof toont.",
                 "Two .slyn projects. Press F5 to test the dashboard fuel display."));
 
-        return new BeginnerExamplesWindow(this, T, cards.OrderBy(card => card.Category).ThenBy(card => card.Title).ToArray(),
+        var dialog = new BeginnerExamplesWindow(this, T, cards.OrderBy(card => card.Category == sourceProjects ? 0 : 1)
+            .ThenBy(card => card.Category).ThenBy(card => card.Category == sourceProjects ? "" : card.Title).ToArray(),
             category => (Geometry)FindResource(categoryIcons[category]));
+        ConfigureModGallery(dialog);
+        return dialog;
 
         string? MissingInput(BeginnerExample example)
         {
@@ -255,8 +289,8 @@ public partial class MainWindow
                 T("Import uit .sly3mod", "Import from .sly3mod"), $"{category} · C++ · WebAssembly", description, step,
                 result ?? ShortcutTip("Bouw de mod met Ctrl+Shift+B. Druk op F5 voor Venetië of kies Testwereld voor de oefenvloer.",
                     "Build with Ctrl+Shift+B. Press F5 for Venice or choose Test World for the practice floor."),
-                T($"Origineel {package}-pakket (.sly3mod, formaat v1) voor PAL of USA. SlyForge importeert de assets en voegt de C++-bron toe.",
-                    $"Original {package} package (.sly3mod, format v1) for PAL or USA. SlyForge imports the assets and supplies the C++ source."),
+                T($"Alleen het ondersteunde {package}-voorbeeld (.sly3mod, v1 of v3). De SDK levert de broncode. Gebruik een eigen C++-project om zonder pakket te beginnen.",
+                    $"Only the supported {package} sample (.sly3mod, v1 or v3). The SDK supplies the source. Choose a standalone C++ project to start without a package."),
                 T("Kies pakket…", "Choose package…"), true, null));
         }
     }

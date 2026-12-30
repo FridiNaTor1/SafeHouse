@@ -43,8 +43,13 @@ public partial class RigWorkshop
             AutoCommit();
             var channels = doc.Animation.Clips[index].Channels;
             var preferred = channels.FirstOrDefault(c => c.Node == node && c.Path == kind)
-                ?? channels.FirstOrDefault(c => c.Node == node)
-                ?? channels.FirstOrDefault(c => doc.Bones.Any(b => b.Id == c.Node));
+                ?? channels.FirstOrDefault(c => c.Node == node);
+            if (preferred == null && levelSource?.Bound == true && channels.Length > 0)
+            {
+                var visible = doc.Animation.FirstSkinChannel(doc.Animation.Clips[index]);
+                if (doc.Bones.Any(b => b.Id == visible.Node)) preferred = visible;
+            }
+            preferred ??= channels.FirstOrDefault(c => doc.Bones.Any(b => b.Id == c.Node));
             Refresh(Current with { Clip = index, Time = 0, Node = preferred?.Node ?? node, Kind = preferred?.Path ?? kind },doc);
         });
     }
@@ -121,8 +126,7 @@ public partial class RigWorkshop
         var visible = doc.Bones.Where(BoneMatch).ToArray();
         Bones.ItemsSource = visible;
         Bones.SelectedItem = visible.FirstOrDefault(b => b.Id == node);
-        // A request before load also scrolls the outer panel and hides the clip selector on a short screen.
-        if (IsLoaded && Bones.SelectedIndex >= 8) Bones.ScrollIntoView(Bones.SelectedItem);
+        RevealSelectedBone();
     }
 
     private void SelectedBone(object sender,SelectionChangedEventArgs e)
@@ -135,6 +139,7 @@ public partial class RigWorkshop
             syncing = true;
             try { Bones.SelectedItem = doc.Bones.First(b => b.Id == node); }
             finally { syncing = false; }
+            RevealSelectedBone();
             UpdateTracks();
             Seek(time,Track == null ? ActiveMotion.Channels.FirstOrDefault(c => c.Node == node)?.Path ?? kind : kind);
         });
@@ -195,9 +200,12 @@ public partial class RigWorkshop
             Timeline.InvalidateVisual();
             Kind.SelectedIndex = (int)kind;
             Mode.SelectedIndex = Track?.Step == true ? 1 : 0;
-            Time.Text = ((float)time).ToString("G7",CultureInfo.CurrentCulture);
+            // Go reads this field back and native keys use exact float timestamps.
+            Time.Text = ((float)time).ToString("R",CultureInfo.CurrentCulture);
             ClockLabel.Text = $"{time:0.000} / {ActiveMotion.Duration:0.###} s";
             SetFields(Track?.At(time) ?? doc.Rest(node,kind));
+            if (!playing && nativeMod) RefreshNativeTrack();
+            if (!playing) UpdateKeyRange();
             var index = KeyIndex;
             Delete.IsEnabled = index >= 0 && Track!.Times.Length > 1;
             Ghost.IsEnabled = Ghost.IsChecked == true || (Track != null && time > Track.Times[0]);
@@ -216,26 +224,39 @@ public partial class RigWorkshop
     private string[] displayed = [];
     private void SetFields(Vector4 value)
     {
+        turnPreview = null;
         var axes = kind == PathKind.Rotation ? RigWorkshopDocument.Degrees(value) : value;
         displayed = [Format(axes.X),Format(axes.Y),Format(axes.Z)];
         AxisX.Text = displayed[0]; AxisY.Text = displayed[1]; AxisZ.Text = displayed[2];
-        static string Format(float f) => f.ToString("G6",CultureInfo.CurrentCulture);
+        // Editing one axis reads all three. Keep untouched components bit-exact.
+        static string Format(float f) => f.ToString("R",CultureInfo.CurrentCulture);
     }
 
     private Vector4 ReadValue()
     {
         if (AxisX.Text == displayed[0] && AxisY.Text == displayed[1] && AxisZ.Text == displayed[2])
-            return Track?.At(time) ?? doc.Rest(node,kind);
+            return turnPreview ?? Track?.At(time) ?? doc.Rest(node,kind);
         var value = new Vector4(ReadNumber(AxisX),ReadNumber(AxisY),ReadNumber(AxisZ),0);
         return kind == PathKind.Rotation ? RigWorkshopDocument.FromDegrees(value) : value;
     }
 
     private void WriteKey(object sender,RoutedEventArgs e) => Guard(SetKey);
+    // Saving or starting playback must not turn a manual preview into a hidden key.
+    private void ResolvePendingPose()
+    {
+        if (!pending) return;
+        if (AutoKey.IsChecked != true)
+            throw new InvalidDataException(T("Leg je voorbeeld eerst vast met I of annuleer met Esc.",
+                "Set the pending preview with I or cancel it with Esc."));
+        SetKey();
+    }
+
     private void SetKey()
     {
         Stop();
+        if (ReadOnlyMotion) { Note(MotionTarget.Text); return; }
         var value = ReadValue();
-        Change(doc.SetKey(clipIndex,node,kind,(float)time,value,Mode.SelectedIndex == 1),at:(float)time);
+        Change(doc.SetKey(clipIndex,node,kind,(float)time,value,Mode.SelectedIndex == 1,(float)Timeline.KeyRadius),at:(float)time);
     }
     private void DeleteKey(object sender,RoutedEventArgs e) => Guard(() =>
     {
@@ -309,7 +330,7 @@ public partial class RigWorkshop
     private void TogglePlay(object sender,RoutedEventArgs e) => Guard(() =>
     {
         if (timer.IsEnabled) { Stop(); return; }
-        if (pending) SetKey();
+        ResolvePendingPose();
         playedFrom = time >= ActiveMotion.Duration ? 0 : time;
         clock.Restart();
         timer.Start();
@@ -325,6 +346,13 @@ public partial class RigWorkshop
 
     private void KeyCommand(object sender,KeyEventArgs e)
     {
+        if (switchingClip != null)
+        {
+            if (e.Key == Key.Escape) switchingClip.Cancel();
+            e.Handled = true;
+            return;
+        }
+        if (JointDragKey(e)) { e.Handled = true; return; }
         if (exportingMotion != null)
         {
             if (e.Key == Key.Escape) exportingMotion.Cancel();
@@ -342,9 +370,15 @@ public partial class RigWorkshop
             }
             else return;
         }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O && OpenButton.IsVisible) OpenFile(OpenButton,e);
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.J)
+        {
+            FindBone.BringIntoView();
+            FindBone.Focus();
+            FindBone.SelectAll();
+        }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F) ShowLibrary(Library,e);
-        else if (e.Key == Key.S && (Keyboard.Modifiers & ModifierKeys.Control) != 0 && levelSource?.Mod != null)
-            ExportMotion(SaveMotionMod,e);
+        else if (HandleMotionProjectKey(e.Key, Keyboard.Modifiers)) { }
         else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S) ExportModel(Export,e);
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S) Commit(SaveProject.IsVisible ? SaveProject : Save,e);
         else if (e.Key == Key.Escape && Timeline.IsMouseCaptured) Timeline.ReleaseMouseCapture();

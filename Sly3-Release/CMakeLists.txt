@@ -96,11 +96,13 @@ if(SLY_RUNTIME)
   if(SLY_RUNTIME_BEHAVIOR)
     include("${CMAKE_CURRENT_SOURCE_DIR}/runtime/command_sources.cmake")
     target_sources(Sly3-Release PRIVATE ${sly3_command_sources})
-    set(sly3_behavior_sources ${sly3_command_sources} po.cpp cheat.cpp frontend.cpp game/task3.cpp hudwidget.cpp render.cpp emitter.cpp gl.cpp modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp game/ship3.cpp mod_vehicle_appearance.cpp
+    set(sly3_behavior_sources ${sly3_command_sources} po.cpp cheat.cpp frontend.cpp game/task3.cpp hudwidget.cpp screenrt.cpp render.cpp emitter.cpp gl.cpp modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp game/ship3.cpp mod_vehicle_appearance.cpp
+        damage.cpp jump.cpp water.cpp
         mod_vehicle_driver.cpp mod_vehicle_feedback.cpp mod_vehicle_headlights.cpp mod_vehicle_menu.cpp
+        mod_vehicle_ragdoll.cpp
         mod_vehicle_scale.cpp vehicle_host.cpp mod_test_object.cpp mod_test_world.cpp mod_test_world_floor.cpp mod_test_water.cpp
         mod_test_objects.cpp mod_test_inventory.cpp pcinput.cpp hudwidget.cpp)
-    set_property(SOURCE main.cpp disc.cpp game.cpp mark.cpp debugmenu.cpp modlua.cpp modgadget.cpp shop.cpp modloader.cpp runtime/game_host.cpp ${sly3_behavior_sources}
+    set_property(SOURCE main.cpp disc.cpp game.cpp mark.cpp debugmenu.cpp menu.cpp modlua.cpp modgadget.cpp shop.cpp modloader.cpp runtime/game_host.cpp ${sly3_behavior_sources}
                  APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_BEHAVIOR=1)
   endif()
 endif()
@@ -192,6 +194,9 @@ else()
   set(sly3n_vulkan_default OFF)
 endif()
 option(SLY3_VULKAN "Sly 3's Vulkan renderer (needs glslangValidator and Python 3 at build time)" ${sly3n_vulkan_default})
+if(ANDROID)
+  set(SLY3_ANDROID_SHADERC OFF CACHE INTERNAL "Sly 3 links the Android NDK shader compiler")
+endif()
 if(SLY3_VULKAN)
   find_program(SLY3N_GLSLANG NAMES glslangValidator glslang)
   find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -206,6 +211,20 @@ if(SLY3_VULKAN)
                    "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders.cpp")
     target_include_directories(Sly3-Release PRIVATE "${CANE_ROOT}/platform/vulkan")
     target_compile_definitions(Sly3-Release PRIVATE CANE_VULKAN=1)
+    if(ANDROID AND SLY_RUNTIME_BEHAVIOR)
+      # Host glslang builds the fixed shader table. Approved user effects need
+      # an on-device compiler with the game's ABI and shared C++ runtime.
+      set(shaderc_archive "${CANE_ANDROID_DEPENDENCY_ROOT}/lib/libshaderc_combined.a")
+      if(NOT EXISTS "${shaderc_archive}" OR NOT EXISTS "${CANE_ANDROID_DEPENDENCY_ROOT}/include/shaderc/shaderc.h")
+        message(FATAL_ERROR "Run scripts/android/bootstrap-dependencies.py --abi ${ANDROID_ABI} to build the NDK shader compiler")
+      endif()
+      target_include_directories(Sly3-Release PRIVATE "${CANE_ANDROID_DEPENDENCY_ROOT}/include")
+      target_link_libraries(Sly3-Release PRIVATE "${shaderc_archive}" log)
+      target_link_options(Sly3-Release PRIVATE "LINKER:--exclude-libs,libshaderc_combined.a")
+      target_compile_definitions(Sly3-Release PRIVATE SLY3_ANDROID_SHADERC=1)
+      set(SLY3_ANDROID_SHADERC ON CACHE INTERNAL "Sly 3 links the Android NDK shader compiler")
+      message(STATUS "Sly 3: Android Vulkan shader packs enabled with static shaderc (${ANDROID_ABI})")
+    endif()
     message(STATUS "Sly 3: Vulkan renderer on (${SLY3N_GLSLANG})")
   else()
     message(WARNING "Sly 3: no glslangValidator or Python 3: built without the Vulkan renderer (OpenGL only)")
@@ -401,6 +420,10 @@ if(SLY3_SDK_EDITOR_MODULE)
   set(slyforge_notice_destinations
     THIRD_PARTY_NOTICES.md ffmpeg/LICENSE.txt ffmpeg/COPYING.LGPLv2.1 ffmpeg/BUILD-CONFIGURATION.txt
     sdl2/LICENSE.txt faudio/LICENSE glfw/LICENSE.md)
+  if(EXISTS "${CANE_FFMPEG_ROOT}/COPYING.libopus.txt")
+    list(APPEND slyforge_notices "${CANE_FFMPEG_ROOT}/COPYING.libopus.txt")
+    list(APPEND slyforge_notice_destinations ffmpeg/COPYING.libopus.txt)
+  endif()
   if(CANE_MINGW_ROOT)
     list(APPEND slyforge_notices "${CANE_MINGW_ROOT}/LICENSE.TXT")
     list(APPEND slyforge_notice_destinations llvm-mingw/LICENSE.TXT)

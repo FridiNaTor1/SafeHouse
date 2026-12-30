@@ -25,6 +25,7 @@
 #include "cm.h"
 #include "detect.h"
 #include "guard.h"
+#include "vehicle.h"
 #include "nav.h"
 #include "so.h"
 #include "sw.h"
@@ -419,6 +420,9 @@ ACTIONOBJ* PactionSelect(GUARD* pg, LO* ptarget, TARGETREC* pgate)
         {
             // the line from the guard to the target through the solid entries (0x20FAA0 with the filter 0x175820:
             // not bit 48, not a stepping object's own; with +0x74 not the class-0x62 objects): a hit nearer than +0x6C
+            // The RC car's centre is inside its own solid chassis. Match the
+            // detector's visibility test for the driven mission car only.
+            const LO* rcRoot = FDrivingMissionRcCar3(ptarget) ? PloRoot(ptarget) : nullptr;
             const glm::vec3 mn = glm::min(posG, posT), mx = glm::max(posG, posT);
             std::vector<SOE*> apsoe;
             for (OXA* poxa : g_physw.apoxaActive)
@@ -429,6 +433,7 @@ ACTIONOBJ* PactionSelect(GUARD* pg, LO* ptarget, TARGETREC* pgate)
                 for (SOE* psoe : poxa->apsoe)
                 {
                     if (psoe->f48 || !psoe->palo) continue;
+                    if (rcRoot && PloRoot(psoe->palo) == rcRoot) continue;
                     if (pa->f74 && FCidDerivedFrom(psoe->palo->Cid(), S3CID(0x62))) continue;
                     if (FCidDerivedFrom(psoe->palo->Cid(), S3CID(0x33))) continue;
                     if (apsoe.size() < 0x100) apsoe.push_back(psoe);

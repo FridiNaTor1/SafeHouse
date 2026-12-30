@@ -25,6 +25,7 @@
 #include "skipcut.h"
 #include "debugmenu.h"
 #include "remappage.h"
+#include "graphics_pause.h"
 #include "pccharacter.h"
 #include "modcharacter3.h"
 #include "outfit3.h"
@@ -122,8 +123,13 @@ extern uint32_t g_uRandState;  // xfmath.cpp
 #include "mod_atmosphere_native_water.h"
 #include "runtime/guest_atmosphere.h"
 #include <optional>
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 #include "shader_engine.h"
+#ifdef _WIN32
+#include "shader_live_menu.h"
+#include "shader_studio_test.h"
+int ShaderStudioSelfTest(const std::string& path) { return slyforge::packs::selfTest(path); }
+#endif
 #endif
 #endif
 #include "mod_vehicle_appearance.h"
@@ -179,6 +185,7 @@ const char* SzConvertWorldName(int iwrec);   // convert.cpp
 #include "sea_loading.h"
 #include "sea_intro_approved.h"
 #include "studio_viewport.h"
+#include "shader_live_camera.h"
 #endif
 #ifndef CLOCK_THREAD_CPUTIME_ID
 #define CLOCK_THREAD_CPUTIME_ID 3   // (newlib on the Switch: the FPS log's thread CPU column; clock_gettime fails for it)
@@ -1204,9 +1211,12 @@ int RunGame(const GAMEOPTS& go)
     }
     embeddedTest = studioView.requested();
 #endif
+    // Respect the player's texture streaming setting in the game window.
+    // Keep deterministic captures and the live editor synchronous.
+    AllowTextureModStreaming(fWindow && !embeddedTest);
     bool needsAtmosphere = false;
 #ifdef SLY_RUNTIME_BEHAVIOR
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     slyforge::packs::Effect shaderPacks;
     shaderPacks.start();
     const int canalRecord = g_disc.IworldFromName("v_canal");
@@ -1237,11 +1247,17 @@ int RunGame(const GAMEOPTS& go)
     for (const auto& entry : atmospheres) needsAtmosphere |= entry.enabled();
     slyforge::shaderOptionsAvailable = needsAtmosphere;
     std::array<slyforge::Atmosphere, sly3::CWORLD> adjusted;
+    const auto atmosphereLimits = [] {
+        const auto& p = sly3::quality::limits;
+        return std::array<int, 4>{p.reflections, p.fog, p.clouds, p.foam};
+    };
+    auto limitsAtLastDraw = atmosphereLimits();
     auto optionsAtLastDraw = slyforge::shaderOptions;
     auto refreshProfiles = [&]() {
         for (size_t i = 0; i < adjusted.size(); ++i)
             adjusted[i] = slyforge::applyShaderOptions(atmospheres[i]);
         optionsAtLastDraw = slyforge::shaderOptions;
+        limitsAtLastDraw = atmosphereLimits();
     };
     if (needsAtmosphere) refreshProfiles();
     int lastAtmosphere = -1;
@@ -2869,7 +2885,13 @@ int RunGame(const GAMEOPTS& go)
                 }
                 scene.nForeground = s_fAnyForeground ? 1 : 0;
             }
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+            const auto beforeGadget = scene.aglobset.size();
+#endif
             const sly3::GadgetAttachmentDrawScope drawGadgetAttachment(scene, apalo, psw.get());
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+            const auto afterGadget = scene.aglobset.size();
+#endif
             const sly3::ModVehicleAppearanceDrawScope drawVehicleAppearances(scene, apalo, psw.get());
 #ifdef SLY_RUNTIME_BEHAVIOR
             const slyforge::TestObjectDrawScope drawTestObject(scene, psw.get(), apalo);
@@ -2959,6 +2981,14 @@ int RunGame(const GAMEOPTS& go)
                 if (go.fModTestWorld && sly3::FModTestWorld(psw.get()))
                     sly3::ApplyModTestCamera(psw.get(), cam);
             }
+#if defined(_WIN32)
+            // Only the main view can borrow the actor's eyes. The authored
+            // camera above remains authoritative for simulation and input.
+            slyforge::live::view::Visibility visibility(scene);
+            slyforge::live::view::apply(psw.get(), cam, nativeCamera, scene, apalo, visibility,
+                beforeGadget, afterGadget, fFreeCam || (fWindow && vr::FActive()) ||
+                !go.cameraRam.empty() || !go.camera.empty() || std::getenv("SLY3_CAMAT"));
+#endif
 #endif
             // Align glare and shaft cross-sections with the final view, including
             // the editor camera, while light origins stay on the authored lenses.
@@ -3187,7 +3217,8 @@ int RunGame(const GAMEOPTS& go)
                     const slyforge::Atmosphere* guestProfile = nullptr;
                     std::optional<slyforge::Atmosphere> guestEffect;
                     if (record >= 0 && record < sly3::CWORLD) {
-                        if (optionsAtLastDraw != slyforge::shaderOptions) refreshProfiles();
+                        if (optionsAtLastDraw != slyforge::shaderOptions || limitsAtLastDraw != atmosphereLimits())
+                            refreshProfiles();
                         // A fresh Studio preview wins over every installed package. A
                         // stopped or revoked module must drop its override on this frame.
                         if (designRecord < 0 && record != previewRecord)
@@ -3197,14 +3228,35 @@ int RunGame(const GAMEOPTS& go)
                             psw ? psw->serial : 0, scene, apalo, cam, profiles.specified[record] || guestProfile);
                     }
 #endif
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
                     shaderPacks.prepare();
+                    // Track submitted water independently of sky/atmosphere overrides.
+                    // Vehicle and synthetic previews have no disc-world surfaces.
+                    const int surfaceRecord = g_transition.iwrecCur;
+                    const bool worldSurfaces = !go.fModTestWorld && !go.fVehicleAppearancePlaytest &&
+                        !go.fVehicleSpawnPlaytest;
+                    shaderPacks.beginSurfaces(worldSurfaces && !g_transition.fPending &&
+                        g_transition.fWorldDataLoaded && surfaceRecord>0 && surfaceRecord<sly3::CWORLD && psw,surfaceRecord,
+                        g_cm.ccpr > 0 && g_cm.acpr[0].pcplcy == &g_cmpolicies.cprecon);
+                    shaderPacks.armView(cam,!g_transition.fPending);
+                    // Use the same placement indices and SKY class as PlaceSkiesAtCamera.
+                    if(auto& v=slyforge::packs::projection::mainView; v.sky.target) {
+                        for(size_t i=0;i<scene.aglobset.size() && i<apalo.size();++i)
+                            if(apalo[i] && apalo[i]->Cid()==S3CID(0x61) && !apalo[i]->axf.empty())
+                                v.addSky(&scene.aglobset[i]);
+                        shaderPacks.orientMaterials(!(effect && effect->enabled()) && !guestProfile &&
+                            (record<0 || record>=sly3::CWORLD || !profiles.specified[record]) &&
+                            previewRecord!=g_transition.iwrecCur);
+                    }
 #endif
                     {
 #ifdef SLY_RUNTIME_BEHAVIOR
                         const slyforge::native_water::Pass::Mask mask{guestWater, scene};
 #endif
                         RenderScene(scene, cam, opts);
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+                        slyforge::packs::water::frame.active = false;
+#endif
                     }
 #ifdef SLY_RUNTIME_BEHAVIOR
                     if (effect && effect->enabled()) {
@@ -3220,7 +3272,7 @@ int RunGame(const GAMEOPTS& go)
                                         int(effect->sky), int(effect->water), int(effect->moon), int(effect->fog), effect->post.exposure);
                     }
                     lastAtmosphere = record;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
                     if (!g_transition.fPending) {
                         // Explicit Studio settings, including a disabled effect, override
                         // the optional Canal preset. Never reuse that preset on another map.
@@ -3228,7 +3280,15 @@ int RunGame(const GAMEOPTS& go)
                             canalRecord > 0 && canalRecord < sly3::CWORLD && g_transition.iwrecCur == canalRecord &&
                             !profiles.specified[canalRecord] && previewRecord != canalRecord &&
                             !guestProfile && !(effect && effect->enabled());
-                        shaderPacks.draw(cam,g_clock.t,canal ? &scene : nullptr);
+                        const bool freeAir=!(effect && effect->enabled()) && !guestProfile &&
+                            (record<0 || record>=sly3::CWORLD || !profiles.specified[record]) &&
+                            previewRecord!=g_transition.iwrecCur;
+                        const int live=g_transition.iwrecCur;
+                        const bool levelWater=worldSurfaces && g_transition.fWorldDataLoaded &&
+                            live>0 && live<sly3::CWORLD && psw &&
+                            (shaderPacks.hasDrawnWater() || (freeAir && !profiles.specified[live]));
+                        shaderPacks.draw(cam,g_clock.t,canal ? &scene : nullptr,psw ? psw->serial : 0,
+                                         nullptr,0,&scene,live,freeAir,levelWater);
                     }
 #endif
 #endif
@@ -3256,6 +3316,10 @@ int RunGame(const GAMEOPTS& go)
                 galleon3::DrawMenu(g_gl.renderWidth, g_gl.renderHeight);   // (galleon3.h: the Galleon Duel's players row)
                 hackmp3::DrawMenu(g_gl.renderWidth, g_gl.renderHeight);   // (hackmp3.h: the Hackathon's players row)
                 DrawRemapOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (remappage.h: the Remap page over the pause menu)
+                DrawGraphicsPause(g_gl.renderWidth, g_gl.renderHeight);
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+                DrawShaderStudioOverlay(g_gl.renderWidth, g_gl.renderHeight);
+#endif
                 DrawDebugOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (debugmenu.h: the debug menu over all; Debug keys only)
                 DrawSpeedrun(g_gl.renderWidth, g_gl.renderHeight);       // (speedrun.h: speedrunner mode's timer)
                 g_fHudAlphaLayer = false;
@@ -3405,7 +3469,7 @@ int RunGame(const GAMEOPTS& go)
     vr::Shutdown();
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (fDraws && needsAtmosphere) slyforge::ReleaseAtmosphere();
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     if (fDraws) shaderPacks.release();
 #endif
 #endif

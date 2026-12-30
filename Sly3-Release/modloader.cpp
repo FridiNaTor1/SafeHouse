@@ -140,6 +140,8 @@ void ModLoader::applyCamera(CAMERA& camera) const { state->host.applyCamera(came
 
 void ModLoader::acceptedGadget(uint32_t item) { GameHost::acceptedGadget(item); }
 bool ModLoader::uiEnabled() { return GameHost::uiEnabled(); }
+std::vector<ArenaCard> ModLoader::arenaGallery() { return GameHost::arenaGallery(); }
+bool ModLoader::openArena(std::string_view id, bool watch) { return GameHost::openArena(id, watch); }
 bool ModLoader::uiModal() { return GameHost::uiModal(); }
 void ModLoader::sampleUi(const ui::Input& input) { GameHost::sampleUi(input); }
 void ModLoader::drawUi(void (*draw)(const ui::Canvas&)) { GameHost::drawUi(draw); }

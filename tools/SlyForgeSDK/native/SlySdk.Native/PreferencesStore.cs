@@ -21,12 +21,13 @@ internal sealed class Settings
     public string? NativeCMakeSourceDirectory { get; set; }
     public string? NativeBuildDirectory { get; set; }
     public string? PalMeshDirectory { get; set; }
+    public string? PersonalObjDirectory { get; set; }
     public string Language { get; set; } = "nl";
     public int FontSize { get; set; } = 12;
     public Dictionary<string, string> Shortcuts { get; set; } = new();
     public Dictionary<string, string[]> ExplorerPins { get; set; } = new();
     public Dictionary<string, int[]> PaneSizes { get; set; } = new();
-    public Dictionary<string, string> PageLayouts { get; set; } = new();
+    public Dictionary<string, string> PageLayouts { get; set; } = new() { ["assets"] = "model", ["textures"] = "material" };
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 

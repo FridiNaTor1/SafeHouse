@@ -29,7 +29,7 @@ public partial class MainWindow : Window
 {
     private const string ScenePath = "data/NativeScene.json";
     private const string TextureMapPath = "data/NativeTexturePack.json";
-    private static readonly string Local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SlyModTools");
+    private static readonly string Local = SafeHouseInstallations.StudioData;
     private static readonly string Assets = Path.Combine(AppContext.BaseDirectory, "Assets");
     private readonly PreferencesStore preferences = new(Local);
     private static readonly string[] ScriptFiles = ["scripts/Mission.lua", "scripts/Preload.lua", "data/Mission.json"];
@@ -83,8 +83,8 @@ public partial class MainWindow : Window
         var assembly = typeof(MainWindow).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
             ?? assembly.GetName().Version!.ToString(3);
-        SdkVersion.Text = $"SlyForge Studio v{version}";
-        WelcomeVersion.Text = $"v{version}";
+        WelcomeVersion.Text = $"v{version}" + (SafeHouseInstallations.PairedRoot is null ? "" : " · Portable");
+        SdkVersion.Text = $"SlyForge Studio {WelcomeVersion.Text}";
         Title = SdkVersion.Text;
         gizmo = new ViewportGizmo(Viewport);
         lua = LoadHighlighting("Lua.xshd");
@@ -109,6 +109,8 @@ public partial class MainWindow : Window
         PreviewKeyDown += (_, e) =>
         {
             if (EditorGame.HandleShortcut(e)) return;
+            if (HandleExplorerFind(e)) return;
+            if (HandleShaderShortcut(e)) return;
             if (TrySceneShortcut(e.Key, Keyboard.Modifiers, e.OriginalSource as DependencyObject, e.IsRepeat))
             {
                 e.Handled = true;
@@ -178,6 +180,12 @@ public partial class MainWindow : Window
         InitializeCppAssistance();
         InitializeRecovery();
         InitializeWorkspaceLayouts();
+        InitializeShaderStage();
+        ShaderPreview.GameSource = () => (activeInstallation, activeWorld, playtestRunning || rayCheck != null);
+        ShaderBackend.SelectionChanged += (_, _) => { if (ShaderEditing) UpdateRayPanel(); };
+        Closed += (_, _) => CancelShaderCheck();
+        Closed += (_, _) => lutPanel?.Reading?.Cancel();
+        Closed += (_, _) => CancelShaderImages();
         AssetCategories.SizeChanged += (_, _) => FitAssetButtons();
         GalleryButtons.SizeChanged += (_, _) => FitAssetButtons();
         Closing += CloseAfterWorldEditor;
@@ -208,6 +216,24 @@ public partial class MainWindow : Window
                     }
                     switch (args[index])
                     {
+                        case "--smoke-shader-studio": await SmokeShaderStudio(output, args.Skip(index + 2).ToArray()); break;
+                        case "--smoke-shader-ray": await SmokeShaderRay(output, args.Skip(index + 2).ToArray()); break;
+                        case "--smoke-shader-f5": await SmokeShaderF5(output, args[index + 2], args[index + 3],
+                            args.Skip(index + 4).Contains("--live-glsl"), args.Skip(index + 4).Contains("--pipeline-v2"),
+                            args.Skip(index + 4).Contains("--save-capture"), args.Skip(index + 4).Contains("--points"),
+                            args.Skip(index + 4).Contains("--ray-query")); break;
+                        case "--smoke-shader-replay": await SmokeShaderReplay(output, args[index + 2]); break;
+                        case "--smoke-shader-position": await SmokeShaderPosition(output, args.Skip(index + 2).ToArray()); break;
+                        case "--smoke-studio-assistant": await SmokeAssistant(output); break;
+                        case "--smoke-shader-cinematic": await SmokeCinematicExample(output); break;
+                        case "--smoke-shader-stage": await SmokeShaderStage(output, args.Skip(index + 2).ToArray()); break;
+                        case "--smoke-shader-explorer": await SmokeShaderExplorer(output); break;
+                        case "--smoke-shader-images": await SmokeShaderImages(output, args.Skip(index + 2).ToArray()); break;
+                        case "--smoke-shader-lut": await SmokeShaderLut(output, args.Skip(index + 2).ToArray()); break;
+                        case "--smoke-shader-capture": await SmokeShaderCapture(output, args[index + 2]); break;
+                        case "--smoke-shader-v2": await SmokeShaderPipeline(output, args.Skip(index + 2).ToArray()); break;
+                        case "--smoke-shader-lights": await SmokeShaderLights(output, args[index + 2]); break;
+                        case "--smoke-shader-shadows": await SmokeShaderShadows(output, args.Skip(index + 2).ToArray()); break;
                         case "--smoke-mesh-access-v1": SmokeMeshAccess(Path.Combine(AppContext.BaseDirectory, "Samples"),output); break;
                         case "--smoke-model-library-v1": await SmokeModelLibrary(output); break;
                         case "--smoke-vehicle-hud-v1": await SmokeVehicleHud(output); break;
@@ -216,6 +242,38 @@ public partial class MainWindow : Window
                         case "--smoke-atmosphere-v1": await SmokeAtmosphere(output); break;
                         case "--smoke-water-light": await SmokeWaterLight(output,args.Skip(index+2).ToArray()); break;
                         case "--smoke-level-shell-v1": await SmokeLevelShell(output); break;
+                        case "--smoke-handbook": await SmokeHandbook(Path.GetFullPath(output)); break;
+                        case "--smoke-component-wizard-v2": await SmokeComponentWizardV2(output); break;
+                        case "--smoke-rig-sources": await SmokeRigSources(output); break;
+                        case "--smoke-rig-sources-game": await SmokeRigSourcesGame(output, args[index + 2]); break;
+                        case "--smoke-mobility": SmokeMobilityStudio(output); break;
+                        case "--smoke-explorer-workbench": await SmokeExplorerWorkbench(output); break;
+                        case "--smoke-rig-drag": await SmokeRigDrag(output); break;
+                        case "--smoke-source-inventory": await SmokeSourceInventory(output, args); break;
+                        case "--smoke-blender-builder": await SmokeBlenderBuilder(output); break;
+                        case "--smoke-mesh-browser-v2": await SmokeMeshBrowserV2(output); break;
+                        case "--smoke-level-picker": await SmokeLevelPicker(output); break;
+                        case "--smoke-mod-library-locations": await SmokeModLibraryLocations(output); break;
+                        case "--smoke-animation-catalog": await SmokeAnimationCatalog(output); break;
+                        case "--smoke-motion-other":
+                            var motionGame = installedGames.First(g => g.Region.Equals(args[index + 2], StringComparison.OrdinalIgnoreCase));
+                            await AnimationOther.Smoke(motionGame, output);
+                            await AnimationOtherWindow.SmokeUi(motionGame, output, motionGame.Region.Equals("USA", StringComparison.OrdinalIgnoreCase));
+                            break;
+                        case "--smoke-project-steps": await SmokeProjectSteps(Path.GetFullPath(output)); break;
+                        case "--smoke-campaign": await SmokeCampaign(output); break;
+                        case "--smoke-universal-home": await SmokeUniversalHome(output); break;
+                        case "--smoke-bentley-routes": await SmokeBentleyRoutes(output); break;
+                        case "--smoke-texture-conflict": await SmokeTextureConflict(output); break;
+                        case "--smoke-scene-tree-contract": SmokeSceneTreeContract(output); break;
+                        case "--smoke-logic-backend": await LogicSmoke.Run(output); break;
+                        case "--smoke-logic-studio": await SmokeLogicStudio(output, false); break;
+                        case "--smoke-logic-guest": await SmokeLogicStudio(output, true); break;
+                        case "--smoke-rig-span": await SmokeRigSpan(output,args[index + 2],args[index + 3],args[index + 4],args[index + 5]); break;
+                        case "--smoke-logic-vehicle": SmokeLogicVehicle(output); break;
+                        case "--smoke-library-solo": await SmokeSoloLibrary(output, args[index+2], args[index+3]); break;
+                        case "--smoke-editor-input": await SmokeEditorPlayInput(output,args); break;
+                        case "--smoke-model-blank-v1": await SmokeBlankModelBuilder(output); break;
                         case "--smoke-editor-play": await SmokeEditorPlay(output,args); break;
                         case "--smoke-actor-v1": await SmokeActorV1(output); break;
                         case "--smoke-ide-v1": await SmokeIdeV1(output); break;
@@ -265,6 +323,7 @@ public partial class MainWindow : Window
                         case "--smoke-native-world-snapshot": await SmokeNativeWorldSnapshot(output, args[index + 2], args[index + 3], args[index + 4]); break;
                         case "--smoke-native-world-view": await SmokeNativeWorldView(output, args[index + 2]); break;
                         case "--smoke-project-creation": await SmokeProjectCreation(output); break;
+                        case "--smoke-examples-v2": await SmokeExamplesV2(Path.GetFullPath(output)); break;
                         case "--smoke-beginner-examples": await SmokeBeginnerExamples(output); break;
                         case "--smoke-hello-world": await SmokeHelloWorld(output); break;
                         case "--smoke-guest-library-play":
@@ -378,6 +437,15 @@ public partial class MainWindow : Window
         switch (action)
         {
             case "explorer-api": OpenGameApi(this, new RoutedEventArgs()); break;
+            case "shader-lab": OpenShaderLab(); break;
+            case "shader-studio": OpenShaderWorkspace(); break;
+            case "new-shader": OpenQuickStart(QuickGoal.Shader); break;
+            case "blank-sdk": OpenQuickStart(QuickGoal.Code); break;
+            case "blank-project": OpenQuickStart(QuickGoal.Blank); break;
+            case "mobility-studio": OpenMobilityStudio(); break;
+            case "logic-studio": OpenLogicStudio(); break;
+            case "campaign-studio": OpenCampaignStudio(); break;
+            case "shader-project": OpenText(GuestShaders.Fragment); break;
             case "guestDependencies": EditGuestDependencies(); break;
             case "guestLibrary": OpenGuestLibrary(); break;
             case "platform-mode": TogglePlatformMode(); break;
@@ -563,6 +631,8 @@ public partial class MainWindow : Window
     {
         if (current == "worlds" && page == "worlds") return;
         var previousPage = current;
+        if (InAssetLibrary && previousPage != page) StopGameBrowser();
+        if (previousPage == "scripts" && page != "scripts") CancelShaderCheck();
         textureInventoryRequest?.Cancel();
         if (previousPage == "assets" && page == "textures" && AssetTiles.SelectedItem is BrowserItem { FromProject: true } mesh)
             textureModelPath = mesh.Value;
@@ -580,6 +650,7 @@ public partial class MainWindow : Window
         gizmo.Detach();
         if (page == "home" && previousPage != "home") lastWorkspace = previousPage;
         current = page;
+        if (previousPage == "scripts" && page != previousPage) LimitShaderConsole(false);
         if (previousPage == "assets" && page != "assets") RefreshPoseTarget();
         UpdateToolbarSelection();
         if (previousPage != page) LeaveWorkspaceLayout();
@@ -741,6 +812,7 @@ public partial class MainWindow : Window
         project = ProjectArchive.Create(name, author, "");
         if (!inspectorPid.HasValue) OutputPane.ResetInspection();
         projectSession++;
+        ResetAiProject();
         textureModelPath = null;
         ResetOverviewActivity();
         ResetScriptDocuments();
@@ -789,6 +861,7 @@ public partial class MainWindow : Window
         {
             var extension = export ? ".sly3mod" : ".slyn";
             var picker = new SaveFileDialog { Filter = export ? "Sly 3 mod|*.sly3mod" : T("Sly SDK-project|*.slyn", "Sly SDK project|*.slyn"), FileName = SafeName(project.Name) + extension, DefaultExt = extension, AddExtension = true };
+            PortableProjects.Configure(picker);
             if (picker.ShowDialog(this) != true) return;
             path = picker.FileName;
         }
@@ -823,6 +896,8 @@ public partial class MainWindow : Window
 
     private void Open(string file)
     {
+        if (TryOpenLogicProject(file)) return;
+        if (TryOpenCampaignProject(file)) return;
         if (!LeavePlatformMode()) return;
         var disk = ProjectDisk.Open(file, name =>
         {
@@ -830,9 +905,11 @@ public partial class MainWindow : Window
                 Title = T($"Kies waar SlyForge een bewerkbare kopie maakt in de map {name}.",
                           $"Choose where to create an editable copy in the {name} folder.")
             };
+            PortableProjects.Configure(dialog);
             return dialog.ShowDialog(this) == true ? dialog.FolderName : null;
         });
         if (disk == null) return;
+        if (TryOpenMotionProject(disk)) return;
         var editable = file.EndsWith(".slyn", StringComparison.OrdinalIgnoreCase);
         ActivateProject(disk.Archive, editable ? disk.PathName : null, disk.Session, disk.Guest,
             editable ? disk.Revision : null, editable && disk.Session.NeedsMigration, null);
@@ -850,6 +927,7 @@ public partial class MainWindow : Window
         guestWorkspace = workspace;
         if (!inspectorPid.HasValue) OutputPane.ResetInspection();
         projectSession++;
+        ResetAiProject();
         ResetOverviewActivity();
         ResetScriptDocuments();
         worldEdits = edits;
@@ -940,90 +1018,7 @@ public partial class MainWindow : Window
         {
             PrepareExplorer();
             ProjectTree.Items.Clear();
-            var root = ExplorerNode(project?.Name ?? "Project", "ExplorerLayerIcon", IsGuestProject ? "overview" : null,
-                projectPath, "AccentHover");
-            ExplorerGroupHeader(root, project == null ? "" : string.Join(" / ", project.Regions.Select(r => r == "Europe" ? "PAL" : r)));
-            root.IsExpanded = true;
-            var toolRoot = root;
-            TreeViewItem Folder(string label, string icon, ExplorerScope scope, bool expanded=true)
-            {
-                var item = ExplorerNode(label, icon, color: "Muted");
-                TrackFolder(item, icon, expanded);
-                ExplorerGroupHeader(item);
-                scopeGroups[item] = scope;
-                toolRoot.Items.Add(item);
-                return item;
-            }
-
-            if (!IsGuestProject)
-                root.Items.Add(ExplorerNode(T("Projectoverzicht", "Project overview"), "OverviewIcon", "overview"));
-            if (IsJetpackProject) toolRoot = AddJetpackTree(root);
-            worldTreeFolder = Folder(T("Werelden", "Worlds"), "WorldIcon", ExplorerScope.Worlds, !IsGuestProject);
-            ExplorerGroupHeader(worldTreeFolder, GetWorlds().Count().ToString());
-            worldTreeFolder.Items.Add(ExplorerNode(IsJetpackProject ? T("Losse projectscène", "Separate project scene") : T("Projectscène", "Project scene"), "MeshIcon", "scene",
-                T("Open de scène met je eigen projectmodellen.", "Open the scene with your project models.")));
-            explorerScene = (TreeViewItem)worldTreeFolder.Items[0];
-            TrackFolder(explorerScene, "scene", scene.Count <= 12);
-            if (HasDesignedLevel) worldTreeFolder.Items.Add(ExplorerNode(T("Levelontwerp", "Level Design"), "WorldIcon", "level-design-edit"));
-            var expandLevels = gameLevelsTree?.IsExpanded == true || current == "worlds";
-            gameLevelsTree = ExplorerNode(activeInstallation is { } game
-                ? $"{T("Levels", "Levels")} · {GameLabel(game)}" : ChooseGameFilesLabel,
-                "WorldIcon", activeInstallation is null ? "game-browse" : "browse-worlds",
-                activeInstallation is null ? ChooseGameFilesTip : null);
-            gameLevelsTree.IsExpanded = expandLevels;
-            foreach (var world in GetWorlds())
-            {
-                var level = ExplorerNode(world.Code, "WorldIcon", tooltip: $"{world.Record:D2} · {world.Code}");
-                level.Tag = world;
-                gameLevelsTree.Items.Add(level);
-            }
-            worldTreeFolder.Items.Add(gameLevelsTree);
-            activeLevelBranch = null;
-            UpdateActiveWorldTree();
-
-            var assets = Folder(IsGuestProject ? T("Spelbibliotheek", "Game library") : "Assets", "MeshIcon", ExplorerScope.Assets, !IsGuestProject);
-            assets.Items.Add(ExplorerNode(T("Personages bekijken", "Browse characters"), "CharacterIcon", "characters"));
-            assets.Items.Add(ExplorerNode(T("Modellen bekijken", "Browse models"), "MeshIcon", "assets"));
-            var textureFolder = ExplorerNode(T("Texturen", "Textures"), "TextureIcon", "textures");
-            textureFolder.Items.Add(ExplorerNode(T("Op het model", "On model"), "MeshIcon", "texture-model"));
-            textureFolder.Items.Add(ExplorerNode(T("Eigen texturen", "Mod textures"), "FolderIcon", "texture-mod"));
-            textureFolder.Items.Add(ExplorerNode(T("Spelbibliotheek", "Game library"), "TextureIcon", "texture-game"));
-            assets.Items.Add(textureFolder);
-            explorerAssets = IsGuestProject
-                ? Folder(T("Projectassets", "Project assets"), "ExplorerLayerIcon", ExplorerScope.Assets)
-                : assets;
-            if (IsGuestProject)
-            {
-                toolRoot.Items.Remove(explorerAssets);
-                toolRoot.Items.Insert(0, explorerAssets);
-            }
-            SyncExplorerAssets();
-            var code = Folder(IsGuestProject ? T("Broncode", "Source code") : "Scripts", "CodeIcon", ExplorerScope.Code);
-            code.ContextMenu = ExplorerSourceMenu();
-            var files = ProjectScriptPaths().Concat(ModRuntimeSources().Select(RuntimeSourceKey)).Distinct(StringComparer.Ordinal).ToArray();
-            if (files.Length == 0) code.Items.Add(ExplorerNode(T("Scripteditor", "Script editor"), "CodeIcon", "scripts"));
-            if (IsGuestProject)
-            {
-                var config = Folder(T("Instellingen", "Configuration"), "ExplorerConfigIcon", ExplorerScope.Code);
-                toolRoot.Items.Remove(code);
-                toolRoot.Items.Remove(config);
-                toolRoot.Items.Insert(0, code);
-                toolRoot.Items.Insert(1, config);
-                AddGuestExplorerFiles(code, config, files);
-                var headers = Folder(T("SDK-headers", "SDK Headers"), "ExplorerHeaderIcon", ExplorerScope.Sdk, false);
-                AddExplorerSdk(headers);
-            }
-            else AddExplorerFiles(code, files, true);
-            var docs = Folder(T("Documentatie", "Documentation"), "BookIcon", ExplorerScope.Sdk, !IsGuestProject);
-            if (IsGuestProject)
-                docs.Items.Add(ExplorerNode(T("C++-functies en rechten", "C++ functions and permissions"), "ExplorerShieldIcon", "explorer-runtime", "Runtime.md"));
-            docs.Items.Add(ExplorerNode(T("Aan de slag", "Getting started"), "DocumentIcon", "docs", "SDK.md"));
-            docs.Items.Add(ExplorerNode(T("C/C++-mods (WASM)", "C/C++ mods (WASM)"), "CodeIcon", "help-wasm", "WebAssembly · Wasm.md"));
-            docs.Items.Add(ExplorerNode(T("API-referentie", "API reference"), "DocumentIcon", "help-api", "API.md"));
-            docs.Items.Add(ExplorerNode("Game API…", "SearchIcon", "explorer-api",
-                T("Zoek beschikbare functies en voorbeelden.", "Find available functions and examples.")));
-            ProjectTree.Items.Add(root);
-            RefreshExplorerScope();
+            BuildExplorerTree();
         }
         finally { updatingProjectTree = false; }
         SelectWorkspaceInTree(current);
@@ -1036,10 +1031,10 @@ public partial class MainWindow : Window
     {
         var item = new TreeViewItem
         {
-            Padding = new Thickness(3, 1, 3, 1),
+            Padding = new Thickness(4, 3, 3, 3),
             Header = new ExplorerEntry(label, (Geometry)FindResource(icon), (Brush)FindResource(color))
             {
-                Wrapping = IsGuestProject && label.Length <= 80 ? TextWrapping.Wrap : TextWrapping.NoWrap
+                Wrapping = label.Length <= 96 ? TextWrapping.Wrap : TextWrapping.NoWrap
             },
             HeaderTemplate = (DataTemplate)ProjectTree.FindResource("ExplorerEntry"), Tag = action, ToolTip = tooltip ?? label
         };
@@ -1085,13 +1080,14 @@ public partial class MainWindow : Window
 
     private void NavigateExplorer(TreeViewItem item)
     {
+        if (NavigateShaderExplorer(item)) return;
         if (item.Tag is ExplorerAsset file) Try(() => PreviewExplorerAsset(file.Path));
         else if (item.Tag is SceneItem instance) Try(() => SelectExplorerSceneItem(instance));
         else if (item.Tag is SafeHouseInstallations.World world)
             Try(() => { Show("worlds"); if (activeWorld != world) OpenWorldSelection(world, preferEditor: true); else ShowNativeWorldTab(); });
         else if (item.Tag is "explorer-runtime") Try(() => OpenHelpChapter("Runtime"));
         else if (item.Tag is "help-wasm") Try(() => OpenHelpChapter("Wasm"));
-        else if (item.Tag is string deferred && deferred is "custom-gadgets" or "jetpack-engine" or "explorer-api" or "guestDependencies" or "hud-designer" or "level-design-edit")
+        else if (item.Tag is string deferred && deferred is "new" or "open" or "shader-studio" or "custom-gadgets" or "jetpack-engine" or "explorer-api" or "guestDependencies" or "hud-designer" or "level-design-edit")
         {
             var session = projectSession;
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
@@ -1184,7 +1180,7 @@ public partial class MainWindow : Window
             var previous = AssetTiles.SelectedItem as BrowserItem;
             var matches = FilterAssetRows(query, out var total);
             selecting = true;
-            AssetTiles.ItemsSource = BrowsingOriginalCharacters ? CharacterRows(matches)
+            AssetTiles.ItemsSource = PagedAssetSource ? CharacterRows(matches)
                 : matches.Any(item => item.Vehicle != null) ? new ObservableCollection<BrowserItem>(matches) : matches;
             selecting = false;
             AssetTiles.SelectedItem = matches.FirstOrDefault(item => item.Value == previous?.Value) ?? matches.FirstOrDefault();
@@ -1223,7 +1219,8 @@ public partial class MainWindow : Window
             else if (InAssetLibrary)
             {
                 ClearAssetPreview();
-                if (item.Actor is { } actor) DisplayCharacterSource(item, actor);
+                if (item.Gallery is not null) BeginGamePreview(item);
+                else if (item.Actor is { } actor) DisplayCharacterSource(item, actor);
                 else if (current == "assets") PreviewAsset(item);
                 else LoadTexture(item);
             }
@@ -1288,6 +1285,7 @@ public partial class MainWindow : Window
 
     private void ClearAssetPreview()
     {
+        CancelGameSelection();
         CancelLevelClips();
         UpdateSceneSelectionControls();
         SceneVisual.Content = null;
@@ -1318,7 +1316,8 @@ public partial class MainWindow : Window
         WorkspaceTitle.Text = "Preview";
     }
 
-    private void PreviewAsset(BrowserItem item, bool frame = true, bool announce = true)
+    private void PreviewAsset(BrowserItem item, bool frame = true, bool announce = true,
+        IReadOnlyList<GltfModels.Part>? prepared = null)
     {
         var linked = LinkedTile(item);
         if (linked && (item.Vehicle is not { Parts: not null } link || !CurrentVehicleTile(link)))
@@ -1331,7 +1330,7 @@ public partial class MainWindow : Window
             RefreshRigAnimationVisual();
             return;
         }
-        var parts = ReadAsset(item, collectInfluences: frame);
+        var parts = prepared ?? ReadAsset(item, collectInfluences: frame);
         var wireframe = WireFlag.IsChecked == true ? new Point3DCollection() : null;
         SceneVisual.Content = Render(parts, null, Matrix3D.Identity, wireframe);
         SetWireframe(wireframe);
@@ -1492,7 +1491,7 @@ public partial class MainWindow : Window
         return group;
     }
 
-    private static Brush CreateSurfaceBrush(GltfModels.Part part)
+    internal static Brush CreateSurfaceBrush(GltfModels.Part part)
     {
         if (part.BaseColor is not { } texture) return new SolidColorBrush(part.Color);
         // Keep the entire atlas in UV space regardless of each primitive's coordinate range.
@@ -1560,7 +1559,8 @@ public partial class MainWindow : Window
         if (!ready) return;
         if (GridFlag.IsChecked == true && !Viewport.Children.Contains(WorldGrid)) Viewport.Children.Add(WorldGrid);
         if (GridFlag.IsChecked == false) Viewport.Children.Remove(WorldGrid);
-        if (current == "assets" && AssetTiles.SelectedItem is BrowserItem { Actor: null } item) Try(() => PreviewAsset(item, frame: false));
+        if (current == "assets" && AssetTiles.SelectedItem is BrowserItem { Actor: null } item &&
+            (item.Gallery is null || SceneVisual.Content is not null)) Try(() => PreviewAsset(item, frame: false));
         else if (current == "scene") Try(DrawScene);
     }
 
@@ -1626,9 +1626,9 @@ public partial class MainWindow : Window
         return bitmap;
     }
 
-    private void LoadTexture(BrowserItem item)
+    private void LoadTexture(BrowserItem item, BitmapSource? prepared = null)
     {
-        var bitmap = item.Usage?.Pixels ?? DecodeTexture(item);
+        var bitmap = prepared ?? item.Usage?.Pixels ?? DecodeTexture(item);
         texture = bitmap;
         textureAsset = item;
         UpdateTextureEditControls();
@@ -1785,7 +1785,12 @@ public partial class MainWindow : Window
         var document = file is null ? null : GetScriptDocument(file);
         loadingCode = true;
         var docs = current == "docs";
-        if (!docs) sourcePath = file;
+        if (!docs)
+        {
+            sourcePath = file;
+            // Show("scripts") runs before the first file is known. Tab changes can also stay on this page.
+            if (current == "scripts") UpdateWorkspaceHighlight();
+        }
         var reference = IsRuntimeReference(file) || SdkHeaders.Is(file);
         CodeEditor.IsReadOnly = file is null || reference;
         CodeEditor.WordWrap = wrapSource;
@@ -1810,11 +1815,11 @@ public partial class MainWindow : Window
         ImportScriptButton.Visibility = NewSourceButton.Visibility = docs || checkout || reference ? Visibility.Collapsed : Visibility.Visible;
         InsertButton.Visibility = file is null || glsl || nativeSplice || nativeCpp || gadgetJson || file == GuestWorkspace.Manifest ? Visibility.Collapsed : Visibility.Visible;
         CodeSourceLanguage.Text = docs ? "Markdown" : file is null ? "" : nativeSplice ? "Splice · Sly 3"
-            : glsl ? "GLSL · Shader Studio" : SdkHeaders.Is(file) ? T("C++ · SDK · alleen-lezen", "C++ · SDK · read-only")
+            : file == GuestShaders.Pipeline ? "JSON · Shader Studio" : glsl ? "GLSL · Shader Studio" : SdkHeaders.Is(file) ? T("C++ · SDK · alleen-lezen", "C++ · SDK · read-only")
             : checkout ? T("C++ · SafeHouse-checkout", "C++ · SafeHouse checkout") : nativeCpp ? T("C++ · Projectbron", "C++ · Project source")
             : gadgetJson ? "JSON · SafeHouse Jetpack"
             : file == SafeHouseLuaMods.ProjectSource ? "Lua · SafeHouse API 1" : IsLuaSource(file) ? "Lua 5.2" : "JSON";
-        CodeEditor.SyntaxHighlighting = file is null ? null : glsl ? glslHighlighting : nativeSplice ? splice : nativeCpp
+        CodeEditor.SyntaxHighlighting = file is null ? null : file == GuestShaders.Pipeline ? jsonHighlighting : glsl ? glslHighlighting : nativeSplice ? splice : nativeCpp
             ? cppHighlighting : IsLuaSource(file) ? lua : jsonHighlighting;
         if (!docs)
             ScriptTabItems.ItemsSource = (file is null ? VisibleScriptFiles() : VisibleScriptFiles().Append(file).Distinct(StringComparer.Ordinal))
@@ -1846,7 +1851,6 @@ public partial class MainWindow : Window
             return;
         }
         ApplySourceEdit(sourcePath, CodeEditor.Document);
-        if (GuestShaders.Source(sourcePath)) ClearShaderStatus();
     }
 
     private static IHighlightingDefinition LoadHighlighting(string name)
@@ -2010,7 +2014,7 @@ public partial class MainWindow : Window
         if (ProjectTree.Items[0] is TreeViewItem root)
         {
             var meshes = root.Items.OfType<TreeViewItem>().SelectMany(folder => folder.Items.OfType<TreeViewItem>())
-                .Single(item => (string?)item.Tag == "assets");
+                .Single(item => item.Tag is "assets");
             updatingProjectTree = true;
             meshes.IsSelected = true;
             updatingProjectTree = false;
@@ -2053,6 +2057,7 @@ public partial class MainWindow : Window
         {
             AssetSource.SelectedIndex = 1;
             BrowserQuery.Text = "000daebd420aebeb";
+            await pendingBrowserSelection;
             if (tiles.Items.Count != 1 || !IsGameTexture(textureAsset))
                 throw new InvalidOperationException("De originele gametexture ontbreekt in de SDK-catalogus.");
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
@@ -2157,6 +2162,7 @@ public partial class MainWindow : Window
             if (tiles.Items.Cast<BrowserItem>().FirstOrDefault(IsPalObj) is not { } door)
                 throw new InvalidOperationException("De SDK vindt het oorspronkelijke Venetiaanse OBJ-model niet.");
             tiles.SelectedItem = door;
+            await pendingBrowserSelection;
             var mesh = ReadAsset(door);
             if (mesh.Sum(part => part.Triangles) == 0 || !GalleryAdd.IsEnabled)
                 throw new InvalidOperationException("Een origineel PAL-mesh opent niet of de plaatsknop ontbreekt.");
@@ -2207,7 +2213,11 @@ public partial class MainWindow : Window
         catch (OperationCanceledException issue) { Log(issue.Message); }
         catch (Exception issue) { AppendOutput(issue.Message, OutputLevel.Error, build); }
     }
-    private string? OpenFile(string title, string filter) { var picker = new OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true }; return picker.ShowDialog(this) == true ? picker.FileName : null; }
+    private string? OpenFile(string title, string filter) {
+        var picker = new OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true };
+        PortableProjects.Configure(picker);
+        return picker.ShowDialog(this) == true ? picker.FileName : null;
+    }
     private bool ConfirmClose()
     {
         if (!CanCloseNativeWorld() || !LeavePlatformMode()) return false;
@@ -2224,7 +2234,37 @@ public partial class MainWindow : Window
         return result;
     }
     private static bool IsSmokeArgument(string argument) => argument is "--smoke-actor-v1" or "--smoke-model-studio" ||
-        argument is "--smoke-level-shell-v1" or "--smoke-editor-play" ||
+        argument is "--smoke-shader-shadows" or "--smoke-studio-assistant" ||
+        argument is "--smoke-rig-drag" ||
+        argument is "--smoke-source-inventory" ||
+        argument is "--smoke-blender-builder" ||
+        argument is "--smoke-mesh-browser-v2" ||
+        argument is "--smoke-level-picker" ||
+        argument is "--smoke-mod-library-locations" ||
+        argument is "--smoke-animation-catalog" ||
+        argument is "--smoke-motion-other" ||
+        argument is "--smoke-project-steps" ||
+        argument is "--smoke-campaign" ||
+        argument is "--smoke-universal-home" ||
+        argument is "--smoke-bentley-routes" ||
+        argument is "--smoke-texture-conflict" ||
+        argument is "--smoke-scene-tree-contract" ||
+        argument is "--smoke-logic-backend" ||
+        argument is "--smoke-logic-studio" ||
+        argument is "--smoke-logic-guest" ||
+        argument is "--smoke-rig-span" ||
+        argument is "--smoke-logic-vehicle" ||
+        argument is "--smoke-library-solo" ||
+        argument is "--smoke-handbook" ||
+        argument is "--smoke-component-wizard-v2" ||
+        argument is "--smoke-rig-sources" ||
+        argument is "--smoke-rig-sources-game" ||
+        argument is "--smoke-mobility" ||
+        argument is "--smoke-explorer-workbench" ||
+        argument is "--smoke-shader-ray" ||
+        argument is "--smoke-shader-lut" or "--smoke-shader-images" or "--smoke-shader-explorer" or "--smoke-shader-stage" ||
+        argument is "--smoke-shader-studio" or "--smoke-shader-f5" or "--smoke-shader-capture" or "--smoke-shader-v2" or "--smoke-shader-lights" or "--smoke-shader-replay" or "--smoke-shader-position" or "--smoke-shader-cinematic" ||
+        argument is "--smoke-level-shell-v1" or "--smoke-editor-play" or "--smoke-editor-input" or "--smoke-model-blank-v1" ||
         argument is "--smoke-atmosphere-v1" or "--smoke-water-light" ||
         argument is "--smoke-level-clips-v1" ||
         argument is "--smoke-model-inspector-v1" ||
@@ -2239,7 +2279,7 @@ public partial class MainWindow : Window
             or "--smoke-native-world-snapshot" or "--smoke-native-world-view" or "--smoke-project-creation" or "--smoke-explorer" or "--smoke-authoring" or "--smoke-stock-gadget"
             or "--smoke-custom-gadgets" or "--smoke-jetpack-workspace" or "--smoke-value-forms" or "--smoke-jetpack-walkthrough" or "--smoke-player-model" or "--smoke-rig-playtest"
             or "--smoke-texture-adjustments"
-            or "--smoke-beginner-examples" or "--smoke-hello-world";
+            or "--smoke-examples-v2" or "--smoke-beginner-examples" or "--smoke-hello-world";
     private static bool IsSmokeTest() => Environment.GetCommandLineArgs().Any(IsSmokeArgument);
     private void WriteSettings()
     {
@@ -2251,6 +2291,7 @@ public partial class MainWindow : Window
     private void ApplyPreferences()
     {
         FontSize = settings.FontSize; CodeEditor.FontSize = settings.FontSize + 1;
+        ApplyExplorerTypography();
         FitAssetButtons();
         if (uiLanguage == settings.Language) return;
         uiLanguage = settings.Language;
@@ -2320,6 +2361,9 @@ public partial class MainWindow : Window
     {
         public string Description => Usage is null ? Label : string.Join("\n", Usage.Users.Select(u => u.Label));
         public bool IsSourceRecord => Actor is not null;
+        public GameTile? Gallery { get; init; }
+        private readonly ImageSource? originalThumbnail = Thumbnail;
+        public ImageSource? Thumbnail { get => Gallery?.Image ?? originalThumbnail; init => originalThumbnail = value; }
     }
     private sealed record AssetFact(string Label, string Value);
     private sealed record Placement(double X, double Y, double Z, double Rotation, double Scale);

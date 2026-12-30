@@ -1,24 +1,30 @@
-# Wat wil je maken?
+# Maak je eerste mod
 
-Kies vóór je eerste test **PAL** of **USA** bij **Start → Gamegegevens**. Is de lijst leeg? Kies de uitgepakte map met `extraction_manifest.json`.
+**Voor je speelt** — Kies **PAL** of **USA** bij **Start → Gamegegevens**. Is de lijst leeg? Kies de uitgepakte map met `extraction_manifest.json`. Je kunt de HUD alvast bekijken zonder de game te starten.
 
-## Een C++-mod uit onderdelen bouwen
+## Maak een snelheidsmeter die op beweging reageert
 
-1. Kies **Start → Projectbouwer**. Combineer de snelheidsmeter met een welkomstbericht. De lijst met benodigde rechten verandert mee. Geef je mod een eigen naam en kies een vrije doelmap.
-2. Ga naar **Projectoverzicht → Code openen**. In `src/main.cpp` zie je de aanroepen van de onderdelen. Volg een functie met **F12** of open de bestanden onder `src` en `include`. Afstand, snelheid, hoogte en camera delen een bewegingsmeting.
-3. Kies **Events koppelen** om een C++-functie toe te voegen. Controleer het voorbeeld en bouw met **Ctrl+Shift+B**. Controleer de voorgestelde rechten en bouw opnieuw na het toepassen.
-4. Kies **Live ontwikkelen** voor een zelfstandige test of **F5** voor de gekozen speeltest. Gebruik **Projectoverzicht → Releasebeheer** om de mod te delen.
+1. Open **HUD en camera**. Kies **Snelheidsmeter**. Wissel tussen **Stilstaan** en **Rennen** en vergelijk de waarden. Het voorbeeld gebruikt gesimuleerde beweging.
+2. Bekijk de rechten. De meter leest de speler en het bijbehorende object via `player.read` en `entity.read`. Hij tekent de meter met `ui.draw`. Je kunt de camera uit laten.
+3. Vul een naam en auteur in. Kies de bovenliggende map. Studio maakt een projectmap met bewerkbare bronbestanden. Volg in `src/main.cpp` een functie met **F12** om te zien waar de snelheid vandaan komt.
+4. Sla op, bouw met **Ctrl+Shift+B** en controleer het buildlog. Start de gekozen speeltest met **F5**. Controleer de rechten voordat je doorgaat. Sta stil, ren en stop. De snelheid hoort mee te stijgen en te dalen.
 
-Met **Ctrl+K** zoek je op gereedschapsnaam. Open de C++-voorbeelden voor een bewerkbaar voorbeeld. Gebruik **Modbibliotheek** om een speelbaar pakket te installeren. Een gecompileerd WASM-bestand bevat geen bewerkbare C++-broncode.
+**Blijft de meter leeg?** Controleer of je de speler kunt besturen. Kijk daarna of de drie rechten in `manifest.json` staan en zijn goedgekeurd voor de test. [Lees hoe je rechten en spelresultaten controleert](./Runtime.nl.md).
 
-## Toon je eerste bericht in de game
+## Wijzig een HUD-bericht in C++
 
-1. Druk op **Ctrl+N**, kies **C++ · WebAssembly** en maak een nieuw project met de naam `MijnHud`.
-2. Open **Broncode → message.cpp**. Vervang `Hello from SlyForge` tussen de aanhalingstekens door `Mijn eerste mod`.
-3. Druk op **Ctrl+Shift+B**. Controleer in het **Buildlog** of de build is gelukt en druk in je project op **F5**.
-4. Je ziet **Mijn eerste mod** op straat in Venetië. **F5** slaat het openingsgesprek over. Kies **Testwereld** voor de oefenvloer. Wil je de intro behouden, schakel dan **Build → Vrij rondlopen in Venetië (F5)** uit.
+1. Kies **Ctrl+N → C++-mod → Eerste bericht**. Studio opent `src/message.cpp`. Vervang de regel met `return` in `show_message()` door deze regel.
 
-Liever een formulier? Maak een project met **HUD-bericht** en kies **Tools → Gameplay en HUD → HUD-bericht maken…**. Kies een level, vul het bericht in en test dat level. [Bekijk hoe Lua-hooks werken](./Scripts.nl.md).
+```cpp
+return sly::hud::message("Mijn eerste mod");
+```
+
+2. Sla op en bouw de mod. Open `src/main.cpp` en zoek de aanroep van `show_message()` in `sly_mod_init()`. Zo verschijnt je tekst bij het starten van de mod.
+3. Start met **F5**. Zoek **Mijn eerste mod** in het gekozen level. Kies vrij rondlopen in Venetië als je de intro wilt overslaan.
+
+**Gelukt maar geen bericht?** Zoek `sly_hud_set_message` op in **Game API**. Controleer `hud.write` en beperk de tekst tot 48 afdrukbare ASCII-bytes. Gebruik bij een conflict met een andere mod de test met alleen je eigen mod.
+
+Liever een formulier? Kies **HUD-bericht maken** in **Gameplay en HUD** en test het gekozen level. [Bekijk hoe Lua-hooks werken](./Scripts.nl.md).
 
 ## Je werkruimte indelen
 
@@ -55,13 +61,13 @@ Deze tijdelijke weergave laat je modinstellingen intact. Bij gewoon spelen en bi
 
 ## Bouw een model of bewerk een personage
 
-- Via **Start → Modelbouwer** bewerk je onderdelen. Wil je oefenen op een bestaand object? Kies **Project → Modvoorbeelden → Werkplaats aan de kade**, selecteer de deur in **Projectscène** en kies **Model bewerken…**.
+- Via **Start → Model bouwen** bewerk je onderdelen. Wil je oefenen op een bestaand object? Kies **Project → Modvoorbeelden → Werkplaats aan de kade**, selecteer de deur in **Projectscène** en kies **Model bewerken…**.
 - **Assets → Personages** toont de spelrecords. Een statische 3D-preview toont één houding. Open voor animatiebewerking een model met een skelet en clips.
 - [Bekijk een GLB, plaats een voertuig of vervang een spelmodel](./Models.nl.md). [Bewerk een materiaal of vervang een textuur](./Shaders.nl.md).
 
 ## Pas de Jetpack of Canal Coupe aan
 
-Voor de vlieg- of rijlogica kies je **Project → C++-mod uit voorbeeld** en selecteer je het originele voorbeeldpakket. [Open de C++-handleiding](./Wasm.nl.md).
+Open **Project → Spelvoorbeelden → C++-mods** voor de vlieg- of rijlogica. Deze kopie behoudt de oorspronkelijke mod-ID. Wil je met een eigen ID en zonder invoerpakket starten? Kies **Project → Modvoorbeelden** en filter op **Zelfstandig · PAL + USA**. [Open de C++-handleiding](./Wasm.nl.md).
 
 Voor instellingen zoals brandstof en stijgkracht kies je **Project → Modvoorbeelden → Outback Survey Jetpack**. [Pas de HUD, geluiden en vertalingen aan](./Gadgets.nl.md).
 

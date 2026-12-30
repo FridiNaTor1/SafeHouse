@@ -2,6 +2,7 @@ Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "WordFunc.nsh"
 !include "Sections.nsh"
 !include "WinVer.nsh"
 
@@ -76,34 +77,186 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "SafeHouse contributors"
   !include "${__FILEDIR__}\wizard\wizard.nsh"
 !else
 !define MUI_ABORTWARNING
-!define MUI_COMPONENTSPAGE_TEXT_TOP "Install or update the SafeHouse launcher for your Windows account (no administrator rights needed). Saves, settings and installed games are kept in AppData; updating or uninstalling the launcher keeps them. You need your own Sly Cooper disc image (ISO) to install each game."
+!define MUI_COMPONENTSPAGE_TEXT_TOP "$(SetupIntro)"
 !insertmacro MUI_PAGE_COMPONENTS
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowInstallAction
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
-
+!insertmacro MUI_LANGUAGE "Dutch"
+LangString SetupIntro ${LANG_ENGLISH} "Install SafeHouse ${VERSION} for your Windows account. No administrator rights are needed. Your games, saves and settings stay in AppData. To add a game, use your own disc image (ISO)."
+LangString SetupIntro ${LANG_DUTCH} "Installeer SafeHouse ${VERSION} voor je Windows-account. Je hebt geen beheerdersrechten nodig. Je spellen, voortgang en instellingen blijven in AppData. Gebruik je eigen schijfkopie (ISO) om een spel toe te voegen."
 !endif
 Var Parameters
 Var OptionValue
 Var HadDesktopShortcut
+Var RegisteredDir
+Var InstalledVersion
+Var InstallAction
+Var UnknownVersion
 
+!macro SetupWords Key English Dutch
+  LangString ${Key} ${LANG_ENGLISH} "${English}"
+  LangString ${Key} ${LANG_DUTCH} "${Dutch}"
+!macroend
+!insertmacro SetupWords UpgradeButton "Update" "Bijwerken"
+!insertmacro SetupWords RepairButton "Repair" "Herstellen"
+!insertmacro SetupWords DowngradeButton "Downgrade" "Terugzetten"
+!insertmacro SetupWords ReplaceButton "Replace" "Vervangen"
+!insertmacro SetupWords UpgradeText "Update SafeHouse from $InstalledVersion to ${VERSION}." "SafeHouse bijwerken van $InstalledVersion naar ${VERSION}."
+!insertmacro SetupWords RepairText "SafeHouse ${VERSION} is already installed. You can repair this version." "SafeHouse ${VERSION} is al geïnstalleerd. Je kunt deze versie herstellen."
+!insertmacro SetupWords DowngradeText "SafeHouse $InstalledVersion is installed. Version ${VERSION} is older." "SafeHouse $InstalledVersion is geïnstalleerd. Versie ${VERSION} is ouder."
+!insertmacro SetupWords ReplaceText "The installed version is unknown. This setup installs SafeHouse ${VERSION}." "De geïnstalleerde versie is onbekend. Je installeert SafeHouse ${VERSION}."
+!insertmacro SetupWords KeepData "Your games, saves, mods and settings will be kept." "Je spellen, voortgang, mods en instellingen blijven behouden."
+!insertmacro SetupWords ConfirmDowngrade "Downgrade SafeHouse from $InstalledVersion to the older version ${VERSION}?" "SafeHouse terugzetten van $InstalledVersion naar de oudere versie ${VERSION}?"
+!insertmacro SetupWords ConfirmReplace "Setup could not verify the installed version. SafeHouse ${VERSION} may be older. Install it anyway?" "De geïnstalleerde versie is onbekend. SafeHouse ${VERSION} kan ouder zijn. Toch installeren?"
+!insertmacro SetupWords PortableFolder "Choose another folder. This folder contains a portable copy." "Kies een andere map. Deze map bevat een draagbare versie."
+!insertmacro SetupWords LauncherSection "Launcher and Start Menu shortcut" "Launcher en snelkoppeling in Start"
+!ifndef WIZARD_LAYOUT
+  !insertmacro SetupWords Intro "Choose a folder for SafeHouse ${VERSION}." "Kies een map voor SafeHouse ${VERSION}."
+  !insertmacro SetupWords DesktopSection "Desktop shortcut" "Bureaubladsnelkoppeling"
+  !insertmacro SetupWords LauncherDescription "Install the launcher, game runtime and extractor, and add SafeHouse to the Start Menu." "Installeer de launcher, spelruntime en uitpaktool en voeg SafeHouse toe aan Start."
+  !insertmacro SetupWords DesktopDescription "Also add a SafeHouse shortcut to your desktop." "Maak ook een snelkoppeling naar SafeHouse op je bureaublad."
+  !insertmacro SetupWords LaunchNow "SafeHouse is installed. Start it now?" "SafeHouse is geïnstalleerd. Nu starten?"
+!endif
+
+Function ReadInstallLocation
+  ReadRegStr $RegisteredDir HKCU "${UNINSTALL_KEY}" "InstallLocation"
+  ${If} $RegisteredDir == ""
+    ReadRegStr $RegisteredDir HKCU "${LEGACY_APP_KEY}" "InstallLocation"
+  ${EndIf}
+FunctionEnd
+
+; Only compare canonical release numbers. Never interpret empty fields, signs or
+; suffixes as zero. Each Windows version field is an unsigned 16-bit integer.
+Function ReadRegisteredVersion
+  ReadRegStr $InstalledVersion HKCU "${UNINSTALL_KEY}" "DisplayVersion"
+  ${WordFind} "$InstalledVersion" "." "+1" $0
+  ${WordFind} "$InstalledVersion" "." "+2" $1
+  ${WordFind} "$InstalledVersion" "." "+3" $2
+  IntOp $0 $0 & 0xFFFF
+  IntOp $1 $1 & 0xFFFF
+  IntOp $2 $2 & 0xFFFF
+  ${If} $InstalledVersion == "$0.$1.$2.0"
+    StrCpy $InstalledVersion "$0.$1.$2"
+  ${ElseIf} $InstalledVersion != "$0.$1.$2"
+    StrCpy $InstalledVersion ""
+  ${EndIf}
+FunctionEnd
+
+; $R0 is the folder under inspection. Prefer the higher of Apps & features and
+; the launcher's version resource in case one was updated without the other.
+Function CheckLauncherVersion
+  IfFileExists "$R0\bin\safehouse.exe" 0 done
+  ${GetFileVersion} "$R0\bin\safehouse.exe" $0
+  ${If} $0 == ""
+    ${If} $R0 != $RegisteredDir
+    ${OrIf} $InstalledVersion == ""
+      StrCpy $UnknownVersion 1
+    ${EndIf}
+  ${Else}
+    StrCpy $1 $0 2 -2
+    ${If} $1 == ".0"
+      StrCpy $0 $0 -2
+    ${EndIf}
+    ${VersionCompare} "$0" "$InstalledVersion" $1
+    ${If} $InstalledVersion == ""
+    ${OrIf} $1 == 1
+      StrCpy $InstalledVersion $0
+    ${EndIf}
+  ${EndIf}
+  done:
+FunctionEnd
+
+Function DetectInstallAction
+  StrCpy $InstalledVersion ""
+  StrCpy $UnknownVersion 0
+  ; Setup replaces the single per-user registration and shortcuts even when
+  ; another folder is chosen. Check both installations, also with /D=.
+  Call ReadInstallLocation
+  ${If} $RegisteredDir != ""
+    Call ReadRegisteredVersion
+    StrCpy $R0 $RegisteredDir
+    Call CheckLauncherVersion
+  ${EndIf}
+  ${If} $INSTDIR != $RegisteredDir
+    StrCpy $R0 $INSTDIR
+    Call CheckLauncherVersion
+  ${EndIf}
+  StrCpy $InstallAction "install"
+  ${If} $InstalledVersion != ""
+    ${VersionCompare} "${VERSION}" "$InstalledVersion" $0
+    ${If} $0 == 1
+      StrCpy $InstallAction "upgrade"
+    ${ElseIf} $0 == 2
+      StrCpy $InstallAction "downgrade"
+    ${Else}
+      StrCpy $InstallAction "repair"
+    ${EndIf}
+  ${EndIf}
+  ${If} $UnknownVersion == 1
+  ${AndIf} $InstallAction != "downgrade"
+    StrCpy $InstallAction "unknown"
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+Function ShowInstallAction
+  Call DetectInstallAction
+  StrCpy $0 "$(^InstallBtn)"
+  StrCpy $1 "$(Intro)"
+  ${If} $InstallAction == "upgrade"
+    StrCpy $0 "$(UpgradeButton)"
+    StrCpy $1 "$(UpgradeText)$\r$\n$(KeepData)"
+  ${ElseIf} $InstallAction == "repair"
+    StrCpy $0 "$(RepairButton)"
+    StrCpy $1 "$(RepairText)$\r$\n$(KeepData)"
+  ${ElseIf} $InstallAction == "downgrade"
+    StrCpy $0 "$(DowngradeButton)"
+    StrCpy $1 "$(DowngradeText)$\r$\n$(KeepData)"
+  ${ElseIf} $InstallAction == "unknown"
+    StrCpy $0 "$(ReplaceButton)"
+    StrCpy $1 "$(ReplaceText)$\r$\n$(KeepData)"
+  ${EndIf}
+  IfFileExists "$INSTDIR\portable.txt" 0 +2
+    StrCpy $1 "$(PortableFolder)"
+  SendMessage $mui.Button.Next ${WM_SETTEXT} 0 "STR:$0"
+  SendMessage $mui.DirectoryPage.Text ${WM_SETTEXT} 0 "STR:$1"
+FunctionEnd
 
 Function .onVerifyInstDir
+  ${If} $mui.DirectoryPage != ""
+    Call ShowInstallAction
+  ${EndIf}
   IfFileExists "$INSTDIR\portable.txt" 0 done
-  MessageBox MB_OK|MB_ICONSTOP "Choose a separate folder for the installed launcher. This folder contains a portable copy." /SD IDOK
   Abort
   done:
 FunctionEnd
 
-Section "Launcher and Start Menu shortcut" LauncherFiles
+Section "$(LauncherSection)" LauncherFiles
   SectionIn RO
   ; Also guard silent installs, where the directory page is skipped.
   IfFileExists "$INSTDIR\portable.txt" 0 +4
-    MessageBox MB_OK|MB_ICONSTOP "Setup cannot install into a portable copy." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "$(PortableFolder)" /SD IDOK
     SetErrorLevel 2
     Quit
+  ; Re-read the final target before any writes. A silent run cannot consent.
+  Call DetectInstallAction
+  ${If} $InstallAction == "downgrade"
+    StrCpy $0 "$(ConfirmDowngrade)"
+  ${ElseIf} $InstallAction == "unknown"
+    StrCpy $0 "$(ConfirmReplace)"
+  ${Else}
+    Goto version_checked
+  ${EndIf}
+  IfSilent declined
+  MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "$0" /SD IDNO IDYES version_checked
+  declined:
+    SetErrorLevel 3
+    Quit
+  version_checked:
   ; Check all executable files before changing the installed application.
   !include "${CHECK_LOCKS}"
   SetOutPath "$INSTDIR"
@@ -136,7 +289,7 @@ SectionEnd
 Section -DesktopShortcut
   StrCmp $AddDesktop 1 0 omit_shortcut
 !else
-Section /o "Desktop shortcut" DesktopShortcut
+Section /o "$(DesktopSection)" DesktopShortcut
 !endif
   CreateShortcut "$DESKTOP\SafeHouse.lnk" "$INSTDIR\bin\safehouse.exe" "" "$INSTDIR\bin\safehouse.exe" 0
 !ifdef WIZARD_LAYOUT
@@ -159,7 +312,7 @@ SectionEnd
 
 ; Instead of a Finish page (it needs the nsDialogs plugin): offer to start SafeHouse. Silent installs (/S) do not.
 Function .onInstSuccess
-  MessageBox MB_YESNO|MB_ICONQUESTION "SafeHouse is installed. Start it now?" /SD IDNO IDNO done
+  MessageBox MB_YESNO|MB_ICONQUESTION "$(LaunchNow)" /SD IDNO IDNO done
     Exec '"$INSTDIR\bin\safehouse.exe"'
   done:
 FunctionEnd
@@ -198,12 +351,9 @@ Function .onInit
   ; An update goes into the folder of the existing installation (its Apps & features entry; older setups also kept it
   ; in the legacy key).
   ${If} $INSTDIR == "$LOCALAPPDATA\Programs\SafeHouse"
-    ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
-    ${If} $0 == ""
-      ReadRegStr $0 HKCU "${LEGACY_APP_KEY}" "InstallLocation"
-    ${EndIf}
-    ${If} $0 != ""
-      StrCpy $INSTDIR $0
+    Call ReadInstallLocation
+    ${If} $RegisteredDir != ""
+      StrCpy $INSTDIR $RegisteredDir
     ${EndIf}
   ${EndIf}
   ; The desktop shortcut stays ticked when the installation has one.
@@ -234,8 +384,8 @@ FunctionEnd
 
 !ifndef WIZARD_LAYOUT
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${LauncherFiles} "Install the launcher, game runtime and extractor, and add SafeHouse to the Start Menu."
-  !insertmacro MUI_DESCRIPTION_TEXT ${DesktopShortcut} "Also add a SafeHouse shortcut to your desktop."
+  !insertmacro MUI_DESCRIPTION_TEXT ${LauncherFiles} "$(LauncherDescription)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${DesktopShortcut} "$(DesktopDescription)"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 !endif
 

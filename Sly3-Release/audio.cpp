@@ -1,9 +1,11 @@
 #include "audio.h"
 #include "controller_speaker.h"
+#include "snd989.h"
 #ifdef _WIN32
 #include "controller_bt.h"
 #include "rumble.h"
 #include <FAPOBase.h>
+#include <SDL_hidapi.h>
 #endif
 
 // FAudio on every platform (on Windows too, over SDL2), so the mixer behaves the same everywhere.
@@ -496,20 +498,21 @@ HeadsetRoute ResolveHeadsetRoute(const std::vector<std::string>& outputs, std::s
         if (gameOutput.empty()) gameOutput = SystemPlaybackDevice();
         if (!gameOutput.empty())
         {
-            for (const unsigned short candidate : {kDualShock4V2, kDualSense})
+            ControllerSpeakerDevice speaker = FindControllerSpeaker(outputs, active);
+            if (!speaker.output.empty())
             {
-                ControllerSpeakerDevice speaker = FindControllerSpeaker(outputs, candidate);
-                if (speaker.output.empty()) continue;
-                if (speaker.output == gameOutput)
-                {
-                    // Windows can make a newly plugged controller its default. Give the game its
-                    // previous output (or the sole alternative) before reserving the pad for dialogue.
-                    if (!mainDevice.empty()) continue;
+                // Two different pads before input selection: wait for the playing pad.
+                if (!bluetooth.path.empty()) return {};
+                // Windows can make a newly plugged controller its default. Give the game its
+                // previous output (or the sole alternative) before reserving the pad for dialogue.
+                if (speaker.output == gameOutput && mainDevice.empty())
                     mainDevice = AlternateMainOutput(outputs, speaker.output, s_lastMainOutput);
-                    if (mainDevice.empty()) continue;
+                const std::string& main = mainDevice.empty() ? gameOutput : mainDevice;
+                if (main != speaker.output)
+                {
+                    s_lastMainOutput = main;
+                    return {std::move(speaker.output), std::move(speaker.path), speaker.product};
                 }
-                s_lastMainOutput = mainDevice.empty() ? gameOutput : mainDevice;
-                return {std::move(speaker.output), std::move(speaker.path), candidate};
             }
             // Remember an ordinary default before a controller appears.
             if (mainDevice.empty() && cane::audio::findDevice(outputs, gameOutput) >= 0)
@@ -683,7 +686,7 @@ void PollAudioDevices(bool fNow)
     struct RouteQuery
     {
         bool wanted, mic;
-        unsigned generation;
+        unsigned generation, hidChanges;
         std::string pad, main, headset;
         std::vector<std::string> outputs;
         bool operator==(const RouteQuery&) const = default;
@@ -691,8 +694,14 @@ void PollAudioDevices(bool fNow)
     static RouteQuery s_query{};
     static HeadsetRoute s_route;
     static std::string s_routeMain;
-    RouteQuery query{s_fControllerSpeakerWanted, s_fMicWanted, generation, ActiveSonyControllerPath(),
+    static unsigned binding = 0;
+    // Bluetooth doesn't add an SDL audio endpoint. A late connection or replug
+    // before gameplay input can therefore leave both the output list and pad ID unchanged.
+    const unsigned hidChanges = s_fControllerSpeakerWanted ? SDL_hid_device_change_count() : 0;
+    RouteQuery query{s_fControllerSpeakerWanted, s_fMicWanted, generation, hidChanges, ActiveSonyControllerPath(),
                      f.open, s_devHeadset.wanted, outputs};
+    if (generation != lastGeneration || (query.pad.empty() && query.hidChanges != s_query.hidChanges))
+        ++binding;
     if (s_fControllerSpeakerWanted && f.open.empty()) query.main = "\n" + SystemPlaybackDevice();   // (the default can move)
     if (!s_fControllerSpeakerWanted || query != s_query || (s_route.path.empty() && !query.pad.empty()))
     {
@@ -703,7 +712,7 @@ void PollAudioDevices(bool fNow)
     HeadsetRoute headset = s_route;
     f.open = s_routeMain;
     lastGeneration = generation;
-    headset.generation = generation;
+    headset.generation = binding;
 #else
     HeadsetRoute headset = ResolveHeadsetRoute(outputs, f.open);
 #endif
@@ -944,12 +953,14 @@ int AudioSelfTest(const char* szDir)
         ++cfail;
         std::printf("FAIL: %s%s%s\n", what, detail.empty() ? "" : ": ", detail.c_str());
     };
+    check(snd_StopMarkerSelfTest(), "989snd stop marker releases motor loops and preserves one-shots");
 #ifdef SLY2_AUDIO_DEVICES
     namespace fs = std::filesystem;
     const fs::path dir = szDir && *szDir ? fs::path(szDir) : fs::temp_directory_path();
     fs::create_directories(dir);
 #ifdef _WIN32
     check(BluetoothSpeakerSelfTest(), "Bluetooth speaker SBC, Opus and HID packet framing (offline)");
+    check(ControllerSpeakerSelfTest(), "USB speaker follows only the matching wired controller (offline)");
     const HeadsetRoute reconnected{"", "same-hid-path", kDualShock4V2, 3};
     check(!reconnected.sameConnection("same-hid-path", 1), "replace stale controller after reconnect");
     check(reconnected.sameConnection("same-hid-path", 3), "preserve live controller connection");

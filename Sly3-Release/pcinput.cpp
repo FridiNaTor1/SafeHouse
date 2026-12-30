@@ -30,6 +30,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include "debugmenu.h"
 
 #include <GLFW/glfw3.h>
+#include "studio_input.h"
 
 #include "../platform/button_prompts.h"
 #include "../platform/platform.h"
@@ -301,11 +302,11 @@ bool FWantCapture(GLFWwindow* window)
 {
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (sly3::FTestInventoryCapture())
-        return !sly3::FTestInventoryOpen() && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE &&
+        return !sly3::FTestInventoryOpen() && slyforge::InputFocused(window) &&
                glfwGetWindowAttrib(window, GLFW_ICONIFIED) != GLFW_TRUE;
 #endif
     if (!g_pcinput.fMouseCamera) return false;
-    if (glfwGetWindowAttrib(window, GLFW_FOCUSED) != GLFW_TRUE || glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_TRUE)
+    if (!slyforge::InputFocused(window) || glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_TRUE)
         return false;
     return !FPcMenuMode() && !FHackMouseMode();
 }
@@ -313,7 +314,7 @@ bool FWantCapture(GLFWwindow* window)
 // (hackmouse.h) the cursor moves freely in the window while the game draws its own
 bool FWantFreeHidden(GLFWwindow* window)
 {
-    return glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE && glfwGetWindowAttrib(window, GLFW_ICONIFIED) != GLFW_TRUE &&
+    return slyforge::InputFocused(window) && glfwGetWindowAttrib(window, GLFW_ICONIFIED) != GLFW_TRUE &&
            FHackMouseMode();
 }
 
@@ -328,6 +329,14 @@ bool s_fMenuTarget = false, s_fMenuTargetUsed = false, s_fMenuClick = false;
 
 void SetCapture(GLFWwindow* window, bool fCapture, bool fFreeHidden, bool fShown)
 {
+#ifdef _WIN32
+    if (auto* view = slyforge::StudioInput::forWindow(window))
+    {
+        glfwSetInputMode(window, GLFW_CURSOR, fCapture || fFreeHidden || !fShown ? GLFW_CURSOR_HIDDEN : GLFW_CURSOR_NORMAL);
+        view->capture(fCapture, g_pcinput.fMouseRaw);
+    }
+    else
+#endif
     if (fCapture)
     {
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -389,7 +398,7 @@ void UpdateMouse(GLFWwindow* window, double& dyUp, double& dyDown)
         s_pwindowHooked = window;
     }
     s_dxCounts = s_dyCounts = 0.0f;
-    const bool fFocused = glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE;
+    const bool fFocused = slyforge::InputFocused(window);
     const auto notches = [](double dy) {
         const int rounded = int(std::lround(dy));
         return rounded == 0 && dy != 0.0 ? (dy > 0.0 ? 1 : -1) : rounded;
@@ -471,6 +480,11 @@ void UpdateMouse(GLFWwindow* window, double& dyUp, double& dyDown)
             s_fCursor = true;
         }
     }
+#ifdef _WIN32
+    if (auto* view = slyforge::StudioInput::forWindow(window); view && s_fCaptured)
+        view->sample(g_pcinput.fMouseRaw, s_dxCounts, s_dyCounts);
+    else
+#endif
     if (s_fHaveLast)
     {
         const double dx = x - s_xLast, dy = y - s_yLast;
@@ -574,6 +588,14 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     s_fMenuClick = false;
     double dyUp, dyDown;
     UpdateMouse(window, dyUp, dyDown);
+#ifdef _WIN32
+    static const bool traceViewport = std::getenv("SLY2N_CURSORPRINT") != nullptr;
+    if (traceViewport && slyforge::StudioInput::forWindow(window)) {
+        std::printf("studio-input: focus=%d captured=%d mouse=%.2f,%.2f\n",
+            int(slyforge::InputFocused(window)), int(s_fCaptured), double(s_dxCounts), double(s_dyCounts));
+        std::fflush(stdout);
+    }
+#endif
 #ifdef SLY_RUNTIME_BEHAVIOR
     sly3::PollTestInventory(window);
     if (sly3::FTestInventoryCapture())
@@ -585,7 +607,19 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
         return;
     }
 #endif
-    const bool fFocused = glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE;
+    const bool fFocused = slyforge::InputFocused(window);
+#ifdef _WIN32
+    // Releasing play mode must also release gamepad actions, even if ordinary
+    // standalone gameplay is configured to read controllers in the background.
+    if (!fFocused && slyforge::StudioInput::forWindow(window))
+    {
+        s_menuWheel = {};
+        sly2actions::Sample({}, {}, false);
+        *pgrf = 0;
+        *pxl = *pyl = *pxr = *pyr = 0;
+        return;
+    }
+#endif
     const bool fMenu = FPcMenuMode();
 #if defined(__ANDROID__) || defined(CANE_IOS)
     // the on-screen pad's layout (platform/android TouchLayout; iOS: platform/touch_layout.h): the D-pad and menu keys
@@ -887,6 +921,13 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     *pyl = yl;
     *pxr = xr;
     *pyr = yr;
+#ifdef _WIN32
+    if (traceViewport && slyforge::StudioInput::forWindow(window)) {
+        std::printf("studio-input: move=%.2f,%.2f look=%.2f,%.2f\n",
+            double(xl), double(yl), double(xr), double(yr));
+        std::fflush(stdout);
+    }
+#endif
 }
 
 bool FMouseCaptured() { return s_fCaptured; }

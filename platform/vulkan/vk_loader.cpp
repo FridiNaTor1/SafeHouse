@@ -27,6 +27,9 @@ CANE_VK_INSTANCE(CANE_VK_DEFINE)
 CANE_VK_INSTANCE_OPTIONAL(CANE_VK_DEFINE)
 CANE_VK_DEVICE(CANE_VK_DEFINE)
 CANE_VK_DEVICE_OPTIONAL(CANE_VK_DEFINE)
+#ifdef CANE_VK_POST_RAYS
+CANE_VK_POST_RAY_DEVICE(CANE_VK_DEFINE)
+#endif
 PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
 #undef CANE_VK_DEFINE
 
@@ -225,6 +228,19 @@ bool LoadDevice(VkDevice device, uint32_t apiVersion, std::string* error)
 #undef CANE_VK_LOAD
     return ok;
 }
+
+#ifdef CANE_VK_POST_RAYS
+bool LoadPostRayDevice(VkDevice device)
+{
+    bool ok = true;
+#define CANE_VK_RAY_LOAD(name) \
+    name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name)); \
+    if (!name) ok = false;
+    CANE_VK_POST_RAY_DEVICE(CANE_VK_RAY_LOAD)
+#undef CANE_VK_RAY_LOAD
+    return ok;
+}
+#endif
 
 void UnloadLoader()
 {

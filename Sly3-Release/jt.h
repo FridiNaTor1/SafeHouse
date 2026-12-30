@@ -37,7 +37,8 @@ enum JTL
     JTL_Jump2 = 9,     // 0x3E1420: cid 0x28 (slots 11 / 12)
     JTL_Point2 = 10,   // 0x3E142C: cid 0x09 (slots 11 / 12)
     JTL_Hook = 11,     // 0x3E1438: cid 0x1B
-    JTL_Max = 12,
+    JTL_Ride = 12,     // Sly 3 class 0x7A, including links on playable actors
+    JTL_Max = 13,
 };
 
 // The description part of an interaction object (orig: its component; the defaults of 0x182C70 and the class's

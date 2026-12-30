@@ -1,0 +1,330 @@
+// Included from debugmenu.cpp. The menu owns rendering and input. This module
+// owns only the temporary single-player handoff and its world-local actors.
+#include "debug_cast.h"
+#include "aicarm3.h"
+#include "alo.h"
+#include "game/cond3.h"
+#include "game/guru3.h"
+#include "gang.h"
+#include "guard.h"
+#include "physworld.h"
+#include "splitscreen3.h"
+#include <array>
+#include <iterator>
+
+namespace debugcast
+{
+namespace detail
+{
+constexpr int count = int(std::size(roles));
+constexpr int back = -1, cancel = -2;
+constexpr int diver = 0x57;
+constexpr int swimmerWorld = 36;
+
+struct Session
+{
+    SW* world = nullptr;
+    uint32_t serial = 0;
+    std::array<LO*, count> copies{};
+    LO* original = nullptr;
+    LO* guest = nullptr;
+    int pending = -1;
+    LO* waitingOn = nullptr;
+    float fov = 1.0f, target = 1.0f, nearClip = 100.0f;
+};
+Session& session(SW* world)
+{
+    static Session s;
+    if (s.world != world || (world && s.serial != world->serial))
+    {
+        s = Session{};
+        s.world = world;
+        if (world) s.serial = world->serial;
+    }
+    return s;
+}
+
+bool playable(const LO* p)
+{
+    return p && (FIsLoDerivedFrom(p, sly3::CID_PLAYER) ||
+                 p->Cid() == sly3::CID_CARMELITA || p->Cid() == diver);
+}
+
+bool canSwitch(SW* world, LO* current)
+{
+    if (!world || !current || !current->fInWorld || current->fRemoved || current->fSpareNs ||
+        !FCanDebugHandoff3() || g_transition.wipes != WIPES_Idle || FSkipCutFastForward() ||
+        split3::FActive() || FPcRcActive()) return false;
+    // Keep ownership of the safe house, hacking boards, cutscenes and other
+    // scripted interfaces intact. A parked vehicle can be resumed where it was.
+    const bool vehicle = current->Cid() >= 0x53 && current->Cid() <= 0x58;
+    return (playable(current) || vehicle) &&
+           (NPoEnabled(current) == 1 || IPlayerCarm3(current) == 0);
+}
+
+LO* local(Session& s, int index, LO* current)
+{
+    const Role& r = roles[index];
+    if (current && current->Cid() == r.cid) return current;
+    if (s.original && s.original->Cid() == r.cid) return s.original;
+    if (s.copies[index]) return s.copies[index];
+    // Use a dormant campaign actor if available. A live companion may own a
+    // scripted path or dialogue, so never take it out of the quest.
+    for (LO* p : s.world->mpcidaplo[r.cid])
+        if (p && p->oid == r.oid && !p->paloParent && !p->fSpareNs && !p->ploCloneOf &&
+            p->iclone == 0 && p->fRemoved && !p->fInWorld)
+            return p;
+    return nullptr;
+}
+
+LO* donor(int record, const Role& r)
+{
+    SW* source = PswKeptWorld(record);
+    if (!source) return nullptr;
+    for (LO* p : source->mpcidaplo[r.cid])
+        if (p && p->oid == r.oid && !p->paloParent && !p->ploCloneOf && p->iclone == 0)
+            return p;
+    return nullptr;
+}
+
+int recordFor(const Role& r)
+{
+    const int first = r.cid == diver ? swimmerWorld : sly3::WORLD_PROLOGUE;
+    // An earlier tool may already hold a filtered read of the same file.
+    // The alternate source is only needed if that read lacks this role.
+    const auto status = PckwsKeptWorld(first);
+    if (status == PCKWS_Failed || (status == PCKWS_Ready && !donor(first, r)))
+        return r.cid == diver ? 33 : 23;
+    return first;
+}
+
+void prepare(LO* p)
+{
+    // Do not run mission code on the destination map. Its object numbers can
+    // mean something completely different there. Native player input remains.
+    p->pframe.reset();
+    p->psidebag.reset();
+    if (p->Cid() == diver)
+    {
+        // Use the native swimmer's free mode. Partner, camera, projectiles
+        // and mission meters refer to objects outside his own subtree.
+        std::erase_if(p->aopt, [](const OPT& option) {
+            return option.eopid >= 1919 && option.eopid <= 1929;
+        });
+    }
+}
+
+LO* importActor(Session& s, int index, LO* source)
+{
+    SW* const world = s.world;
+    const auto first = world->aploAll.size();
+    LO* root = PloPcCloneIntoWorld(world, source, false, nullptr, prepare);
+    if (!root) return nullptr;
+    // The normal batch between StartLoadedLo and StartSw binds the actors
+    // and their named clips. Rebind the copied hierarchy by identity, not
+    // global OID, which can resolve to a different character's children.
+    const auto end = world->aploAll.size();
+    std::unordered_map<const LO*, LO*> copies;
+    for (size_t i = first; i < end; ++i)
+    {
+        LO* part = world->aploAll[i].get();
+        if (part->ploCloneOf) copies.emplace(part->ploCloneOf, part);
+    }
+    for (size_t i = first; i < end; ++i)
+    {
+        LO* part = world->aploAll[i].get();
+        if (part->ploCloneOf && FIsLoDerivedFrom(part, sly3::CID_ALO))
+        {
+            ALO* model = static_cast<ALO*>(part);
+            const auto* original = static_cast<const ALO*>(part->ploCloneOf);
+            for (const auto& [slot, owner] : original->apart)
+            {
+                auto linked = copies.find(owner);
+                if (linked == copies.end()) continue;
+                auto existing = std::find_if(model->apart.begin(), model->apart.end(),
+                    [&](const auto& pair) { return pair.first == slot; });
+                if (existing != model->apart.end()) existing->second = linked->second;
+                else model->apart.emplace_back(slot, linked->second);
+            }
+        }
+        PostLoadDebugClonePhys(part);
+    }
+    struct StartScope
+    {
+        explicit StartScope(LO* p) { startingPlayer = p; }
+        ~StartScope() { startingPlayer = nullptr; }
+    } scope(root);
+    switch (root->Cid())
+    {
+    case sly3::CID_JT: InitSlyCopy3(root); break;
+    case sly3::CID_BENTLEY:
+    case sly3::CID_MURRAY: InitGangMember3(root); break;
+    case sly3::CID_GURU:
+    case sly3::CID_PENELOPE:
+    case sly3::CID_PANDA_KING: sly3::InitGuruMember3(root); break;
+    case sly3::CID_CARMELITA: ResetGuard(root, nullptr); break;
+    default: break; // StartLoadedLo already initialized the diver.
+    }
+    if (FIsLoDerivedFrom(root, sly3::CID_PLAYER))
+        ShowAloGlobs(static_cast<ALO*>(root), 0x306, (g_grfGame3 & 2) != 0);
+    s.copies[index] = root;
+    RequestPcSceneRebuild();
+    return root;
+}
+
+void clearPending(Session& s)
+{
+    s.pending = -1;
+    s.waitingOn = nullptr;
+}
+
+void release(Session& s)
+{
+    s.guest = nullptr;
+    s.original = nullptr;
+    clearPending(s);
+}
+
+std::string change(Session& s, LO* current, LO* next)
+{
+    clearPending(s);
+    if (!next) return "Character unavailable";
+    if (next == current) return {};
+    if (!PpadctlOfSo3(next) && CpoRegistered() >= 16) return "Controller slots full";
+    SW* world = s.world;
+    const bool returning = next == s.original;
+    const bool added = next->fRemoved;
+    if (added) AddLo(world, next);
+    if (!next->fInWorld)
+    {
+        if (added) RemoveLo(world, next);
+        return "Character unavailable";
+    }
+    // Return to a parked vehicle in place. All pedestrian changes match
+    // the current location, using the character's own feet and collision.
+    if (playable(next)) TeleportActor(next, current);
+    if (!FDebugHandoff3(world, next))
+    {
+        FDebugHandoff3(world, current);
+        if (added) RemoveLo(world, next);
+        return "Character unavailable";
+    }
+    if (IdefPcCharPuppet() >= 0 || IdefPcCharPuppetWanted() >= 0)
+        RequestPcCharPuppet(world, -1);
+    if (playable(current)) RemoveLo(world, current);
+    if (FIsLoDerivedFrom(next, sly3::CID_PLAYER))
+        if (void* slot = PvNativeVt(next, 88))
+            reinterpret_cast<void (*)(LO*, int)>(slot)(next, 0);
+    if (current->Cid() == diver && s.guest == current)
+    {
+        SetCmFov(&g_cm, s.fov);
+        SetCmFovTarget(&g_cm, s.target);
+        SetCmNearClip(&g_cm, s.nearClip);
+    }
+    if (next->Cid() == diver)
+    {
+        s.fov = g_cm.radFOV;
+        s.target = g_cm.radFOVTarget;
+        s.nearClip = g_cm.sNearClip;
+    }
+    CutCm(&g_cm);
+    if (returning)
+    {
+        release(s);
+        return "Player restored";
+    }
+    if (!s.original) s.original = current;
+    s.guest = next;
+    for (const auto& r : roles)
+        if (next->Cid() == r.cid) return r.name;
+    return {};
+}
+} // namespace detail
+
+std::vector<Entry> list(SW* world)
+{
+    using namespace detail;
+    std::vector<Entry> result;
+    if (!world) return result;
+    auto& s = session(world);
+    LO* current = PloPoCurrent(world);
+    const bool ready = canSwitch(world, current);
+    if (s.pending >= 0)
+        result.push_back({cancel, "Cancel switch", "Back", roles[s.pending].name, current, true});
+    if (s.original && s.guest == current)
+        result.push_back({back, "Return to player", "Back", "Resume the original character", s.original, ready});
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& r = roles[i];
+        LO* actor = local(s, i, current);
+        const int record = actor ? -1 : recordFor(r);
+        LO* preview = actor ? actor : donor(record, r);
+        const auto state = actor ? PCKWS_Ready : PckwsKeptWorld(record);
+        const bool available = ready && (preview || state == PCKWS_Loading || state == PCKWS_None);
+        const bool active = actor && actor == current;
+        const char* value = active ? "Current" : !available ? "Unavailable" :
+                            s.pending == i || state == PCKWS_Loading ? "Loading" : preview ? "Ready" : "Load";
+        result.push_back({i, r.name, value, ready ? r.action : "Resume single-player gameplay",
+                          preview, available && !active && s.pending != i});
+    }
+    return result;
+}
+
+void requestPreview(SW* world, int index)
+{
+    using namespace detail;
+    if (!world || index < 0 || index >= count || g_transition.fPending) return;
+    auto& s = session(world);
+    if (local(s, index, PloPoCurrent(world))) return;
+    const int record = recordFor(roles[index]);
+    if (PckwsKeptWorld(record) == PCKWS_None && !FPcKeptWorldsLoading()) RequestPcCastWorld(record);
+    if (FPcKeptWorldsLoading()) PumpPcKeptWorlds(world);
+}
+
+std::string select(SW* world, int index)
+{
+    using namespace detail;
+    if (!world) return "Character unavailable";
+    auto& s = session(world);
+    clearPending(s);
+    if (index == cancel) return {};
+    LO* current = PloPoCurrent(world);
+    if (!canSwitch(world, current)) return "Resume single-player gameplay";
+    if (index == back && s.original && s.guest == current) return change(s, current, s.original);
+    if (index < 0 || index >= count) return "Character unavailable";
+    if (LO* actor = local(s, index, current)) return change(s, current, actor);
+    const auto& role = roles[index];
+    const int record = recordFor(role);
+    if (LO* source = donor(record, role))
+        return change(s, current, importActor(s, index, source));
+    const auto state = PckwsKeptWorld(record);
+    if (state == PCKWS_Ready || state == PCKWS_Failed) return "Character unavailable";
+    if (state == PCKWS_None && !FPcKeptWorldsLoading()) RequestPcCastWorld(record);
+    s.pending = index;
+    s.waitingOn = current;
+    return "Loading";
+}
+
+std::string step(SW* world, bool debugEnabled)
+{
+    using namespace detail;
+    auto& s = session(world);
+    if (!world || (!s.guest && s.pending < 0)) return {};
+    LO* current = PloPoCurrent(world);
+    if (!debugEnabled || s.waitingOn != current || !canSwitch(world, current)) clearPending(s);
+    if (g_transition.fPending || FPcRcActive() || !FCanDebugHandoff3()) return {};
+    if (s.guest && s.guest != current)
+    {
+        // A mission reclaimed the controller. Never override its choice.
+        if (s.guest->fInWorld && NPoEnabled(s.guest) != 1 &&
+            std::find(s.copies.begin(), s.copies.end(), s.guest) != s.copies.end())
+            RemoveLo(world, s.guest);
+        release(s);
+        return {};
+    }
+    if (!debugEnabled && s.original && current == s.guest)
+        return change(s, current, s.original);
+    if (s.pending < 0 || FPcKeptWorldsLoading()) return {};
+    return select(world, s.pending);
+}
+} // namespace debugcast

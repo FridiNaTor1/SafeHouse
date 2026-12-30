@@ -1,11 +1,15 @@
 #pragma once
 
 // User-owned Sly 3 package library, shared by the desktop and handheld launchers.
-// The launcher stores a bundled sample once per profile. No code permission or
-// save data travels with the sample. Imports always start switched off.
+// The launcher offers each bundled sample once per profile. No code permission
+// or save data travels with a sample. Imports always start switched off.
 #include "../launcher/editor/mod_archive.h"
-#ifdef CANE_MOBILE_GUEST
+#if defined(CANE_MOBILE_GUEST) || defined(CANE_BUNDLED_SHADER_ENGINE)
 #include "../launcher/editor/mod_guest.h"
+#endif
+#ifdef CANE_BUNDLED_SHADER_ENGINE
+#include "install.h"
+#include "sly3_shader_data.h"
 #endif
 #if defined(CANE_BUNDLED_JETPACK) && !defined(CANE_JETPACK_GUEST)
 #include "sha256.h"
@@ -22,6 +26,17 @@ using cane::mods::utf8Of;
 using cane::mods::pathOf;
 inline constexpr const char* kJetpack = "astra-jetpack-pro";
 inline constexpr const char* kPreviousJetpack = "outback-survey-jetpack";
+#ifdef CANE_BUNDLED_SHADER_ENGINE
+inline constexpr const char* kShaderEngine = "shader-engine";
+inline bool shaderSamplesOffered(const std::filesystem::path& samples) {
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(samples / kShaderEngine))) return false;
+    for (const auto& file : bundledShaderFiles()) {
+        if (std::string_view(file.name) == "post.frag" &&
+            !std::filesystem::is_regular_file(std::filesystem::symlink_status(samples / file.profile))) return false;
+    }
+    return true;
+}
+#endif
 #ifdef CANE_MOBILE_GUEST
 using Review = std::shared_ptr<ui::modguest::Review>;
 #endif
@@ -60,7 +75,7 @@ inline int filesFormat(const fs::path& dataDir) {
 }
 
 struct Item {
-    std::string id, name, author, version, description, warning;
+    std::string id, name, author, version, description, warning, requirement;
     // Absent for legacy packages. An empty guest digest means verification failed.
     std::optional<std::string> digest;
     fs::path cover;
@@ -76,6 +91,33 @@ class Library {
     int filesFormat;
     using Json = nlohmann::json;
 
+#ifndef N_
+#define N_(text) text
+#define CANE_LOCAL_MOD_LABEL
+#endif
+    // The compact launcher starts a campaign, with no separate level or sea session.
+    // These are also checked in mod_package::discover and the game's library reader.
+    std::string launchIssue(bool standalone, bool levels) const {
+        if (standalone) return N_("This mod needs a separate launch from the desktop mod manager.");
+        if (levels && filesFormat != 3) return N_("This mod needs extracted Sly 3 files in format 3.");
+        return {};
+    }
+    static constexpr const char* guestConflict = N_("Does not run: another mod is missing, or does the same.");
+#ifdef CANE_LOCAL_MOD_LABEL
+#undef CANE_LOCAL_MOD_LABEL
+#undef N_
+#endif
+    std::string mismatch(const mods::Manifest& m) const {
+        if (m.extra.contains("level_design")) return launchIssue(true, false);
+        return mods::mismatch(m, "sly3", region, filesFormat);
+    }
+#ifdef CANE_MOBILE_GUEST
+    void checkReview(const Review& review) const {
+        require(review != nullptr, "Invalid mod.");
+        const auto issue = launchIssue(review->standalone, !review->levels.empty());
+        require(issue.empty(), issue);
+    }
+#endif
     static void require(bool test, const std::string& message) {
         if (!test) throw std::runtime_error(message);
     }
@@ -119,11 +161,12 @@ class Library {
         ensureDir(dir, true);
         return dir;
     }
-    static void mark(const fs::path& marker) {
+    static void mark(const fs::path& marker,
+                     const char* notice = "Offered once. Use Restore Jetpack or import a package to get it back.\n") {
         if (kind(marker) == fs::file_type::regular) return;
         require(kind(marker) == fs::file_type::not_found, "Unsafe mod sample marker.");
         std::ofstream file(marker, std::ios::binary);
-        file << "Offered once. Use Restore Jetpack or import a package to get it back.\n";
+        file << notice;
         file.close();
         require(bool(file), "Cannot record the mod sample preference.");
     }
@@ -216,6 +259,7 @@ class Library {
         checkId(id);
         if (builtIn) require(id == kJetpack, "Unexpected mod sample ID.");
         const bool guest = doc.value("format_version", 0) == 3;
+        std::string motionBytes;
         if (guest) {
 #ifdef CANE_MOBILE_GUEST
             if (!builtIn) throw mods::SdkReviewRequired(source);
@@ -234,13 +278,14 @@ class Library {
             if (!mods::manifestFromJson(doc, m, message)) throw std::runtime_error(message);
             require(!m.hasLua() || contents.hasLuaEntry, "Missing or oversized Lua script.");
             require(contents.hasPayload || m.hasLua(), "The mod has no game files.");
-            const auto why = mods::mismatch(m, "sly3", region, filesFormat);
+            const auto why = mismatch(m);
             require(why.empty(), why);
+            motionBytes = zip::verifiedMotion(contents, m, region);
         }
         const auto folder = packages(true);
         require(!reserved(folder, id), "This mod is already installed.");
         Temp stage(folder);
-        zip::unpack(contents, stage.path);
+        zip::unpack(contents, stage.path, motionBytes);
         const auto next = folder / pathOf(guest ? id : id + ".disabled");
         require(!reserved(folder, id), "This mod was installed by another window.");
         // A v3 guest has a strictly enumerated set of files. The launcher
@@ -269,6 +314,99 @@ class Library {
         }
         stage.path.clear();
     }
+#ifdef CANE_BUNDLED_SHADER_ENGINE
+    static void markShader(const fs::path& marker) {
+        mark(marker, "Offered once. Import a shader package to get it back.\n");
+    }
+    // Profiles are independent of the approved module. Never replace a
+    // custom profile, revive a deleted one or change a saved selection.
+    void seedShaderProfiles(const fs::path& samples, const fs::path& state) const {
+        const auto profiles = root / "ShaderPacks";
+        const auto prefs = state / "shader-engine.json";
+        for (const auto& first : bundledShaderFiles()) {
+            if (std::string_view(first.name) != "post.frag") continue;
+            const auto marker = samples / first.profile;
+            if (kind(marker) == fs::file_type::regular) continue;
+            require(kind(marker) == fs::file_type::not_found, "Unsafe shader profile marker.");
+            ensureDir(profiles, true);
+            const auto dest = profiles / first.profile;
+            bool reservedName = kind(dest) != fs::file_type::not_found;
+            if (!reservedName && kind(prefs) != fs::file_type::not_found) {
+                // In particular, do not make a dangling selection start running.
+                try {
+                    const auto choice = manifest(prefs);
+                    reservedName = choice.at("selected").get<std::string>() == first.profile;
+                } catch (const std::exception&) { reservedName = true; }
+            }
+            if (!reservedName) {
+                Temp stage(profiles);
+                for (const auto& file : bundledShaderFiles()) {
+                    if (file.profile != first.profile) continue;
+                    std::ofstream out(stage.path / file.name, std::ios::binary);
+                    out.write(reinterpret_cast<const char*>(file.bytes.data()), std::streamsize(file.bytes.size()));
+                    out.close();
+                    require(bool(out), "Cannot stage the shader profile.");
+                }
+                if (kind(dest) == fs::file_type::not_found) {
+                    fs::rename(stage.path, dest);
+                    stage.path.clear();
+                }
+            }
+            mark(marker, "Offered once. Import a profile to get it back.\n");
+        }
+    }
+    void seedShader() {
+        if (region != "Europe" && region != "USA") return;
+        require(!root.empty(), "Choose a Sly 3 mods folder.");
+        const auto marker = statusDir() / kShaderEngine;
+        if (shaderSamplesOffered(marker.parent_path())) return;
+        require(kind(marker) == fs::file_type::not_found || kind(marker) == fs::file_type::regular,
+                "Unsafe mod sample marker.");
+
+        // Share the SDK's writer lock with imports, approvals and removal.
+        const auto state = root / ".slyforge";
+        ensureDir(state, true);
+        const auto writer = state / "library.lock";
+        const auto type = kind(writer);
+        require(type == fs::file_type::not_found ||
+                (type == fs::file_type::regular && fs::hard_link_count(writer) == 1), "Unsafe mod library lock.");
+        const FileLock lock(writer);
+        seedShaderProfiles(marker.parent_path(), state);
+        if (kind(marker) == fs::file_type::regular) return;
+        const auto folder = packages(true);
+        // Never reconnect a leftover approval to an identical bundled module.
+        // An interrupted update also belongs to the user, even without a live folder.
+        bool occupied = reserved(folder, kShaderEngine) || !sidecar("grants", "shader-engine.json").empty();
+        for (const char* bucket : {"pending", "rollback"}) {
+            const auto dir = state / bucket;
+            if (kind(dir) == fs::file_type::not_found) continue;
+            ensureDir(dir, false);
+            occupied |= kind(dir / kShaderEngine) != fs::file_type::not_found;
+        }
+        if (occupied) {
+            markShader(marker);
+            return;
+        }
+        Temp tmp(marker.parent_path());
+        const auto path = tmp.path / "shader-engine.sly3mod";
+        const auto data = bundledShaderEngine();
+        require(!data.empty(), "Missing bundled Shader Engine.");
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        out.close();
+        require(bool(out), "Cannot stage the Shader Engine.");
+
+        // Run the same v3 manifest, file and embedded-profile checks as Import
+        // shader in a private library. No update recovery or approval in the live one.
+        const auto review = ui::modguest::reviewArchive(path, tmp.path, region, true);
+        require(review && review->id == kShaderEngine && review->runsHere && !review->replaces &&
+                review->cover.empty() && !review->staged.empty(), "Invalid bundled Shader Engine.");
+        require(!reserved(folder, kShaderEngine) && sidecar("grants", "shader-engine.json").empty(),
+                "The mod library changed. Review it again.");
+        fs::rename(review->staged, folder / kShaderEngine);
+        markShader(marker);
+    }
+#endif
     bool installSample(std::string& error, bool automatic) {
         return attempt(error, [&] {
 #ifdef CANE_BUNDLED_JETPACK
@@ -312,7 +450,14 @@ public:
         : root(modsDir), region(std::move(installationRegion)), filesFormat(format) {
         if (region.starts_with("Europe v")) region = "Europe";
     }
-    bool seed(std::string& error) { return installSample(error, true); }
+    bool seed(std::string& error) {
+        if (!installSample(error, true)) return false;
+#ifdef CANE_BUNDLED_SHADER_ENGINE
+        return attempt(error, [&] { seedShader(); });
+#else
+        return true;
+#endif
+    }
     bool restore(std::string& error) { return installSample(error, false); }
     bool importFile(const fs::path& archive, std::string& error) {
 #if defined(CANE_BUNDLED_JETPACK) && !defined(CANE_JETPACK_GUEST)
@@ -329,19 +474,26 @@ public:
         review.reset();
         return attempt(error, [&] {
             try { install(archive, false); }
-            catch (const mods::SdkReviewRequired&) { review = ui::modguest::reviewArchive(archive, root, region); }
+            catch (const mods::SdkReviewRequired&) {
+                auto staged = ui::modguest::reviewArchive(archive, root, region);
+                checkReview(staged);
+                review = std::move(staged);
+            }
         });
     }
     bool prepareEnable(const std::string& id, Review& review, std::string& error) const {
         review.reset();
         return attempt(error, [&] {
             require(locate(id).filename() == pathOf(id), "Invalid installed mod folder.");
-            review = ui::modguest::reviewInstalled(root, id, region);
+            auto current = ui::modguest::reviewInstalled(root, id, region);
+            checkReview(current);
+            review = std::move(current);
         });
     }
     bool approve(const Review& review, std::string& error) const {
         return attempt(error, [&] {
-            require(review && review->runsHere, "This mod is for another region of the game.");
+            checkReview(review);
+            require(review->runsHere, "This mod is for another region of the game.");
             checkId(review->id);
             ui::modguest::approve(root, *review);
         });
@@ -357,6 +509,8 @@ public:
             std::map<std::string, ui::modguest::State> states;
             bool scanned = false;
 #endif
+            // Resolve dependencies in memory from the bounded, link-checked manifest reads.
+            std::map<std::string, mods::Manifest> classic;
             for (const auto& e : fs::directory_iterator(packages(false))) {
                 const auto leaf = utf8Of(e.path().filename());
                 if (leaf.starts_with('.') || kind(e.path()) != fs::file_type::directory) continue;
@@ -373,6 +527,9 @@ public:
                     item.author = doc.value("author", "");
                     item.version = doc.value("version", "");
                     item.bundled = item.id == kJetpack;
+#ifdef CANE_BUNDLED_SHADER_ENGINE
+                    item.bundled |= item.id == kShaderEngine;
+#endif
                     const bool guest = doc.value("format_version", 0) == 3;
                     const auto cover = guest ? sidecar("covers", item.id + ".png") : e.path() / "cover.png";
                     if (!cover.empty() && kind(cover) == fs::file_type::regular && fs::file_size(cover) <= 8u * 1024 * 1024)
@@ -390,17 +547,24 @@ public:
                         item.digest = state.digest;
                         item.enabled = item.compatible && state.approved;
                         if (!item.compatible) item.warning = "Invalid installed mod folder.";
-                        else if (item.enabled && !state.runs) {
+                        else if (auto issue = launchIssue(state.standalone, state.levelParts); !issue.empty()) {
+                            item.compatible = false;
+                            item.warning = std::move(issue);
+                        } else if (item.enabled && !state.runs) {
                             // Keep the permission switch usable even when the game cannot load this mod.
                             item.compatible = false;
-                            item.warning = "Does not run: another mod is missing, or does the same.";
-                        } else if (!item.enabled) item.warning = "Review mod";
+                            item.warning = guestConflict;
+                        }
                     } else
 #endif
                     {
                         mods::Manifest m;
-                        if (mods::manifestFromJson(doc, m, item.warning))
-                            item.warning = mods::mismatch(m, "sly3", region, filesFormat);
+                        if (mods::manifestFromJson(doc, m, item.warning) &&
+                            mods::validateEntry(e.path(), m, item.warning)) {
+                            item.warning = mismatch(m);
+                            if (item.enabled && item.warning.empty())
+                                classic.emplace(item.id, std::move(m));
+                        }
                         if (guest) item.enabled = false;
                         item.compatible = item.warning.empty();
                     }
@@ -409,6 +573,15 @@ public:
                     // A broken mod must not hide the rest of the library.
                 }
             }
+            mods::filterDependencies(classic, [&](const std::string& id, const mods::Dependency& dep) {
+                for (auto& item : items) {
+                    if (!item.enabled || item.id != id) continue;
+                    // Keep the user's choice and let them turn it off even if it cannot load.
+                    item.compatible = false;
+                    item.warning = "Enable or update the required mod.";
+                    item.requirement = dep.id + (dep.version.empty() ? "" : " " + dep.version);
+                }
+            });
             std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
                 return std::tie(a.name, a.id) < std::tie(b.name, b.id);
             });
@@ -431,7 +604,8 @@ public:
             if (!mods::manifestFromJson(doc, m, reason))
                 throw std::runtime_error(reason);
             if (enabled) {
-                reason = mods::mismatch(m, "sly3", region, filesFormat);
+                if (!mods::validateEntry(dir, m, reason)) throw std::runtime_error(reason);
+                reason = mismatch(m);
                 require(reason.empty(), reason);
             }
             const auto to = dir.parent_path() / pathOf(enabled ? id : id + ".disabled");
@@ -445,6 +619,9 @@ public:
         return attempt(error, [&] {
             const auto dir = locate(id);
             if (id == kJetpack) mark(statusDir() / kJetpack);
+#ifdef CANE_BUNDLED_SHADER_ENGINE
+            if (id == kShaderEngine) markShader(statusDir() / kShaderEngine);
+#endif
             const auto doc = manifest(dir / mods::kManifestName);
 #ifdef CANE_MOBILE_GUEST
             // Bind removal to the files shown before confirmation, including a change of package type.

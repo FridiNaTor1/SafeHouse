@@ -49,8 +49,8 @@ inline bool regionalManifest(const nlohmann::json& manifest) {
            (manifest.contains("levelParts") && manifest["levelParts"].is_object());
 }
 
-enum class Action { List, Import, Manage, Disable, Approve, Remove, OpenSdk };
-enum class Status { Failed, Missing, Cancelled, Done, Review };
+enum class Action { List, Import, ImportShader, Manage, Disable, Approve, Remove, OpenSdk };
+enum class Status { Failed, Missing, Cancelled, Done, Review, NotShader };
 struct Request {
     Action action;
     fs::path mods;
@@ -70,6 +70,7 @@ struct Result {
     std::map<std::string, std::string> digests, dependents;
     bool cleanupPending = false;
     std::set<std::string> sea;
+    bool shaderEngine = false;
 };
 
 inline Result readList(const std::string& output, const std::string& region) {
@@ -221,6 +222,7 @@ inline Result run(const Request& request, const std::atomic<bool>& stop) {
         case Action::Remove: line += L" library remove " + root + L" " + quoteArg(mods::pathOf(request.id).native())
                                      + L" " + mods::pathOf(request.digest).native(); break;
         case Action::List: line += L" library list " + root; break;
+        case Action::ImportShader:
         case Action::Approve: return {};
     }
     STARTUPINFOEXW start{};
@@ -268,13 +270,16 @@ inline Result runNative(const Request& request) {
                     if (validDigest(state.digest)) {
                         result.digests.emplace(id, state.digest);
                         if (state.sea) result.sea.insert(id);
+                        if (state.shaderEngine) result.shaderEngine = true;
                     }
                     for (const auto& dependency : state.dependencies) result.dependents.emplace(dependency, id);
                 }
                 break;
+            case Action::ImportShader:
             case Action::Import:
                 result = {Status::Review};
-                result.review = modguest::reviewArchive(request.archive, request.mods, request.region);
+                result.review = modguest::reviewArchive(request.archive, request.mods, request.region,
+                                                        request.action == Action::ImportShader);
                 break;
             case Action::OpenSdk:
             case Action::Manage:
@@ -292,6 +297,11 @@ inline Result runNative(const Request& request) {
                 break;
         }
         return result;
+    } catch (const modguest::NotShader& e) {
+        if (request.action == Action::ImportShader) return {Status::NotShader};
+        Result failed;
+        failed.error = e.what();
+        return failed;
     } catch (const std::exception& e) {
         Result failed;
         failed.error = e.what();
@@ -302,7 +312,8 @@ inline Result runNative(const Request& request) {
 // Review and removal use the same verified package inventory.
 inline Result dispatch(const Request& request, const std::atomic<bool>& stop) {
 #ifdef _WIN32
-    if (request.action != Action::Approve && (request.region == "Europe" || request.region == "USA") && !findSdk().empty()) {
+    if (request.action != Action::Approve && request.action != Action::ImportShader &&
+        (request.region == "Europe" || request.region == "USA") && !findSdk().empty()) {
         // Older SDKs can reject an inventory containing regional files or a standalone launch.
         // Keep the explicit SlyForge button and use the game's reader for regional libraries.
         if (request.action == Action::OpenSdk || !modguest::supported()) return run(request, stop);

@@ -1,12 +1,16 @@
 <UserControl x:Class="SlySdk.Native.EditorPlayHost" x:ClassModifier="internal"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:SlySdk.Native"
-      Focusable="True" Visibility="Collapsed" Background="#090F1E" UseLayoutRounding="True">
+      Focusable="True" Visibility="Collapsed" Background="#090F1E" UseLayoutRounding="True"
+      KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle">
     <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <Border Background="#101B32" BorderBrush="#2D455E" BorderThickness="0,0,0,1" Padding="14,8,12,8">
+        <Border x:Name="Header" Background="#101B32" BorderBrush="#2D455E" BorderThickness="0,0,0,1" Padding="14,8,12,8">
             <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
                 <Border Background="#103B36" CornerRadius="5" Padding="10,5" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                         <Ellipse x:Name="Signal" Fill="#72E3C5" Width="8" Height="8" Margin="0,0,8,0"/>
@@ -17,7 +21,19 @@
                     <TextBlock x:Name="Title" Foreground="#EDF2FF" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                     <TextBlock x:Name="Profile" Foreground="#B6C7E4" FontSize="12" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
-                <Button Grid.Column="2" x:Name="Stop" Click="StopPlay" Padding="12,6" Background="#46263C"
+                <Grid Grid.Column="2" Margin="0,0,12,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="ReleaseHint" Visibility="Collapsed" Foreground="#C5D7F3" FontSize="13" VerticalAlignment="Center"/>
+                    <Button x:Name="Resume" Click="ResumePlay" Visibility="Collapsed" Padding="12,6"
+                            Background="#16433E" BorderBrush="#3F796D" AutomationProperties.AcceleratorKey="F5">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="ResumeText" Foreground="#B6F5E7" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Border Background="#102F30" CornerRadius="3" Padding="6,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="F5" Foreground="#B6F5E7" FontSize="11"/>
+                            </Border>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+                <Button Grid.Column="3" x:Name="Stop" Click="StopPlay" Padding="12,6" Background="#46263C"
                         BorderBrush="#8B5060" VerticalAlignment="Center" AutomationProperties.AcceleratorKey="Shift+F5">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Rectangle Fill="#FFA6AA" Width="10" Height="10" RadiusX="2" RadiusY="2" Margin="0,0,8,0"/>
@@ -36,7 +52,7 @@
                              BorderThickness="0" Foreground="#67E4BE" Background="#223853"/>
                 <TextBlock x:Name="WaitHelp" Foreground="#B6C7E4" FontSize="13" TextAlignment="Center" TextWrapping="Wrap"/>
             </StackPanel>
-            <local:SafeHouseWorldEditorSurface x:Name="Surface" Visibility="Hidden" Focusable="True"/>
+            <local:SafeHouseWorldEditorSurface x:Name="Surface" Visibility="Hidden" Focusable="True" KeyboardNavigation.IsTabStop="False"/>
         </Grid>
     </Grid>
 </UserControl>

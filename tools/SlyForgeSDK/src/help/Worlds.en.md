@@ -26,7 +26,7 @@ Choose **Apply** and save with **Ctrl+S**. These visual settings work in the 3D 
 
 Press **N** and use **Tab** for categories. Search with **Ctrl+F**, select with the arrow keys and press **Enter**. Use the mouse and **WASD** to fly, **Q/E** to descend or ascend, and **R** to turn the item. Click to place it. **Ctrl+Z** removes the last placement. Press **F** to switch between building and playing. Placements last for this test session.
 
-Choose **Game samples → C++ mods → NPC Arena** to edit a companion and a boss. The project includes the models, source code and both npc.h and boss.h.
+Choose **Project → Game samples → C++ mods → NPC Arena** to edit a companion and a boss. The project includes the models, source code and both npc.h and boss.h.
 
 ## Guards, collision and interactions
 
@@ -40,7 +40,7 @@ Save and reopen the project. Check the Problems panel, including any warnings al
 
 ## Edit a level in the 3D editor
 
-1. On **Start → Sly 3 game data**, choose the folder containing `extraction_manifest.json`. You can copy a complete PAL or USA extraction from another PC. SlyForge loads its bundled editor library and reads the game folder directly.
+1. On **Start → Game data**, choose the folder containing `extraction_manifest.json`. You can copy a complete PAL or USA extraction from another PC. SlyForge loads its bundled editor library and reads the game folder directly.
 2. In **Project Explorer → Worlds → Levels**, select a level to open the 3D editor. Click to select an object. Hold the right mouse button and use WASD to fly. Press W, E or R to move, rotate or scale the selection. Press F to frame it. **Levels** focuses the level list. Toggle **Expand editor** or press **F11** for more viewport space.
 3. Press **Ctrl+S** to save the world changes to your `.slyn` project. Reopen the project and the same level to continue editing. The game installation provides the original parts and stays read-only.
 4. Select **Export mod** to package the saved world changes in a `.sly3mod`. With a linked Sly 3 game runtime, **F5** starts Playtest in an isolated profile. Compatible SDK object edits are applied on top of the saved 3D editor changes. If both editors changed the same Splice file, combine the changes in one source file before exporting.

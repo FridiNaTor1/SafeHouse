@@ -21,6 +21,11 @@
 #include "regionids.h"
 #include "dance.h"
 #include "aipassword3.h"
+#include "binoc3.h"
+#include "basic.h"
+#include "game/guru3.h"
+#include "optics3.h"
+#include "splitscreen3.h"
 #include "actor.h"
 #include "po.h"
 #include "marker.h"
@@ -721,13 +726,13 @@ std::unordered_map<const LO*, std::array<std::string, 3>> s_mpcounter3;
 
 
 // orig: 0x00211F90 (class 0x81's update, the task counter: e.g. the satellite dishes, the spice plants): its two task
-// lists (EOPID 1150 -> +0x110 / +0x118, 1151 -> +0x194 / +0x19C; at most 15) counted by state 1 (open) and done; while
+// lists (EOPID 1150 -> +0x110 / +0x118, 1151 -> +0x194 / +0x19C) counted by state 1 (open) and done; while
 // shown the strings 0x2FF (done of the second list), 0x300 (its count), 0x301 (left); hidden (slot 50) when every
 // task is done or none is open, else shown (slot 49, -1)
 void UpdateTaskCounter(SCREENRT* p)
 {
     Update(p);  // 0x212C50
-    auto list = [&](int eopid) {
+    auto list = [&](int eopid, size_t capacity) {
         std::vector<OID> a;
         for (const OPT& o : p->pss->aopt)
             if (o.eopid == eopid)
@@ -736,12 +741,14 @@ void UpdateTaskCounter(SCREENRT* p)
                     if (v.alist.empty()) a.push_back(OID(v.n));
                     for (const OPTVAL& w : v.alist) a.push_back(OID(w.n));
                 }
-        if (a.size() > 15) a.resize(15);
+        if (a.size() > capacity) a.resize(capacity);
         return a;
     };
     // (Sly 3: TASKCOUNTER 0x9F, 0x260398: the lists are EOPIDs 1242 / 1243 (Sly 2's 1150 / 1151), the strings the
     // object's own 864..866 (0x360..0x362 by its slot 55 0x260558: +0x2A8 / +0x2AC / +0x2B0))
-    const std::vector<OID> aA = list(S3EOPID(1150)), aB = list(S3EOPID(1151));
+    // PAL 0x2608E0 and 0x260908 admit 16 gating and 32 displayed tasks.
+    // China uses 30 separate alarm tasks on a single counter.
+    const std::vector<OID> aA = list(S3EOPID(1150), 16), aB = list(S3EOPID(1151), 32);
     int ready = 0, readyB = 0, loading = 0;
     for (OID oid : aB)
     {
@@ -1047,6 +1054,29 @@ void DrawScreenObjs(SW* psw)
     std::reverse(adraw.begin(), adraw.end());
     std::stable_sort(adraw.begin(), adraw.end(), [](const auto& a, const auto& b) { return a.second->prio < b.second->prio; });
     s_fBinocDrawn3 = std::any_of(adraw.begin(), adraw.end(), [](const auto& e) { return FWideEdgesScreen3(e.first); });
+    // The highest-priority frame component may be the lid or the lower
+    // panel. Finish the rim there once, after all native panel geometry.
+    LO* lastRim = nullptr;
+    LO* owner = nullptr;
+    bool talk = false;
+    if (s_fBinocDrawn3 && !g_hud.band2p.f && !g_hud.fCenter2p && !g_hud.fWhole2p &&
+        !split3::FActive() && !FMenuShown() && !FSkipCutFastForward())
+    {
+        for (const auto& entry : adraw)
+        {
+            LO* part = entry.first;
+            if (part->oid == 1038)
+                if (auto* subject = PloBinocFrameOwner3(part, talk); FBasicLive(subject))
+                    owner = subject;
+            if (FWideEdgesScreen3(part)) lastRim = part;
+        }
+    }
+    OpticFrame3 lens{};
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (owner) lens = GetOpticFrame3(owner->oid == 25);
+#endif
+    const bool guru = owner && sly3::FIsGuru3(owner);
+    const bool cloud = guru && lens.mist;
     const float dxPlace = DxHudPlacement();   // (HUD Placement: the corner / edge widgets out to the box's sides)
     for (auto [plo, p] : adraw)
     {
@@ -1063,6 +1093,9 @@ void DrawScreenObjs(SW* psw)
         }
         // (the binocucom's full-screen pieces: screen3.h FWideEdgesScreen3)
         g_hud.fWideEdgesObj = FWideEdgesScreen3(plo);
+        g_hud.reflowBinoc = g_hud.fWideEdgesObj && owner && !guru && !lens.texture;
+        g_hud.cloudBinoc = cloud && plo->oid == 1038;
+        g_hud.binocInk = g_hud.reflowBinoc ? lens.ink : 0;
         g_hud.oidObj = plo->oid;
         g_hud.fBoard2pObj = plo->Cid() == 0xA4;
         const bool fFourThree = FFourThreeMenuObj(plo);   // (qolview.h: the gadget grid, Job Help)
@@ -1083,6 +1116,17 @@ void DrawScreenObjs(SW* psw)
                 g_hud.ShiftSince(mark, delta);
             }
         }
+        if (plo == lastRim && owner)
+        {
+            if (s_fDbg)
+                std::printf("binoc-rim: owner %d call %d hd %d mist %d\n",
+                            owner->oid, int(talk), int(lens.texture != 0 || lens.ink != 0), int(cloud));
+            if (cloud || (lens.texture && !guru))
+                g_hud.DrawOptics(cloud ? 0u : lens.texture, owner->oid, talk, cloud,
+                                 (g_zScreenBase + 261900.0f) / 16777216.0f);
+        }
+        g_hud.reflowBinoc = g_hud.cloudBinoc = false;
+        g_hud.binocInk = 0;
         if (fFourThree) g_hud.Pillarbox(glm::vec4(0, 0, 0, 128), (g_zScreenBase + 262000.0f) / 16777216.0f);   // (over the world, under higher priorities)
         g_hud.fWideRectsOnlyObj = false;
         g_hud.fWideEdgesObj = false;

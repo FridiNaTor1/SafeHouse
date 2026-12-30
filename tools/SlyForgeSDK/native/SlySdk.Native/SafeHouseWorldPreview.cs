@@ -32,6 +32,8 @@ internal static class SafeHouseWorldPreview
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
             SafeHousePlaytest.ApplyRuntimeDependencyPath(start, installation);
+            start.Environment.Remove("SLYFORGE_COVERAGE_FRAME");
+            start.Environment.Remove("SLYFORGE_STUDIO_LIGHTS");
             foreach (var argument in new[] {
                 "--data-dir", installation.DataDirectory, "--user-dir", profile, "--mods", Path.Combine(profile, "Mods"),
                 "--fixed-dt", "--frames", "120", "--screenshot", output })

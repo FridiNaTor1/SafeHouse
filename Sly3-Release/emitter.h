@@ -29,6 +29,23 @@ struct RENDEROPTS;
 void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, float aspect, const glm::mat4* pmatView1 = nullptr,
                    const glm::vec3* pposView1 = nullptr, bool fStencilOff = false);
 
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+#include "runtime/environment_api_draw.h"
+// Lives only until the current view ends. Retain the already expanded
+// transparent draws, never advance or re-expand any particle system.
+struct SkyParticleReplay
+{
+    struct Batch { unsigned texture; int first, count; bool prepass; };
+    std::vector<slyforge::commands::environmentApi::ParticleVertex> vertices;
+    std::vector<Batch> batches;
+    bool failed = false;
+    bool ready() const { return !failed && !batches.empty(); }
+    void draw() const;
+};
+void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, float aspect, const glm::mat4* pmatView1,
+                   const glm::vec3* pposView1, bool fStencilOff, SkyParticleReplay* replay);
+#endif
+
 // Statistics for tests.
 struct PARTICLESTATS
 {

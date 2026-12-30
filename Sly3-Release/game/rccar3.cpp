@@ -9,11 +9,13 @@
 // the nearest gun target (an INTEREST with flag 0x100) inside the region), the trail 0x2045B0 / 0x2047D0, the forces
 // 0x205A78, the enable 0x207E18 (vt slot 83), the mode change 0x2075E8, the messages 0x207FA0, the hit response
 // 0x207AE0 (AUDIT4 MODES-07).
-// Not ported: the clips on L2 / R2 (0x205750: no level sets them), the gun's sound gain (0x207880) and rumble, the
+// The L2 / R2 clips (0x205750) are supplied by the Kaine proxy. Not ported: the gun's sound gain (0x207880) and rumble, the
 // line-of-sight test of the aim (0x165000).
 // Debug: SLY3_RCPRINT=1 (mode, drive, steering, position, shots).
 
 #include "vehicle.h"
+#include "../debug_ride.h"
+#include "xfmath.h"
 #include "mod_vehicle_feedback.h"
 #include "vehicle_host.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -21,8 +23,10 @@
 #endif
 
 #include "activate.h"
+#include "asega.h"
 #include "brx.h"
 #include "clock.h"
+#include "marker.h"
 #include "pe.h"
 #include "po.h"
 #include "projectile.h"
@@ -211,6 +215,10 @@ void JumpToAnchor(VEHICLE& v, float limit)
         // too far: put there at once (vt slots 29 / 30)
         SetAloPos(v.owner, rc.jumpTarget);
         SetAloRotation(v.owner, rc.jumpBasis);
+        // This path bypasses mode 4 and therefore its exit cleanup. Carrying
+        // the impact speed through the restore sends the car below the road.
+        SetAloVelocityTo(v.owner, glm::vec3(0.0f));
+        SetAloAngVelocityTo(v.owner, glm::vec3(0.0f));
         return;
     }
     rc.jumpDuration = t;
@@ -218,9 +226,11 @@ void JumpToAnchor(VEHICLE& v, float limit)
 }
 
 // orig3 0x2047D0: back on the trail (fFlag 0: on its back with few wheels down: straight up where it is)
-bool FResetToTrail(VEHICLE& v, bool fFlag)
+bool FResetToTrail(VEHICLE& v, bool fFlag, bool pit = false)
 {
     VEHICLERC3& rc = v.rc;
+    const bool retry = pit && g_clock.t < rc.retryPitUntil;
+    rc.retryPitUntil = 0.0f;
     if (!fFlag && !FUpright(v) && CwheelContact(v) < 3)
     {
         glm::mat3 level;
@@ -236,11 +246,59 @@ bool FResetToTrail(VEHICLE& v, bool fFlag)
     size_t ibest = 0;
     float best = 3.4028235e38f;
     for (size_t i = 0; i < rc.trail.size(); ++i)
+    {
+        // A guided retry must leave the anchor that just trapped the car.
+        // Fall back to the same point only when no other one was recorded.
+        if (rc.guidedReturn && rc.trail.size() > 1 && rc.trail[i].first == rc.jumpTarget) continue;
         if (const float s = glm::length(rc.trail[i].first - pos); s < best) best = s, ibest = i;
+    }
+    // A four-wheel pose on the very lip can put the car straight back into
+    // the pit. Retire that part of the trail only if the same anchor failed
+    // immediately and the driver never established another four-wheel pose.
+    if (retry && ibest + 1 < rc.trail.size() && rc.trail[ibest].first == rc.jumpTarget)
+    {
+        rc.trail.erase(rc.trail.begin(), rc.trail.begin() + ibest + 1);
+        ibest = 0;
+    }
     rc.jumpTarget = rc.trail[ibest].first;
     rc.jumpBasis = rc.trail[ibest].second;
     JumpToAnchor(v, 2.0f);
+    if (pit) rc.retryPitUntil = g_clock.t + (rc.mode == 4 ? rc.jumpDuration : 0.0f) + 2.0f;
     return true;
+}
+
+// A tumble over the inner lip in Bump-Charge-Jump can miss the pit
+// sensor altogether, even after the fifth pickup opens the exit. Offer the
+// ordinary pit contact only below the entire lane by more than the maximum
+// return arc (2 s at 500 units/s). The scripted jumps are separate.
+bool BelowChargeLane(VEHICLE& v)
+{
+    if (!g_tasks3.pjobCur || g_tasks3.pjobCur->oid != 4412 || v.rc.hurt > 0.0f ||
+        !v.rc.trailOn || !FDrivingMissionRcCar3(v.owner) || NSoHealth3(v.owner) <= 0 ||
+        CwheelContact(v) || VelAloPos(v.owner).z >= 0.0f) return false;
+    const SOST* physics = Psost(v.owner);
+    if (!physics || physics->cnstrLin.kind || physics->cnstrAng.kind) return false;
+    const float z = PosAloCenter(v.owner).z;
+    constexpr float clearance = 1000.0f;
+    if (!v.rc.trail.empty() && z >= v.rc.trail.front().first.z - clearance) return false;
+    static constexpr struct { OID charge, exit, path; } lanes[] = {
+        {4418, 4421, 15956}, {4424, 4426, 15970}, {4429, 4431, 15981},
+    };
+    const auto active = [](OID oid) {
+        const TASK3* task = PtaskFind3(oid);
+        return task && task->pjob == g_tasks3.pjobCur && task->nState == 1;
+    };
+    for (const auto& lane : lanes)
+    {
+        if (!active(lane.charge) && !active(lane.exit)) continue;
+        LO* path = PloFindSwObjectByOid(g_psw, lane.path);
+        const CRV* curve = path ? PcrvFromLo(path) : nullptr;
+        if (!curve || curve->apos.empty()) return false;
+        for (const auto& point : curve->apos)
+            if (z >= (curve->mat * glm::vec4(point, 1.0f)).z - clearance) return false;
+        return true;
+    }
+    return false;
 }
 
 // orig3 0x2045B0: the trail (a point every 200 units while driven upright on four wheels); stalled 0.15 s on its
@@ -249,6 +307,22 @@ void UpdateTrail(VEHICLE& v)
 {
     VEHICLERC3& rc = v.rc;
     if (rc.mode != 1) return;
+    if (BelowChargeLane(v))
+    {
+        CTMSG fall;
+        fall.ploReceiver = v.owner;
+        fall.grfFilter = 0x4000;
+        fall.pos = PosAloCenter(v.owner);
+        fall.vec = VelAloPos(v.owner);
+        PaloAcceptContact(&fall);
+        return;
+    }
+    // A bounce can make contact for a few frames without freeing the car.
+    // Forget the previous attempt after a full return interval or once the
+    // player moves the distance between two independent trail points.
+    if (rc.stalledHops && (g_clock.t - rc.modeTime > 2.0f ||
+                           glm::length(PosAloCenter(v.owner) - rc.jumpTarget) >= 200.0f))
+        rc.stalledHops = 0;
     // 0x205920: on the ground, slower than 50, and either upright, driven and not on four wheels, or on its back and
     // not turning (vt slot 39 x / y within 6)
     bool fStalled = false;
@@ -266,13 +340,37 @@ void UpdateTrail(VEHICLE& v)
         // A road car can unload a wheel for several frames while climbing a
         // kerb. Give it time to pull away before starting the RC rescue jump.
         const bool onKerb = FUpright(v) && sly3::SpawnSourceForVehicle(g_psw, v.owner);
-        if ((onKerb ? 0.75f : 0.15f) < g_clock.t - rc.trailStamp) FResetToTrail(v, false);
+        if ((onKerb ? 0.75f : 0.15f) < g_clock.t - rc.trailStamp)
+        {
+            // A flip can legitimately need a second hop onto the trail. If
+            // both attempts fail, use a previously driven four-wheel pose.
+            // A script may already have constrained the car. Never undo
+            // such constraints when normal driving resumes.
+            const SOST* physics = Psost(v.owner);
+            const OXA* contacts = Poxa(v.owner);
+            const bool guide = rc.stalledHops >= 2 && !rc.trail.empty() && FDrivingMissionRcCar3(v.owner) &&
+                               physics && !physics->cnstrLin.kind && !physics->cnstrAng.kind &&
+                               contacts && !(contacts->grf & 4);
+            rc.guidedReturn = guide;
+            FResetToTrail(v, guide);
+            if (guide && rc.mode == 4 && FPrint())
+                std::printf("rccar3: %d returning to a safe trail point after repeated failed landings\n", v.owner->oid);
+            if (rc.mode != 4)
+            {
+                if (guide) rc.trailStamp = g_clock.t;
+                rc.guidedReturn = false;
+            }
+            if (rc.mode == 4 && !guide) rc.stalledHops = std::min(rc.stalledHops + 1, 2u);
+            else rc.stalledHops = 0;
+        }
         return;
     }
     rc.trailStamp = g_clock.t;
     if (!rc.trailOn || !FUpright(v) || CwheelContact(v) != 4) return;
     const glm::vec3 pos = PosAloCenter(v.owner);
     if (!rc.trail.empty() && glm::length(rc.trail.front().first - pos) < 200.0f) return;
+    rc.stalledHops = 0;
+    rc.retryPitUntil = 0.0f;
     rc.trail.insert(rc.trail.begin(), {pos, glm::mat3(MatWorld(v.owner))});
     if (rc.trail.size() > 32) rc.trail.resize(32);
 }
@@ -281,8 +379,16 @@ void UpdateTrail(VEHICLE& v)
 void UpdateControl(VEHICLE& v)
 {
     VEHICLERC3& rc = v.rc;
-    // the jump ends after its time
-    if (rc.mode == 4 && rc.jumpDuration < g_clock.t - rc.modeTime) SetRcCarMode3(v, 1);
+    // Finish the final partial step before enabling contacts again.
+    if (rc.mode == 4 && rc.jumpDuration < g_clock.t - rc.modeTime)
+    {
+        if (rc.guidedReturn)
+        {
+            SetAloRotation(v.owner, rc.jumpBasis);
+            SetAloPos(v.owner, rc.jumpTarget);
+        }
+        SetRcCarMode3(v, 1);
+    }
     switch (rc.mode)
     {
     case 0:
@@ -293,7 +399,15 @@ void UpdateControl(VEHICLE& v)
         break;
     case 1:
     {
-        const PADCTL* ppad = Ppad(v);
+        PADCTL* ppad = Ppad(v);
+        // The car is an SO, so it never runs the actor's marker shortcut.
+        // Accept either stick click on the mission car, leaving the garage
+        // chord and any add-on vehicle bindings alone.
+        constexpr uint32_t sticks = 0x200 | 0x400;
+        if (ppad && ppad->nControl == 1 && FDrivingMissionRcCar3(v.owner) &&
+            (ppad->grfbtn & sticks) != sticks &&
+            GrfPadctlTakePressed(ppad, sticks, 0.0f))
+            ShowWorldStats();
 #ifdef SLY_RUNTIME_BEHAVIOR
         if (const auto* mod = sly3::SpawnSourceForVehicle(g_psw, v.owner); mod && mod->addon)
         {
@@ -382,6 +496,22 @@ void UpdateControl(VEHICLE& v)
     case 4:
     {
         // the ballistic jump to the anchor: the velocity set at the mode change, the rotation turned toward it
+        if (rc.guidedReturn && g_clock.dt > 0.0f)
+        {
+            // PAL 0x204778..0x204904. Mode 4 bypasses the suspension and
+            // gravity pass. Integrate the return once here using its own
+            // velocity so the world's free motion cannot apply it twice.
+            const float t = std::max(g_clock.dt, rc.modeTime + rc.jumpDuration - g_clock.t);
+            const glm::vec3 pos = PosAloCenter(v.owner);
+            const glm::vec3 endVelocity = (rc.jumpTarget - pos) * (1.5f / t)
+                - 0.5f * rc.returnVelocity + glm::vec3(0, 0, -1300.0f) * (0.25f * t);
+            glm::vec4 next, velocity;
+            EvalHermiteVector(glm::vec4(pos, 1), glm::vec4(rc.returnVelocity, 0),
+                              glm::vec4(rc.jumpTarget, 1), glm::vec4(endVelocity, 0),
+                              &next, &velocity, nullptr, t, g_clock.dt, 1.0f);
+            rc.returnVelocity = glm::vec3(velocity);
+            SetAloPos(v.owner, glm::vec3(next));
+        }
         const float u = Clamp((g_clock.t - rc.modeTime) / std::max(rc.jumpDuration, 0.001f), 0.0f, 1.0f);
         SetAloRotation(v.owner, glm::mat3_cast(glm::slerp(glm::quat_cast(rc.jumpStart), glm::quat_cast(rc.jumpBasis), u)));
         v.drive = 0.0f;
@@ -407,12 +537,14 @@ void StopEngine(VEHICLERC3& rc)   // orig3 0x205198
     StopSound(rc.engine);
     rc.load = 0.0f;
 }
-void PlaySound(CSndRef& ref, int id, ALO* palo)
+void PlaySound(CSndRef& ref, int id, ALO* palo, bool trackOneShot = false)
 {
     if (ref || id == -1) return;
-    if (CSnd* psnd = PsndNewPlain(id))
+    if (CSndPlain* psnd = PsndNewPlain(id))
     {
+        psnd->m_trackOneShot = trackOneShot;
         psnd->SetSource(palo);
+        psnd->SetFalloff(150.0f, 1000.0f);
         ref = CSndRef(psnd);
     }
 }
@@ -422,39 +554,63 @@ void PlaySound(CSndRef& ref, int id, ALO* palo)
 void UpdateEngine(VEHICLE& v)
 {
     VEHICLERC3& rc = v.rc;
-    bool fRev = false;
-    if (rc.mode != 4)
+    if (!v.owner->fInWorld || rc.mode < 1 || rc.mode > 3 ||
+        (NSoHealth3(v.owner) <= 0 && NSoHealthMax3(v.owner) > 0))
     {
-        const bool fAir = CwheelContact(v) == 0;
-        if (fAir && rc.air)
-        {
-            PADCTL* ppad = Ppad(v);
-            const bool fPress = ppad && GrfPadctlPressedWithin(ppad, 0xE0, 0.0f);
-            fRev = rc.rev || fPress;
-            if (fPress) StopSound(rc.rev);
-        }
-        else if (fAir) fRev = 350.0f < glm::length(VelAloPos(v.owner));
-        rc.air = fAir;
+        rc.StopAudio();
+        return;
     }
+    bool fRev = false;
+    const bool fAir = CwheelContact(v) == 0;
+    if (fAir && rc.air)
+    {
+        PADCTL* ppad = Ppad(v);
+        const bool fPress = ppad && GrfPadctlPressedWithin(ppad, 0xE0, 0.0f);
+        fRev = rc.rev || fPress;
+        if (fPress) StopSound(rc.rev);
+    }
+    else if (fAir) fRev = 350.0f < glm::length(VelAloPos(v.owner));
+    rc.air = fAir;
     if (rc.rev && !rc.rev->FPlaying()) fRev = false;
     if (!fRev) StopSound(rc.rev);
-    const uint32_t grf = GrfHeld(v);
-    const bool fDrive = rc.mode == 1 ? (grf & 0xE0) != 0 : (rc.mode == 2 || rc.mode == 3) && v.drive != 0.0f;
+    // Use the accepted drive request, including mod pedals and brake vetoes.
+    const bool fDrive = v.drive != 0.0f;
+    // 989snd squares this factor. Reserve about 6 dB for the rest of the
+    // effects mix, and a further 3 dB during the gun's shot interval.
+    const float gain = rc.resource && rc.nextShot > g_clock.t ? 0.60f : 0.71f;
     if (fRev || !fDrive) StopEngine(rc);
-    if (fRev) PlaySound(rc.rev, rc.revId, v.owner);
+    if (fRev)
+    {
+        // The airborne rev is a finite cue with an internal looping tone.
+        // Retain its handle so landing or parking can end it immediately.
+        PlaySound(rc.rev, rc.revId, v.owner, true);
+        if (rc.rev) rc.rev->SetVolume(gain);
+    }
     else if (fDrive)
     {
-        if (!rc.engine)
-        {
-            PlaySound(rc.engine, rc.engineId, v.owner);
-            if (rc.engine) rc.engine->SetFalloff(150.0f, 1000.0f);
-        }
+        PlaySound(rc.engine, rc.engineId, v.owner);
         if (!rc.engine) return;
         static const cmm::SMP s_smp{1.0f, 0.0f, 0.15f};   // D_00325728
         rc.load = Clamp(cmm::GSmooth(rc.load, std::fabs(v.drive * 0.00125f), g_clock.dt, &s_smp, nullptr), 0.0f, 1.0f);
-        rc.engine->SetVolume(rc.load);
-        const bool fForward = rc.mode == 2 || (rc.mode == 1 && (grf & 0x40));
+        rc.engine->SetVolume(rc.load * gain);
+        const bool fForward = rc.mode == 2 || (rc.mode == 1 && v.drive > 0);
         rc.engine->SetPitch(Poly({-0.2f, fForward ? 0.2f : 0.1f, 0.0f}, rc.load));   // D_00325740 / D_00325750
+    }
+}
+
+// orig3 0x205750. Each bumper drives its own animation and collision sensor.
+// Leave presses on vehicles without these clips available to the job script.
+void UpdatePunchers(VEHICLE& v)
+{
+    VEHICLERC3& rc = v.rc;
+    if (!rc.punch[0] && !rc.punch[1]) return;
+    PADCTL* pad = Ppad(v);
+    for (int i = 0; i < 2; ++i)
+    {
+        ASEGA*& playing = rc.punching[i];
+        if (playing && FAsegaRetracted(playing)) RetractAsegaPp(&playing);
+        if (!rc.punch[i] || !pad || pad->nControl != 1 || !GrfPadctlTakePressed(pad, 1u << i, 0.0f)) continue;
+        ApplyAsegCur(rc.punch[i], v.owner, 0.0f, 1.0f, 0, &playing);
     }
 }
 
@@ -475,6 +631,7 @@ void UpdateRcCar(LO* plo)
         SetAloAngVelocityTo(v.owner, glm::vec3(0.0f));
     }
     UpdateControl(v);
+    UpdatePunchers(v);
     UpdateGun(v);
     if (v.rc.hurt > 0.0f) v.rc.hurt = std::max(0.0f, v.rc.hurt - g_clock.dt);   // 0x207928 (its flashing not drawn)
     UpdateEngine(v);
@@ -729,6 +886,11 @@ struct INITRCCAR3
         RegisterObjectSetter3(1824, [](LO* plo, const CRef& r) { TraceSet(1824, plo, r); if (VEHICLE* v = Pvehicle(plo); v && v->rc.on) v->rc.rearSteer = r.GAsFloat(); });
         RegisterObjectSetter3(1833, [](LO* plo, const CRef& r) { TraceSet(1833, plo, r); if (VEHICLE* v = Pvehicle(plo); v && v->rc.on && r.GAsFloat() > 0) v->rc.rate = r.GAsFloat(); });
         RegisterObjectSetter3(1835, [](LO* plo, const CRef& r) { TraceSet(1835, plo, r); if (VEHICLE* v = Pvehicle(plo); v && v->rc.on) v->rc.offset = r.GAsFloat(); });
+        // m_macro 76 uses the struck drone's current path distance to place the
+        // energy ball. A template field cannot track movement around the loop.
+        RegisterObjectGetter3(1842, [](LO* plo) { CRef r; VEHICLE* v = Pvehicle(plo); r.SetF32(v ? v->rc.pathS : 0.0f); return r; });
+        RegisterObjectSetter3(1840, [](LO* plo, const CRef& r) { if (VEHICLE* v = Pvehicle(plo); v && v->rc.on) v->rc.realign = r.FTrue(); });
+        RegisterObjectSetter3(1846, [](LO* plo, const CRef& r) { if (VEHICLE* v = Pvehicle(plo); v && v->rc.on) v->rc.trailOn = r.FTrue(); });
     }
 } s_initrccar3;
 NATIVEFN3(0x207FA0, OnRcCarMessage);
@@ -803,12 +965,12 @@ bool FAcceptRcCarContact(ALO* palo, CTMSG* pctm)
     // A patrol player-contact row can fire again after the chassis has
     // already resolved its non-damaging shove. Keep projectiles, scripted
     // kill events and the original RC car's combat response unchanged.
-    if (kind == 0x200 && !pctm->fKill3 && !pctm->nKill3 && sly3::FModVehicleDeflectsPatrol(palo, pfrom))
+    if (kind == 0x200 && !pctm->nKill3 && sly3::FModVehicleDeflectsPatrol(palo, pfrom))
         return false;
     if (pfrom && FIsLoDerivedFrom(pfrom, 0x59) && PloProjectileLauncher(pfrom) == palo) return false;
     palo->SetField3(0, 0x184, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(pfrom) & 0xFFFFFFFFu));   // 0x1F4DD8 (the last hit's source)
     const bool fHeavy = kind == 0x2000 || kind == 0x4000;
-    if (pctm->nKill3 || pctm->fKill3 || (v.rc.mode != 1 && fHeavy)) SetSoHealth3(palo, 0);
+    if (pctm->nKill3 || (v.rc.mode != 1 && fHeavy)) SetSoHealth3(palo, 0);
     else
     {
         int amount = static_cast<int>(static_cast<float>(NSoHealthMax3(palo)) * 0.05f);
@@ -816,8 +978,16 @@ bool FAcceptRcCarContact(ALO* palo, CTMSG* pctm)
         if (cap >= amount) amount = cap;
         SetSoHealth3(palo, NSoHealth3(palo) - amount);
     }
-    if (NSoHealth3(palo) > 0 && fHeavy && v.rc.mode == 1 && !FResetToTrail(v, true)) SetSoHealth3(palo, 0);
+    if (NSoHealth3(palo) > 0 && fHeavy && v.rc.mode == 1)
+    {
+        v.rc.stalledHops = 0;
+        const bool pit = kind == 0x4000 && FDrivingMissionRcCar3(palo) &&
+                         g_tasks3.pjobCur && g_tasks3.pjobCur->oid == 4412;
+        if (!FResetToTrail(v, true, pit)) SetSoHealth3(palo, 0);
+    }
     const bool fAlive = NSoHealth3(palo) > 0;
+    if (!fAlive) v.rc.StopAudio();
+    if (sly3::debugprops::owns(palo)) return true;  // no job failure for a debug vehicle
     if (g_psw && PloPoCurrent(g_psw) == palo)   // 0x1F4350(p, -1)
     {
         TriggerJoyRumbleRumk(4, 0.75f);
@@ -839,7 +1009,7 @@ NATIVEFN3(0x207AE0, FAcceptRcCarContact);
 // orig3 0x203EC8 (vt slot 31, a pool row taken again): the SO's 0x1F3C48, then 0x203F38: the hit points full, no flash
 // (+0x39C), the gun's heat / saturation / tracking cleared (+0x404..+0x414), the trail on (+0x458), the mode 0 (0x2075E8)
 // (MODES-21)
-void ResetRcCarSlot31(LO* plo, LO*)
+void ResetRcCarSlot31(LO* plo, LO* proxy)
 {
     VEHICLE* pv = Pvehicle(plo);
     if (!pv) return;
@@ -849,19 +1019,33 @@ void ResetRcCarSlot31(LO* plo, LO*)
     v.rc.heat = 0.0f;
     v.rc.saturated = false;
     v.rc.tracked = 0;
+    v.rc.trail.clear();
+    v.rc.stalledHops = 0;
     v.rc.trailOn = true;
+    for (ASEGA*& clip : v.rc.punching) RetractAsegaPp(&clip);
     SetRcCarMode3(v, 0);
+    // The m_ext patrol is pooled. AttachProxy appends its drive *after*
+    // PostLoadVehicle. The job sets a path and mode 2 but never sets speed.
+    // Read the latest binding each time a drone returns to the course.
+    if (proxy && proxy->oid == 15881)
+        for (auto it = plo->aopt.rbegin(); it != plo->aopt.rend(); ++it)
+            if (it->eopid == 1825 && !it->aval.empty())
+            {
+                v.drive = it->aval.front().ag[0];
+                break;
+            }
 }
 NATIVEFN3(0x203EC8, ResetRcCarSlot31);
 // orig3 0x203EF8 (vt slot 32, the detach): SO's (0x1F3C80), then the clips +0x420 / +0x424 retracted and the engine
 // sounds +0x3E8 / +0x3F4 stopped (0x205168) (MODES-21)
 void DetachRcCar32(LO* plo, LO* pproxy)
 {
+    if (VEHICLE* v = Pvehicle(plo); v && v->rc.guidedReturn) SetRcCarMode3(*v, 0);
     DetachSoBase32(plo, pproxy);
     if (VEHICLE* v = Pvehicle(plo))
     {
-        StopEngine(v->rc);
-        StopSound(v->rc.rev);
+        for (ASEGA*& clip : v->rc.punching) RetractAsegaPp(&clip);
+        v->rc.StopAudio();
     }
 }
 NATIVEFN3(0x203EF8, DetachRcCar32);
@@ -869,12 +1053,25 @@ NATIVEFN3(0x203EF8, DetachRcCar32);
 
 bool FIsRcCar3(const LO* plo) { return plo && plo->pcls && FIsLoDerivedFrom(plo, 0x55); }
 
+void sly3::debugprops::beginDriving(LO* plo)
+{
+    if (owns(plo)) ResetRcCarSlot31(plo, nullptr);
+}
+
+bool FDrivingMissionRcCar3(const LO* plo)
+{
+    // Both editions use 38546. The robot cars and the garage share its class.
+    return g_psw && plo && plo->oid == 38546 && PloPoCurrent(g_psw) == plo &&
+           FIsRcCar3(plo) && !sly3::debugprops::owns(plo) && !sly3::SpawnSourceForVehicle(g_psw, plo);
+}
+
 // orig3 0x00208030 (vt slot 88, a pickup collected, pickup.cpp GivePickupToCollector3): from a charm (0x69) its +0x1AC
 // more hit points (0x1F43D0: up to the most) (MODES-21)
 void TakePickupRcCar3(LO* pso, LO* ppickup)
 {
     if (!FIsRcCar3(pso) || !ppickup || !FIsLoDerivedFrom(ppickup, 0x69)) return;
-    SetSoHealth3(pso, NSoHealth3(pso) + static_cast<int32_t>(ppickup->U32Field3(0, 0x1AC, 0)));
+    // PAL 0x1F813C / 0x1F81AC gives even an unconfigured charm 10 HP.
+    SetSoHealth3(pso, NSoHealth3(pso) + static_cast<int32_t>(ppickup->U32Field3(0, 0x1AC, 10)));
 }
 
 // orig3 0x203C18: the SO's init, then the tuning
@@ -958,6 +1155,7 @@ void PostLoadRcCar3(VEHICLE& v)
         case 1835: rc.offset = a.ag[0]; break;
         case 1836: rc.engineId = a.n; break;
         case 1837: rc.revId = a.n; break;
+        case 1838: case 1839: rc.punch[o.eopid - 1838] = dynamic_cast<ASEG*>(PloOpt(p, a)); break;
         case 1840: rc.realign = a.n != 0; break;
         case 1841: rc.realignCurve = {a.ag[0], a.ag[1], a.ag[2]}; break;
         case 1843: rc.steerSpeed = {a.ag[0], a.ag[1], a.ag[2]}; break;
@@ -1006,14 +1204,36 @@ void PostLoadRcCar3(VEHICLE& v)
     }
 }
 
+void VEHICLERC3::StopAudio()
+{
+    StopEngine(*this);
+    StopSound(rev);
+    air = false;
+}
+
 // orig3 0x2075E8
 void SetRcCarMode3(VEHICLE& v, int mode)
 {
     VEHICLERC3& rc = v.rc;
+    if (mode != 1 && mode != 4)
+    {
+        rc.stalledHops = 0;
+        rc.retryPitUntil = 0.0f;
+    }
+    if (mode < 1 || mode > 3) rc.StopAudio();
     if (mode == rc.mode) return;
     if (rc.mode == 4)
     {
-        // (leaving the jump: the physics on again with no velocity (0x23EBF8 / 0x23EC98 / 0x23FC90 0, vt slots 40 / 41))
+        // PAL 0x207A7C. This also handles interruption by a scripted
+        // change of driver, checkpoint reset, removal or race end.
+        if (rc.guidedReturn)
+        {
+            SetAloCnstrLin(v.owner, 0);
+            SetAloCnstrAng(v.owner, 0);
+            SetAloContactsOff(v.owner, false);
+            rc.guidedReturn = false;
+            rc.trailStamp = g_clock.t;
+        }
         SetAloVelocityTo(v.owner, glm::vec3(0.0f));
         SetAloAngVelocityTo(v.owner, glm::vec3(0.0f));
         rc.trailOn = true;
@@ -1033,7 +1253,16 @@ void SetRcCarMode3(VEHICLE& v, int mode)
         // the ballistic flight: v = d / t - g t / 2 (D_00325880: gravity -1300), turning from the current basis to
         // the anchor's (0x11CFC0 / 0x11D0B8: the angle and axis of the difference)
         const glm::vec3 d = rc.jumpTarget - PosAloCenter(v.owner);
-        SetAloVelocityTo(v.owner, d / rc.jumpDuration + glm::vec3(0, 0, 1300.0f) * (rc.jumpDuration * 0.5f));
+        const glm::vec3 launch = d / rc.jumpDuration + glm::vec3(0, 0, 1300.0f) * (rc.jumpDuration * 0.5f);
+        if (rc.guidedReturn)
+        {
+            // PAL 0x207C78. Suspend contacts only during the scripted arc.
+            rc.returnVelocity = launch;
+            SetAloCnstrLin(v.owner, 1);
+            SetAloCnstrAng(v.owner, 1);
+            SetAloContactsOff(v.owner, true);
+        }
+        SetAloVelocityTo(v.owner, rc.guidedReturn ? glm::vec3(0.0f) : launch);
         SetAloAngVelocityTo(v.owner, glm::vec3(0.0f));
         rc.jumpStart = glm::mat3(MatWorld(v.owner));
         break;

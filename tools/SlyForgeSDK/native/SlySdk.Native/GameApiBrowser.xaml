@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:avalon="http://icsharpcode.net/sharpdevelop/avalonedit"
         Title="SlyForge · Game API" AutomationProperties.AutomationId="GameApiBrowser"
-        Width="940" Height="640" MinWidth="560" MinHeight="395"
+        Width="1000" Height="680" MinWidth="560" MinHeight="395"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
         Background="{StaticResource Panel}" Foreground="{StaticResource Text}" UseLayoutRounding="True">
     <Window.Resources>
@@ -46,7 +46,7 @@
                 <TextBlock x:Name="Placeholder" Foreground="{StaticResource Muted}" Margin="32,0,8,0"
                            TextTrimming="CharacterEllipsis" IsHitTestVisible="False" VerticalAlignment="Center"/>
                 <ComboBox Grid.Column="1" x:Name="Languages" AutomationProperties.AutomationId="GameApiLanguage"
-                          Margin="8,0,0,0" MinWidth="140"/>
+                          Margin="8,0,0,0" MinWidth="125"/>
                 <Button Grid.Column="2" x:Name="Library" AutomationProperties.AutomationId="GameApiLibraries" Margin="6,0,0,0">
                     <StackPanel Orientation="Horizontal">
                         <Path Style="{StaticResource Glyph}" Data="{StaticResource BookIcon}" Stroke="{StaticResource AccentHover}"/>
@@ -60,7 +60,8 @@
             <DockPanel Grid.Row="1">
                 <ComboBox x:Name="Groups" DockPanel.Dock="Top" AutomationProperties.AutomationId="GameApiGroup" Margin="0,0,0,5"/>
                 <TextBlock x:Name="Summary" DockPanel.Dock="Bottom" Margin="5,5,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
-                <ListBox x:Name="Results" AutomationProperties.AutomationId="GameApiResults" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox x:Name="Results" AutomationProperties.AutomationId="GameApiResults"
+                         HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <DockPanel ToolTip="{Binding Signature}">
@@ -100,8 +101,26 @@
                                    Style="{StaticResource Detail}" FontWeight="SemiBold"/>
                         <TextBlock x:Name="Entry" AutomationProperties.AutomationId="GameApiEntry" Style="{StaticResource Detail}"
                                    FontSize="19" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="Signature" Style="{StaticResource Detail}" Foreground="#A6D8F7" FontFamily="Consolas"/>
                         <TextBlock x:Name="Usage" Style="{StaticResource Detail}"/>
+                        <Border x:Name="Contract" Padding="10,9,10,2" Margin="0,1,0,11" CornerRadius="5"
+                                Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock x:Name="ContractLabel" Style="{StaticResource Detail}" FontWeight="SemiBold"
+                                           Foreground="{StaticResource AccentHover}"/>
+                                <TextBlock x:Name="Signature" Style="{StaticResource Detail}" AutomationProperties.AutomationId="GameApiSignature"
+                                           Foreground="#A6D8F7" FontFamily="Consolas"/>
+                                <TextBlock x:Name="Rights" Style="{StaticResource Detail}" AutomationProperties.AutomationId="GameApiRights"
+                                           Foreground="{StaticResource Good}"/>
+                                <TextBlock x:Name="ContextHint" Style="{StaticResource Detail}" AutomationProperties.AutomationId="GameApiContext"
+                                           Foreground="{StaticResource Muted}"/>
+                                <WrapPanel>
+                                    <Button x:Name="Declaration" AutomationProperties.AutomationId="GameApiDeclaration"
+                                            Padding="7,3" Margin="0,0,4,7" Visibility="Collapsed"/>
+                                    <Button x:Name="Related" AutomationProperties.AutomationId="GameApiRelated"
+                                            Padding="7,3" Margin="0,0,4,7" Visibility="Collapsed"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
                         <ComboBox x:Name="Locations" AutomationProperties.AutomationId="GameApiLocations" Margin="0,0,0,8" Visibility="Collapsed"/>
                         <TextBlock x:Name="CodeLabel" Style="{StaticResource Detail}" FontWeight="SemiBold"/>
                         <avalon:TextEditor x:Name="Example" AutomationProperties.AutomationId="GameApiExample"
@@ -115,7 +134,9 @@
                                 Foreground="{StaticResource Text}" HorizontalScrollBarVisibility="Disabled"
                                 VerticalScrollBarVisibility="Auto"/>
                         </Expander>
-                        <TextBlock x:Name="Details" Style="{StaticResource Detail}" Foreground="{StaticResource Muted}"/>
+                        <TextBlock x:Name="NotesLabel" Style="{StaticResource Detail}" FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentHover}"/>
+                        <TextBlock x:Name="Details" Style="{StaticResource Detail}" AutomationProperties.AutomationId="GameApiLimits"/>
                         <TextBlock x:Name="Origin" Style="{StaticResource Detail}" Foreground="{StaticResource Muted}"/>
                         <Button x:Name="ExpandSearch" Visibility="Collapsed" HorizontalAlignment="Left"/>
                     </StackPanel>

@@ -60,7 +60,7 @@ def pack(root,wasm,cover,out):
     assert manifest['runtime']==dict(abi='behavior.2',entrypoint='binaries/main.wasm',behavior='vehicle',key=KEY)
     assert manifest['permissions']==['runtime.basic','behavior.vehicle','hud.panel','ui.menu']
     fields=dict(game='sly3',name=TITLE,author='Mr-Shakos',regions=['Europe','USA'],
-                description='An open sports GT with animated instruments. Open the garage with L3 + R3, choose the GT and press Cross. Approach the driver door and use Triangle.')
+                description='An open sports GT with animated instruments and a physical tumble on fast exits. Open the garage with L3 + R3, choose the GT and press Cross. Approach the driver door and use Triangle.')
     mod=dump(dict(**manifest,format='safehouse-mod',format_version=3,**fields))
     asset='assets/project/cover-'+sha(cover)+'.png'
     project=dump(dict(format='slymod',formatVersion=1,apiVersion=1,id=KEY,version=manifest['version'],**fields,

@@ -12,5 +12,7 @@ struct ModVehicleDriveSettings
     std::optional<float> steerDegrees;
     std::optional<float> accelerationMps2;
     std::optional<float> brakeMps2;
+    // Speed at the door when the rider separates. Missing or zero keeps the ordinary exit.
+    std::optional<float> ragdollExitKmh;
 };
 }

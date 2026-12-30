@@ -1,0 +1,327 @@
+{
+  "version": 1,
+  "section": "slyforge.shaders.1",
+  "fileBytes": 16384,
+  "sectionBytes": 65536,
+  "paths": [
+    "src/screen.vert",
+    "src/common.glsl",
+    "src/post.frag"
+  ],
+  "targets": [
+    "webgl2",
+    "opengl",
+    "vulkan"
+  ],
+  "params": [
+    {
+      "id": "threshold",
+      "en": "Glow threshold",
+      "nl": "Gloeidrempel",
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "unit": "",
+      "group": "Glow",
+      "help": {
+        "en": "Set the light level where the soft knee starts to pick up highlights.",
+        "nl": "Kies vanaf welke helderheid lichtpunten zacht beginnen te gloeien."
+      }
+    },
+    {
+      "id": "radius",
+      "en": "Radius",
+      "nl": "Straal",
+      "min": 0.5,
+      "max": 12,
+      "step": 0.25,
+      "unit": "px",
+      "group": "Glow",
+      "help": {
+        "en": "Sampling distance in source pixels, including at 100% zoom.",
+        "nl": "Afstand tussen de monsters in pixels van het bronbeeld, ook bij 100% zoom."
+      }
+    },
+    {
+      "id": "bloom",
+      "en": "Glow amount",
+      "nl": "Gloed",
+      "min": 0,
+      "max": 2,
+      "step": 0.01,
+      "unit": "",
+      "group": "Glow",
+      "help": {
+        "en": "Spread energy from bright neighbours while keeping outlines visible.",
+        "nl": "Laat licht uit naburige pixels uitvloeien met behoud van donkere lijnen."
+      }
+    },
+    {
+      "id": "shadowTint",
+      "en": "Cool shadows",
+      "nl": "Koele schaduwen",
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "unit": "",
+      "group": "Colour",
+      "help": {
+        "en": "Lift the blue in dark stones. Black stays black.",
+        "nl": "Geef donkere stenen een blauwere tint. Zwart blijft zwart."
+      }
+    },
+    {
+      "id": "highlightWarmth",
+      "en": "Warm highlights",
+      "nl": "Warme lichtpunten",
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "unit": "",
+      "group": "Colour",
+      "help": {
+        "en": "Warm the brightest light and its halo.",
+        "nl": "Maak de felste lichtpunten en hun gloed warmer."
+      }
+    },
+    {
+      "id": "saturation",
+      "en": "Saturation",
+      "nl": "Verzadiging",
+      "min": 0,
+      "max": 1.8,
+      "step": 0.01,
+      "unit": "×",
+      "group": "Colour",
+      "help": {
+        "en": "Adjust muted colours more than strong ones. Neutral at 1.",
+        "nl": "Pas zachte kleuren sterker aan dan felle. Neutraal op 1."
+      }
+    },
+    {
+      "id": "contrast",
+      "en": "Contrast",
+      "nl": "Contrast",
+      "min": 0.65,
+      "max": 1.4,
+      "step": 0.01,
+      "unit": "×",
+      "group": "Colour",
+      "help": {
+        "en": "Expand the range around middle grey. Neutral at 1.",
+        "nl": "Spreid lichte en donkere tinten rond middengrijs. Neutraal op 1."
+      }
+    },
+    {
+      "id": "sharpen",
+      "en": "Fine detail",
+      "nl": "Fijne details",
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "unit": "",
+      "group": "Detail",
+      "help": {
+        "en": "Sharpen fine edges without adding bright lines around silhouettes.",
+        "nl": "Verscherp fijne randen en vermijd lichte lijnen langs silhouetten."
+      }
+    }
+  ],
+  "presets": [
+    {
+      "id": "bypass",
+      "en": "Bypass",
+      "nl": "Origineel",
+      "description": {
+        "en": "Pass the original colour through unchanged.",
+        "nl": "Geef de originele kleuren ongewijzigd weer."
+      },
+      "intensity": 1,
+      "samples": 0,
+      "defaults": {}
+    },
+    {
+      "id": "original-plus",
+      "en": "Original+",
+      "nl": "Origineel+",
+      "description": {
+        "en": "Small corrections for clean stone and subtle local contrast.",
+        "nl": "Lichte correcties voor helder metselwerk en subtiel lokaal contrast."
+      },
+      "intensity": 1,
+      "samples": 4,
+      "defaults": {
+        "threshold": 0.78,
+        "radius": 1.5,
+        "bloom": 0.12,
+        "shadowTint": 0.08,
+        "highlightWarmth": 0.07,
+        "saturation": 1.02,
+        "contrast": 1.01,
+        "sharpen": 0.22
+      }
+    },
+    {
+      "id": "performance",
+      "en": "Performance",
+      "nl": "Prestatie",
+      "description": {
+        "en": "Four directions, a short glow and a gentle colour lift.",
+        "nl": "Vier richtingen, een korte gloed en iets levendigere kleuren."
+      },
+      "intensity": 1,
+      "samples": 4,
+      "defaults": {
+        "threshold": 0.7,
+        "radius": 2,
+        "bloom": 0.26,
+        "shadowTint": 0.14,
+        "highlightWarmth": 0.21,
+        "saturation": 1.04,
+        "contrast": 1.02,
+        "sharpen": 0.16
+      }
+    },
+    {
+      "id": "balanced",
+      "en": "Balanced",
+      "nl": "Gebalanceerd",
+      "description": {
+        "en": "A clear all-round grade for street lamps and daylight.",
+        "nl": "Een heldere basis voor straatverlichting en daglicht."
+      },
+      "intensity": 1,
+      "samples": 8,
+      "defaults": {
+        "threshold": 0.68,
+        "radius": 2.5,
+        "bloom": 0.38,
+        "shadowTint": 0.2,
+        "highlightWarmth": 0.25,
+        "saturation": 1.06,
+        "contrast": 1.03,
+        "sharpen": 0.26
+      }
+    },
+    {
+      "id": "cinematic",
+      "en": "Cinematic",
+      "nl": "Filmisch",
+      "description": {
+        "en": "A film look with soft warm highlights. Geometry quality stays independent.",
+        "nl": "Een filmische kleurstijl met warme lichtpunten. De meshkwaliteit blijft apart."
+      },
+      "intensity": 1,
+      "samples": 8,
+      "defaults": {
+        "threshold": 0.6,
+        "radius": 5,
+        "bloom": 0.62,
+        "shadowTint": 0.56,
+        "highlightWarmth": 0.67,
+        "saturation": 0.95,
+        "contrast": 1.08,
+        "sharpen": 0.12
+      }
+    },
+    {
+      "id": "luna-notte",
+      "en": "Luna Notte",
+      "nl": "Luna Notte",
+      "description": {
+        "en": "Warm pools of light, cool shadows and clear stone detail.",
+        "nl": "Warme lichtkringen, koele schaduwen en scherp metselwerk."
+      },
+      "intensity": 0.65,
+      "samples": 8,
+      "defaults": {
+        "threshold": 0.61,
+        "radius": 3,
+        "bloom": 0.72,
+        "shadowTint": 0.44,
+        "highlightWarmth": 0.53,
+        "saturation": 1.07,
+        "contrast": 1.03,
+        "sharpen": 0.3
+      }
+    },
+    {
+      "id": "world-real",
+      "en": "World Real",
+      "nl": "World Real",
+      "description": {
+        "en": "Neutral colour and fine texture contrast. Works with original materials.",
+        "nl": "Neutrale kleuren en fijn textuurcontrast. Werkt met originele materialen."
+      },
+      "intensity": 1,
+      "samples": 8,
+      "defaults": {
+        "threshold": 0.72,
+        "radius": 2.5,
+        "bloom": 0.29,
+        "shadowTint": 0.12,
+        "highlightWarmth": 0.2,
+        "saturation": 1.01,
+        "contrast": 1.04,
+        "sharpen": 0.42
+      }
+    },
+    {
+      "id": "world-real-extreme",
+      "en": "World Real Extreme",
+      "nl": "World Real Extreme",
+      "description": {
+        "en": "Strong surface detail. This portable look only processes colour.",
+        "nl": "Nadruk op oppervlaktedetail. Deze draagbare stijl bewerkt alleen de kleur."
+      },
+      "intensity": 1,
+      "samples": 8,
+      "defaults": {
+        "threshold": 0.65,
+        "radius": 3.5,
+        "bloom": 0.38,
+        "shadowTint": 0.25,
+        "highlightWarmth": 0.3,
+        "saturation": 1.04,
+        "contrast": 1.08,
+        "sharpen": 0.65
+      }
+    },
+    {
+      "id": "lantern",
+      "en": "Lantern",
+      "nl": "Lantaarn",
+      "description": {
+        "en": "The original six-sample starter.",
+        "nl": "Het originele startproject met zes lichtmonsters."
+      },
+      "intensity": 1,
+      "samples": 0,
+      "defaults": {}
+    },
+    {
+      "id": "ink",
+      "en": "Ink",
+      "nl": "Inkt",
+      "description": {
+        "en": "Find outlines in neighbouring colours.",
+        "nl": "Zoek contouren met behulp van de omringende kleuren."
+      },
+      "intensity": 1,
+      "samples": 0,
+      "defaults": {}
+    },
+    {
+      "id": "ripple",
+      "en": "Ripple",
+      "nl": "Rimpeling",
+      "description": {
+        "en": "Use time and UV coordinates to ripple the image.",
+        "nl": "Laat het beeld golven met tijd en UV-coördinaten."
+      },
+      "intensity": 1,
+      "samples": 0,
+      "defaults": {}
+    }
+  ]
+}

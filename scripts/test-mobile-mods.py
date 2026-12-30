@@ -4,8 +4,8 @@
 test-mobile-mods.py LAUNCHER
 
 A private profile with a made-up Sly 3 installation (no game data) gets the bundled Jetpack sample, which starts off.
-By touch and by gamepad: its Off button opens the review, the review stays open, Cancel leaves the mod off, and "Allow
-and turn on" turns it on; On turns it off again. Every step is a scripted offscreen run of the launcher.
+By touch and by gamepad: its Review mod button opens the review, the review stays open, Cancel leaves the mod off, and "Allow
+and turn on" turns it on; Turn off disables it again. Every step is a scripted offscreen run of the launcher.
 Without a display (no DISPLAY / WAYLAND_DISPLAY) the test is skipped.
 """
 import hashlib
@@ -68,29 +68,37 @@ def main():
 
         rest = "w " * 60   # (the review is read by a worker; every token is two frames)
         shown = page()
-        assert "Off" in shown and "Uninstall" in shown, sorted(shown)
+        assert "Review mod" in shown and "Uninstall" in shown, sorted(shown)
         assert not grants()
-        off, uninstall = shown["Off"], shown["Uninstall"]
+        off, uninstall = shown["Review mod"], shown["Uninstall"]
 
         touch = page("--pointer", tap(off) + rest)
         assert ALLOW in touch, "touch: the review did not stay open: " + str(sorted(touch))
         cancelled = page("--pointer", tap(off) + rest + tap(touch["Cancel"]) + rest)
-        assert ALLOW not in cancelled and "Off" in cancelled and not grants(), sorted(cancelled)
+        assert ALLOW not in cancelled and "Review mod" in cancelled and not grants(), sorted(cancelled)
         # (after Cancel the page works on: the question before a removal opens, and Off opens the review again)
         again = page("--pointer", tap(off) + rest + tap(touch["Cancel"]) + rest + tap(off) + rest)
         assert ALLOW in again, sorted(again)
         asked = page("--pointer", tap(off) + rest + tap(touch["Cancel"]) + rest + tap(uninstall) + rest)
-        assert "Uninstall" in asked and "Cancel" in asked and "Off" in page(), sorted(asked)
+        assert "Uninstall" in asked and "Cancel" in asked and "Review mod" in page(), sorted(asked)
         on = page("--pointer", tap(off) + rest + tap(touch[ALLOW]) + rest)
-        assert "On" in on and ALLOW not in on and grants() == [MOD + ".json"], (sorted(on), grants())
-        assert "On" in page()
-        assert "Off" in page("--pointer", tap(on["On"]) + rest)
+        assert "Turn off" in on and ALLOW not in on and grants() == [MOD + ".json"], (sorted(on), grants())
+        assert "Turn off" in page()
+        assert "Review mod" in page("--pointer", tap(on["Turn off"]) + rest)
 
         # The same with a pad: the first mod's button has the focus when the page opens. In the review it is on Cancel or
         # Allow; Right goes to Allow. The nav is replayed before the pointer, whose waits let the review open.
         pad = page("--nav", "a", "--pointer", rest)
         assert ALLOW in pad, "gamepad: the review did not stay open: " + str(sorted(pad))
-        assert "Off" in page("--nav", "a", "--pointer", rest)   # (a review left open turned nothing on)
+        assert "Review mod" in page() and not grants()
+        cancelled = page("--nav", "a," + "w," * 80 + "b", "--pointer", rest)
+        assert ALLOW not in cancelled and "Review mod" in cancelled and not grants()
+        enabled = page("--nav", "a," + "w," * 130 + "right,a", "--pointer", rest)
+        assert "Turn off" in enabled and ALLOW not in enabled and grants() == [MOD + ".json"]
+        assert "Turn off" in page()
+        disabled = page("--nav", "a", "--pointer", rest)
+        assert "Review mod" in disabled and ALLOW not in disabled and not grants()
+        assert "Review mod" in page()
     print("the review opens and stays by touch and by gamepad; Cancel, Allow and Off work")
     return 0
 

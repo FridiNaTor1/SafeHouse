@@ -486,18 +486,18 @@ void PostLoadMarker(SW* psw, LO* plo)
 
 // orig: 0x00140338 (L3, from 0x1403D0: outside episode 0 the coin counter (0x161868), the bottle counter when the world
 // has bottles (0x15E9C8 of class 0x5F, 0x1618B0), the sound 0x32, SW +0x4754 the time, CM +0x4A4 counted)
-void ShowWorldStats()
+void ShowWorldStats(LO* rider)
 {
     if (IepisodeCur() == 0) return;  // 0x210AE0
     ShowCoinCounter();
     if (g_psw && !g_psw->mpcidaplo[S3CID(0x5F)].empty()) ShowClueCounter();
     // (Sly 3: the sound 0x2A, orig3 0x1528E0 / 0x1600F0 / 0x2859F0; Sly 2's 0x32 is Sly 3's binocucom opening)
     if (CSnd* ps = PsndNewPlain(0x2A)) ps->SetSource(nullptr);  // 0x1FBB90 / 0x1FB2F8
-    RevealWorldMarkers();
+    RevealWorldMarkers(rider);
 }
 
 // orig3 0x168670 updates the marker timer and counts the camera request.
-void RevealWorldMarkers()
+void RevealWorldMarkers(LO* rider)
 {
     EnsureWorld(g_psw);
     const bool fNewRequest = s_tL3 != g_clock.t;
@@ -516,7 +516,12 @@ void RevealWorldMarkers()
             for (auto& [plo, marker] : s_mpmarker)
             {
                 LO* candidate = const_cast<LO*>(plo);
-                if (!candidate->fInWorld || candidate->fRemoved || !FIsLoDerivedFrom(player, marker.cidPlayer)) continue;
+                if (!candidate->fInWorld || candidate->fRemoved) continue;
+                // A shark gets the player's pad but need not match the waypoint's
+                // character filter. This is display only. UpdateMarker still tests
+                // the controlled object for all actual entry/exit events.
+                if (!FIsLoDerivedFrom(player, marker.cidPlayer) &&
+                    !(rider && marker.kind == 1 && FIsLoDerivedFrom(rider, marker.cidPlayer))) continue;
                 float alpha, label;
                 MarkerAlphas(candidate, marker, &alpha, &label);
                 if (alpha <= 0.0f) continue;
@@ -537,7 +542,7 @@ void RevealWorldMarkers()
     }
     if (FPrint())
     {
-        std::printf("markers: L3 at %.3f\n", s_tL3);
+        std::printf("markers: L3 at %.3f waypoint %d\n", s_tL3, s_ploPingMarker ? s_ploPingMarker->oidInstance : -1);
         for (auto& [plo, m] : s_mpmarker)
             std::printf("  marker %d kind %d inworld %d removed %d at (%.0f %.0f %.0f)\n", plo->oid, m.kind, plo->fInWorld, plo->fRemoved,
                         PosWorld(m.ploAnchor ? m.ploAnchor : const_cast<LO*>(plo)).x, PosWorld(m.ploAnchor ? m.ploAnchor : const_cast<LO*>(plo)).y,

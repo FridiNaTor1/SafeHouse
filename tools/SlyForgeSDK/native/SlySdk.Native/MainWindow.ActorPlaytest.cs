@@ -13,7 +13,7 @@ public partial class MainWindow
         {
             if (session.World.Code is "dvd_menu" or "sampler_menu" or SeaTrial.World ||
                 SeaTrial.IsProject(project) || ObjectSamples.Mode(project) != null || IsJetpackProject || HasVehicleAppearance)
-                throw new InvalidOperationException(T("Gebruik F5 voor de speciale speeltest van dit project.",
+                throw new InvalidOperationException(ShortcutTip("Gebruik F5 voor de speciale speeltest van dit project.",
                     "Use F5 for this project's dedicated playtest."));
             if (row.Parent != 0 || row.Oid <= 0 || row.Instance is 0 or < -1 ||
                 !row.Workshop.HasFlag(LevelAbility.Guard) ||

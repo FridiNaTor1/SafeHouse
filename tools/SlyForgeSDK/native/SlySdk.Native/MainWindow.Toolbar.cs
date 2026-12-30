@@ -32,6 +32,9 @@ public partial class MainWindow
         Section(ToolbarAssets, ToolbarAssetsCaption, "Modellen en animatie", "Models and animation",
             "Bekijk en bewerk modellen, texturen en skeletten · Ctrl+4",
             "Browse and edit models, textures, and rigs · Ctrl+4");
+        Section(ToolbarShader, ToolbarShaderCaption, "Shader Studio", "Shader Studio",
+            "Bewerk een shader of begin een nieuw shaderproject.",
+            "Edit a shader or start a new shader project.");
         Section(ToolbarScripts, ToolbarScriptsCaption, "Scripts", "Scripts",
             "Open de editor voor Lua, JSON, C++ en originele Splice-scripts · Ctrl+5",
             "Open the editor for Lua, JSON, C++, and original Splice scripts · Ctrl+5");
@@ -81,7 +84,7 @@ public partial class MainWindow
     private void ResizeSceneWorkspace(object sender, SizeChangedEventArgs e)
     {
         if (e.HeightChanged)
-            SurfacePreview.MaxHeight = Math.Max(48, e.NewSize.Height - 215);
+            SurfacePreview.MaxHeight = Math.Max(48, Math.Min(e.NewSize.Height * .42, e.NewSize.Height - 270));
     }
 
     private void UpdateToolbarSelection()
@@ -89,12 +92,21 @@ public partial class MainWindow
         RefreshWorkBar();
         OfflineLabel.Text = T("Lokaal voorbeeld", "Local preview");
         OfflineLabel.ToolTip = T("Je bewerkt een lokale kopie van je project.", "You are editing a local project preview.");
-        var page = current switch { "worlds" => "pick-level", "textures" => "assets", _ => current };
+        UpdateWorkspaceHighlight();
+        SceneMoveTool.Visibility = SceneRotateTool.Visibility = SceneScaleTool.Visibility = SceneToolDivider.Visibility
+            = current == "scene" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateWorkspaceHighlight()
+    {
+        var page = current switch
+        {
+            "worlds" => "pick-level", "textures" => "assets",
+            "scripts" when ShaderEditing => "shader-studio", _ => current
+        };
         foreach (var button in ToolbarNavigation.Children.OfType<Button>())
             SetToolbarActive(button, (string)button.Tag == page);
         SetToolbarActive(ToolbarGuide, page == "docs");
-        SceneMoveTool.Visibility = SceneRotateTool.Visibility = SceneScaleTool.Visibility = SceneToolDivider.Visibility
-            = current == "scene" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SetToolbarActive(Button button, bool active)

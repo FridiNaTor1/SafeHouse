@@ -4,7 +4,9 @@
 // mod-packages-tests SCRATCH_FOLDER SAMPLE.sly3mod (the scratch folder is emptied first)
 #include "../mod_archive.h"
 #include "../mod_guest.h"
+#include "../mod_sdk.h"
 #include "../resource_store.h"
+#include "../../../platform/sly3_mod_library.h"
 
 #include <cstdio>
 #include <functional>
@@ -146,6 +148,7 @@ struct World {
 
 #include "resource_packages_test.h"
 #include "mod_guest_update_test.h"
+#include "motion_packages_test.h"
 
 void archives(const World& w) {
     // The player's own files next to the packages.
@@ -227,9 +230,45 @@ void programs(const World& w, const std::string& sample) {
         w.refused("program code, not here", sample, [&] { guest::reviewArchive(w.archive, w.mods, "USA"); });
         return;
     }
-    guestUpdateTests(w, sample);
     // (created by the first review and kept)
     for (const char* folder : {"Packages", ".slyforge/stage"}) fs::create_directories(w.mods / folder);
+    {
+        namespace sdk = cane::ui::modsdk;
+        const auto inspect = [&](const std::string& archive, sdk::Status expected, const char* label) {
+            write(w.archive, archive);
+            const auto before = tree(w.root);
+            {
+                const std::atomic<bool> stop{false};
+                auto result = sdk::dispatch({sdk::Action::ImportShader, w.mods, "USA", {}, w.archive}, stop);
+                check(result.status == expected && bool(result.review) == (expected == sdk::Status::Review), label);
+            }
+            check(tree(w.root) == before, std::string(label) + " changed the library without approval");
+        };
+        inspect(zipOf(package()), sdk::Status::NotShader, "ordinary overlay in Shaders");
+        inspect(sample, sdk::Status::NotShader, "ordinary guest in Shaders");
+        inspect(json([](auto& j) { j["id"] = "shader-engine"; j["name"] = "Studio Look"; }),
+                sdk::Status::NotShader, "shader name without shader permissions");
+        auto shader = unzip(json([](auto& j) {
+            j["id"] = "shader-engine";
+            auto& rights = j["permissions"];
+            rights.insert(rights.begin()+2, "world.read");
+        }));
+        inspect(zipOf(shader), sdk::Status::Failed, "shader permissions without sources");
+        // A short v1 custom section on the existing sample. Both lengths fit in one ULEB byte.
+        const std::string name(slyforge::packs::section);
+        const std::string payload = char(name.size()) + name +
+            R"({"test":{"screen.vert":"v","common.glsl":"","post.frag":"f"}})";
+        for (auto& entry : shader) if (entry.name == "binaries/main.wasm") {
+            entry.data += '\0';
+            entry.data += char(payload.size());
+            entry.data += payload;
+        }
+        const auto engine = zipOf(shader);
+        inspect(engine, sdk::Status::Review, "shader under a generic filename");
+        // Exercise the real reserved ID through the general importer as well.
+        // Updates require both its capabilities and its embedded shader section.
+        guestUpdateTests(w, engine);
+    }
     const auto review = [&](const char* what, const std::string& bytes) {
         w.refused(what, bytes, [&] { guest::reviewArchive(w.archive, w.mods, "USA"); });
     };
@@ -359,6 +398,7 @@ int main(int argc, char** argv) try {
     archives(w);
     programs(w, read(argv[2]));
     resourcePackages(w);
+    motionPackages(w);
     if (!failures) fs::remove_all(w.root);
     std::printf(failures ? "%d failed\n" : "mod packages: all passed\n", failures);
     return failures ? 1 : 0;

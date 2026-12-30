@@ -21,9 +21,11 @@
 #endif
 #if EDGAME_SLY3
 #include "physworld.h"
+#include "inventory_model3.h"
 #include "lightsw.h"
 #include "editor_break_rule.h"
 #include "editor_value_gesture.h"
+#include "editor_arrangement_math.h"
 #endif
 #if EDGAME_SLY2
 #include "splicenames.h"   // (the Scripts tab's scriptedit verb: the readable text kept)
@@ -87,6 +89,9 @@ bool CEditor::FLoad(std::string& error)
     m_psw->filter = filter;
     g_nFilterCur = m_eo.record;
     m_rec = EDITRECORDER();
+#if EDGAME_SLY3
+    m_detailPreviewFrame=-1;
+#endif
     m_aseg.clear();
     std::size_t cbRead = 0, cbFile = 0;
     bool fOk;
@@ -105,11 +110,24 @@ bool CEditor::FLoad(std::string& error)
     m_apalo.clear();
     ForgetThumbnails();
     CBuildSceneFromSw(m_psw.get(), m_scene, &m_apalo);
+#if EDGAME_SLY3
+    m_sceneProxyOwners.clear();
+    m_previewsAt.clear();
+    m_previewParts.clear();
+    m_mptype.clear();
+    IndexObjects();
+    BuildPlacementPreviews();
+#endif
     ResetWorldLights();
     UpdateWorldLightsFromSw(m_psw.get());
     if (FHaveWorldLights()) ApplyLighting(m_scene, WorldLights());
     else ApproximateBakeLighting(m_scene);
+#if EDGAME_SLY3
+    RememberLightPoses();
+#endif
+#if !EDGAME_SLY3
     IndexObjects();
+#endif
     m_fWorldOptsRead = false;   // (the Lighting tab's fog read again from the new load's fields)
     m_fPhysReady = false;
 #if EDGAME_SLY3
@@ -135,7 +153,18 @@ bool CEditor::FLoad(std::string& error)
         for (const auto& up : m_psw->aploAll)
         {
             PLACE pl;
-            if (FPlace(up.get(), pl)) m_loadedTransform.try_emplace(pl.ibMat, MatPlace(pl));
+            if (!FPlace(up.get(), pl) || m_loadedTransform.count(pl.ibMat)) continue;
+            // A load-time attachment stores a local offset. Retain the actual
+            // offset so resetting a row still follows a subsequently moved parent.
+            if (!pl.fProxy && m_mpLoadParent.count(pl.ploLive))
+            {
+                std::string part;
+                std::size_t offset = 0;
+                if (FLocate(pl.ibMat, 48, part, offset))
+                    if (const auto* data = m_proj.partRef(part); data && offset <= data->size() && data->size()-offset >= 48)
+                        m_loadedTransform.emplace(pl.ibMat, MatFromBytes(data->data()+offset));
+            }
+            else m_loadedTransform.emplace(pl.ibMat, MatPlace(pl));
         }
     m_prefabDrag = m_paletteDrag = m_iobjPalette = -1;
 #endif
@@ -146,8 +175,17 @@ bool CEditor::FLoad(std::string& error)
     return true;
 }
 
+#if EDGAME_SLY3
+#include "editor_placement_preview.inc"
+#endif
+
 void CEditor::IndexObjects()
 {
+#if EDGAME_SLY3
+    m_treeCursor = 0;
+    m_sceneProxyOwners.clear();
+    m_sceneMenuSelection.clear();
+#endif
     m_mptype.clear();
     if (g_gl.window) ForgetAssets();   // (their scene entries are the old scene's)
     m_aiHiddenEntries.clear();   // (a new scene: nothing hidden in it yet)
@@ -182,17 +220,52 @@ void CEditor::IndexObjects()
     }
     m_mpoidProxy.clear();
     m_mpProxyApplied.clear();
+#if EDGAME_SLY3
+    m_placementRecord.clear();
+    m_rootsByMatrix.clear();
+    m_repeatKey.clear();
+    std::unordered_map<std::size_t,int> atMatrix;
+    std::unordered_map<int,unsigned> occurrences;
+#endif
     for (std::size_t i = 0; i < m_rec.aobj.size(); ++i)
     {
         const EDITOBJREC& r = m_rec.aobj[i];
-        if (r.depth != 0 || !r.ibMatrix || !FCidDerivedFrom(r.cid, EDCID(6)) || m_mpoidProxy.count(r.oid)) continue;
+        if (r.depth != 0 || !r.ibMatrix || !FCidDerivedFrom(r.cid, EDCID(6))) continue;
+#if !EDGAME_SLY3
+        if (m_mpoidProxy.count(r.oid)) continue;
+#endif
         std::string rel;
         std::size_t ib = 0;
-        std::vector<uint8_t> ab;
-        if (!FLocate(r.ibMatrix, 48, rel, ib) || !m_proj.readPart(rel, ab) || ib + 48 > ab.size()) continue;
-        m_mpoidProxy[r.oid] = int(i);
-        m_mpProxyApplied[r.ibMatrix] = MatFromBytes(ab.data() + ib);
+        if (!FLocate(r.ibMatrix, 48, rel, ib)) continue;
+        const auto* part = m_proj.partRef(rel);
+        if (!part || ib + 48 > part->size()) continue;
+        m_mpoidProxy.emplace(r.oid, int(i));  // lookup only, never dispatch an edit by OID
+        m_mpProxyApplied[r.ibMatrix] = MatFromBytes(part->data() + ib);
+#if EDGAME_SLY3
+        atMatrix.emplace(r.ibMatrix, int(i));
+        ++occurrences[r.oid];
+#endif
     }
+#if EDGAME_SLY3
+    for (const auto& live : m_rec.placementRoots)
+    {
+        const auto rec = atMatrix.find(live.matrix);
+        if (rec == atMatrix.end() || !live.object || live.object->paloParent) continue;
+        if (m_placementRecord.emplace(live.object, rec->second).second)
+            m_rootsByMatrix[live.matrix].push_back(live.object);
+    }
+    // A placed template, its siblings and its descendants need the same
+    // disambiguator across reloads. Count records in source order only.
+    std::unordered_map<int, unsigned> next;
+    for (const auto& rec : m_rec.aobj)
+    {
+        if (!rec.ibMatrix || !atMatrix.count(rec.ibMatrix) || occurrences[rec.oid] < 2) continue;
+        const auto ordinal = ++next[rec.oid];
+        if (rec.plo) m_repeatKey.emplace(rec.plo, ordinal);
+        if (const auto roots = m_rootsByMatrix.find(rec.ibMatrix); roots != m_rootsByMatrix.end())
+            for (const auto* root : roots->second) m_repeatKey.emplace(root, ordinal);
+    }
+#endif
     for (const auto& up : m_psw->aploAll)
     {
         LO* plo = up.get();
@@ -200,6 +273,17 @@ void CEditor::IndexObjects()
         else m_mpgroupRoots[plo->igrp].push_back(plo);
     }
     FindLoadParents();
+#if EDGAME_SLY3
+    // A structural reload may delete the last isolated placement. Retaining
+    // the orphaned key would leave every remaining object invisible.
+    if (!m_setIsolate.empty())
+    {
+        std::set<uint64_t> surviving;
+        for (const auto& up : m_psw->aploAll)
+            if (const auto key = KeyOfLo(up.get()); m_setIsolate.count(key)) surviving.insert(key);
+        m_setIsolate.swap(surviving);
+    }
+#endif
 }
 
 // A LOX without a transform parent whose live matrix is not its stored one was put under another object at the load
@@ -217,7 +301,11 @@ void CEditor::FindLoadParents()
         if (static_cast<const LOX*>(plo)->pxf) continue;
         const LO* root = plo;
         while (root->paloParent) root = root->paloParent;
+#if EDGAME_SLY3
+        if (m_placementRecord.count(root)) continue;
+#else
         if (root->oidInstance >= 0 && m_mpoidProxy.count(root->oidInstance)) continue;
+#endif
         std::string rel;
         std::size_t ib = 0;
         const std::vector<uint8_t>* pab = nullptr;
@@ -294,7 +382,13 @@ void CEditor::SetLocal(LO* plo, const glm::mat4& m)
         UpdateAloHierarchyWorlds(palo);
         UpdateSceneFromSw(m_scene, m_apalo);
     }
-    else if (FIsLoDerivedFrom(plo, EDCID(3))) static_cast<LOX*>(plo)->mat = m;
+    else if (FIsLoDerivedFrom(plo, EDCID(3)))
+    {
+        static_cast<LOX*>(plo)->mat = m;
+#if EDGAME_SLY3
+        MovePlacementPreview(plo);
+#endif
+    }
     // the objects attached to it at the load follow (their stored matrices under its new world)
     if (const auto it = m_mpLoadKids.find(plo); it != m_mpLoadKids.end())
     {
@@ -302,18 +396,85 @@ void CEditor::SetLocal(LO* plo, const glm::mat4& m)
         for (LO* pk : it->second)
         {
             LOADPARENT& lp = m_mpLoadParent[pk];
-            const glm::mat4 stored = glm::inverse(lp.P) * MatLocal(pk);
-            lp.P = W;
-            SetLocal(pk, W * stored);
+            auto child=MatLocal(pk);
+            if (glm::mat3(lp.P)==glm::mat3(W))
+            {
+                for (int k=0;k<3;++k)
+                    if (lp.P[3][k]!=W[3][k]) child[3][k]=float(double(child[3][k])+(double(W[3][k])-lp.P[3][k]));
+            }
+            else child=W*(glm::inverse(lp.P)*child);
+            lp.P=W;
+            SetLocal(pk,child);
         }
     }
 }
 
 void CEditor::SetWorld(LO* plo, const glm::mat4& w)
 {
+#if EDGAME_SLY3
+    if (MatWorld(plo) == MatLocal(plo)) { SetLocal(plo, w); return; }
+#endif
     const glm::mat4 parent = MatWorld(plo) * glm::inverse(MatLocal(plo));
     SetLocal(plo, glm::inverse(parent) * w);
 }
+
+#if EDGAME_SLY3
+uint64_t CEditor::KeyOfLo(const LO* object) const
+{
+    const uint64_t key = sceneview::PlacementKey(object);
+    if (m_repeatKey.empty()) return key;
+    const LO* root = object;
+    while (root->paloParent) root = root->paloParent;
+    const auto it = m_repeatKey.find(root);
+    if (it == m_repeatKey.end()) return key;
+    return ((key ^ (it->second * 0x9e3779b97f4a7c15ull)) * 1099511628211ull) | (uint64_t(1) << 63);
+}
+
+std::string CEditor::PlacementName(LO* object) const
+{
+    if (!object || !m_psw) return {};
+    if (object->Cid() != sly3::CID_PROXY) return NameOfObject(object);
+    const auto it = m_psw->mpproxy.find(object);
+    if (it == m_psw->mpproxy.end()) return {};
+    const int group = it->second.iwe;
+    if (group < 0 || group >= int(m_psw->awe.size())) return {};
+    const std::string name = m_psw->awe[group].StrName();
+    return name.empty() ? std::string() : PrettyGroupName(name);
+}
+
+LO* CEditor::EditTarget(LO* object) const
+{
+    if (!object || FUnplacedTemplate(object)) return nullptr;
+    PLACE pl;
+    if (!FPlace(object, pl) || !pl.ploLive || !FHasMatrix(pl.ploLive)) return nullptr;
+    std::string part;
+    std::size_t offset = 0;
+    if (!FLocate(pl.ibMat, 48, part, offset)) return nullptr;
+    const auto* data = m_proj.partRef(part);
+    return data && offset + 48 <= data->size() ? pl.ploLive : nullptr;
+}
+
+bool CEditor::CanRemove(LO* object) const
+{
+    if (!EDFEAT_STRUCT || !object || FUnplacedTemplate(object)) return false;
+    PLACE pl;
+    const bool placed = FPlace(object, pl);
+    if (placed && pl.fProxy && pl.ploLive != object) return false;
+    int index = placed ? pl.iobjrec : -1;
+    if (index < 0)
+    {
+        const auto top = m_mpobj.find(PloTopLevel(object));
+        if (top == m_mpobj.end() || top->first != object) return false;
+        index = top->second.iobjrec;
+    }
+    if (index < 0 || index >= int(m_rec.aobj.size())) return false;
+    const auto& r = m_rec.aobj[index];
+    if (r.depth || r.ibBody < r.ibRecord || (!pl.fProxy && r.plo != object)) return false;
+    std::string part;
+    std::size_t offset = 0;
+    return FLocate(r.ibRecord, r.ibBody - r.ibRecord + r.cb, part, offset);
+}
+#endif
 
 // The object's local matrix into its part (12 floats: the 3 x 3, then the translation)
 bool CEditor::FPlace(LO* plo, PLACE& pl) const
@@ -322,12 +483,19 @@ bool CEditor::FPlace(LO* plo, PLACE& pl) const
     if (!plo) return false;
     LO* root = plo;
     while (root->paloParent) root = root->paloParent;
+#if EDGAME_SLY3
+    if (const auto it = m_placementRecord.find(root); it != m_placementRecord.end() && FHasMatrix(root))
+#else
     if (root->oidInstance >= 0)
         if (const auto it = m_mpoidProxy.find(root->oidInstance); it != m_mpoidProxy.end() && FHasMatrix(root))
+#endif
         {
             pl.ploLive = root;
             pl.fProxy = true;
-            pl.oidProxy = root->oidInstance;
+#if EDGAME_SLY3
+            pl.indirect = root != plo;
+#endif
+            pl.oidProxy = m_rec.aobj[it->second].oid;
             pl.iobjrec = it->second;
             pl.ibMat = m_rec.aobj[it->second].ibMatrix;
             return true;
@@ -340,6 +508,18 @@ bool CEditor::FPlace(LO* plo, PLACE& pl) const
     return true;
 }
 
+// Read-only source resolution must remain available to the Inspector. The
+// editing entry points use the same direct-placement rule as its numeric fields.
+bool CEditor::CanTransform(const PLACE& pl) const
+{
+#if EDGAME_SLY3
+    return pl.ploLive && !pl.indirect && EditTarget(pl.ploLive) == pl.ploLive &&
+           (!pl.fProxy || m_rootsByMatrix.count(pl.ibMat));
+#else
+    return pl.ploLive != nullptr;
+#endif
+}
+
 glm::mat4 CEditor::MatPlace(const PLACE& pl) const
 {
     if (!pl.fProxy) return MatLocal(pl.ploLive);
@@ -349,22 +529,74 @@ glm::mat4 CEditor::MatPlace(const PLACE& pl) const
 
 void CEditor::SetPlace(const PLACE& pl, const glm::mat4& m)
 {
+#if EDGAME_SLY3
+    if (pl.ploLive && !CanTransform(pl))
+    {
+        Status(EnvText("Kies eerst de plaatsing in de Inspector.","Select the placement in the Inspector first."));
+        return;
+    }
+#endif
     if (!pl.fProxy) { SetLocal(pl.ploLive, m); return; }
     // every root the proxy placed (an instance: its group's objects) by the change in the proxy's matrix
-    const glm::mat4 d = m * glm::inverse(MatPlace(pl));
+    const auto before=MatPlace(pl);
+    const glm::mat4 d=glm::mat3(m)==glm::mat3(before) ?
+        glm::translate(glm::mat4(1.f),glm::vec3(m[3]-before[3])) : m*glm::inverse(before);
+#if EDGAME_SLY3
+    const auto roots = m_rootsByMatrix.find(pl.ibMat);
+    if (roots == m_rootsByMatrix.end()) return;
+    for (LO* root : roots->second)
+        if (FHasMatrix(root)) SetWorld(root, d * MatWorld(root));
+#else
     for (const auto& up : m_psw->aploAll)
         if (!up->paloParent && up->oidInstance == pl.oidProxy && FHasMatrix(up.get())) SetWorld(up.get(), d * MatWorld(up.get()));
+#endif
     m_mpProxyApplied[pl.ibMat] = m;
+}
+
+// Translate from the original placement. Inverting the entire transform for
+// each mouse event introduces scale/shear into an otherwise pure translation.
+static glm::mat4 TranslatedPlacement(const PLACE& pl, const glm::mat4& world, const glm::mat4& local,
+                                     glm::dvec3 shift)
+{
+    if (!pl.fProxy && glm::mat3(local)!=glm::mat3(world))
+        shift=glm::dmat3(local)*(glm::inverse(glm::dmat3(world))*shift);
+    auto result=local;
+    for (int i=0;i<3;++i)
+        if (shift[i]!=0.) result[3][i]=float(double(local[3][i])+shift[i]);
+    return result;
 }
 
 void CEditor::SetPlaceWorld(const PLACE& pl, const glm::mat4& w)
 {
+#if EDGAME_SLY3
+    if (pl.ploLive && !CanTransform(pl))
+    {
+        Status(EnvText("Kies eerst de plaatsing in de Inspector.","Select the placement in the Inspector first."));
+        return;
+    }
+#endif
+    const auto before=MatWorld(pl.ploLive);
+    if (glm::mat3(w)==glm::mat3(before))
+    {
+        const auto moved=TranslatedPlacement(pl,before,MatPlace(pl),glm::dvec3(w[3])-glm::dvec3(before[3]));
+        float data[12];
+        if (FBytesFromMat(moved,data)) SetPlace(pl,moved);
+        else Status(T("rejected: the transform has invalid numbers"));
+        return;
+    }
     if (!pl.fProxy) SetWorld(pl.ploLive, w);
     else SetPlace(pl, w * glm::inverse(MatWorld(pl.ploLive)) * MatPlace(pl));
 }
 
-bool CEditor::FRecordPlace(const PLACE& pl, const std::string& label)
+bool CEditor::FRecordPlace(const PLACE& pl, const std::string& label, bool translationOnly)
 {
+#if EDGAME_SLY3
+    if (!CanTransform(pl))
+    {
+        Status(EnvText("Kies eerst de plaatsing in de Inspector.","Select the placement in the Inspector first."));
+        return false;
+    }
+#endif
     std::string rel;
     std::size_t ib = 0;
     if (!FLocate(pl.ibMat, 48, rel, ib)) { Status(T("this object's part is not a binary part")); return false; }
@@ -374,11 +606,12 @@ bool CEditor::FRecordPlace(const PLACE& pl, const std::string& label)
         if (const auto it = m_mpLoadParent.find(pl.ploLive); it != m_mpLoadParent.end()) mStore = glm::inverse(it->second.P) * mStore;
     if (!FBytesFromMat(mStore, a)) { Status(T("rejected: the transform has invalid numbers")); return false; }
     m_proj.begin(label);
-    const bool fOk = m_proj.patch(rel, ib, a, sizeof(a));
+    // The first nine stored floats are the basis. Do not round-trip them
+    // through a parent's inverse when only the position was edited.
+    const bool fOk=translationOnly ? m_proj.patch(rel,ib+36,a+9,12) : m_proj.patch(rel,ib,a,sizeof(a));
     m_proj.end();
 #if EDGAME_SLY3
-    if (fOk && !label.empty() && g_gl.window && !pl.fProxy && pl.ploLive->Cid() == EDCID(0x04))
-        RelightView();
+    if (fOk) RefreshMovedLights();
 #endif
     return fOk;
 }
@@ -395,11 +628,33 @@ bool CEditor::FRecordLocal(LO* plo, const std::string& label)
 #include "editor_scene_arrange.inc"
 #endif
 
+#if EDGAME_SLY3
+// Compare the actual lights, including those moved via a proxy or attached
+// parent. A grouped edit must bake once, after all of its writes succeed.
+void CEditor::RememberLightPoses()
+{
+    m_lightPoses.clear();
+    m_refreshLightsAfterEdit=false;
+    for (auto* lamp:AploLights(m_psw.get()))
+        if (FHasMatrix(lamp)) m_lightPoses.emplace_back(lamp,MatWorld(lamp));
+}
+
+void CEditor::RefreshMovedLights()
+{
+    m_refreshLightsAfterEdit=m_proj.editing();
+    if (m_refreshLightsAfterEdit || !g_gl.window) return;
+    const bool changed=std::any_of(m_lightPoses.begin(),m_lightPoses.end(),
+        [&](const auto& pair) { return MatWorld(pair.first)!=pair.second; });
+    if (changed)
+    {
+        RelightView();
+        if (m_fScripted) std::printf("editor: gizmo lights refreshed\n");
+    }
+}
+#endif
+
 void CEditor::ReapplyFromParts()
 {
-#if EDGAME_SLY3
-    bool lightsChanged = false;
-#endif
     std::map<std::string, std::vector<uint8_t>> mpPart;
     for (auto& [plo, o] : m_mpobj)
     {
@@ -407,7 +662,11 @@ void CEditor::ReapplyFromParts()
         // (an instance placed by a proxy: moved by the proxy's matrix below, not by its own record)
         const LO* root = plo;
         while (root->paloParent) root = root->paloParent;
+#if EDGAME_SLY3
+        if (m_placementRecord.count(root)) continue;
+#else
         if (root->oidInstance >= 0 && m_mpoidProxy.count(root->oidInstance)) continue;
+#endif
         std::string rel;
         std::size_t ib = 0;
         if (!FLocate(m_rec.afield[o.imat].ib, 48, rel, ib)) continue;
@@ -422,9 +681,6 @@ void CEditor::ReapplyFromParts()
         if (m_mpLoadParent.count(plo)) continue;   // (below, after their parents)
         if (m != MatLocal(plo))
         {
-#if EDGAME_SLY3
-            lightsChanged |= plo->Cid() == EDCID(0x04);
-#endif
             SetLocal(const_cast<LO*>(plo), m);
         }
     }
@@ -439,21 +695,30 @@ void CEditor::ReapplyFromParts()
         const glm::mat4 m = lp.P * MatFromBytes(pab->data() + ib);
         if (m != MatLocal(plo)) SetLocal(const_cast<LO*>(plo), m);
     }
+#if EDGAME_SLY3
+    for (const auto& [matrix, roots] : m_rootsByMatrix)
+    {
+        PLACE pl;
+        pl.fProxy = true;
+        pl.ibMat = matrix;
+#else
     for (const auto& [oid, iobj] : m_mpoidProxy)
     {
         PLACE pl;
         pl.fProxy = true;
         pl.oidProxy = oid;
         pl.ibMat = m_rec.aobj[iobj].ibMatrix;
+#endif
         std::string rel;
         std::size_t ib = 0;
-        std::vector<uint8_t> ab;
-        if (!FLocate(pl.ibMat, 48, rel, ib) || !m_proj.readPart(rel, ab) || ib + 48 > ab.size()) continue;
-        const glm::mat4 m = MatFromBytes(ab.data() + ib);
+        if (!FLocate(pl.ibMat, 48, rel, ib)) continue;
+        const auto* part = m_proj.partRef(rel);
+        if (!part || ib + 48 > part->size()) continue;
+        const glm::mat4 m = MatFromBytes(part->data() + ib);
         if (m != MatPlace(pl)) SetPlace(pl, m);
     }
 #if EDGAME_SLY3
-    if (lightsChanged && g_gl.window) RelightView();
+    RefreshMovedLights();
 #endif
 }
 
@@ -464,12 +729,25 @@ LO* CEditor::PloTopLevel(LO* plo) const
     return nullptr;
 }
 
-void CEditor::Reload(int oidSelect)
+bool CEditor::Reload(int oidSelect, bool tentative, const std::function<bool()>& verify)
 {
+    // A copy must not consume undo/redo history until the world accepts it.
+    if (tentative && !m_proj.editing()) return false;
+    if (m_axisDrag >= 0) FinishGizmo(false);
     std::string error;
     const CAMERA cam = m_cam;
     const std::vector<uint64_t> akeySel = KeysOfSelection();
 #if EDGAME_SLY3
+    // A caller asking to keep the current primary also expects its other
+    // selected placements to survive. A request for a new ID (e.g. Duplicate)
+    // still selects only that new object. Rebind using stable placement keys.
+    if (oidSelect && m_plSel && oidSelect == m_plSel->oid && m_asel.size() > 1 &&
+        m_asel.back() == m_plSel)
+        oidSelect = 0;
+    const auto retireLinked = [this, begin=m_apswOld.size()] {
+        for (auto i=begin; i<m_apswOld.size(); ++i)
+            if (m_apswOld[i]) sly3::inventory::RetireEditorModels(*m_apswOld[i]);
+    };
     const bool allWater=AllWaterSelected();
     const ALO* anchor=m_atmosphere.water ? PwaterOwned(m_atmosphere.waterOid,m_atmosphere.waterGroup) : nullptr;
     const auto previousFlow=anchor ? WaterFlow(anchor) : glm::vec3(0.f);
@@ -497,10 +775,27 @@ void CEditor::Reload(int oidSelect)
     const int previousChannel=record>=0 ? m_plSel->ichannel : -1;
 #endif
     m_asel.clear();
-    if (!FLoad(error))
+    bool accepted=false;
+    try
     {
-        // (a structural edit the loader refuses: undone, and the world as before; a half-loaded world is not drawn)
-        const ce::Step* ps = m_proj.undo();
+        accepted=FLoad(error);
+        // Keep the new world tentative until its requested placement is resolved.
+        if (accepted && tentative && verify && !verify())
+        {
+            accepted=false;
+            error="placement could not be verified";
+        }
+    }
+    catch (const std::exception& e) { if (!tentative) throw; accepted=false; error=e.what(); }
+#if EDGAME_SLY3
+    if (accepted && tentative && m_fLibraryRun && m_fScripted && m_gizmoProbe=="copyreject")
+    { accepted=false; error="test-loader-refusal"; }
+#endif
+    if (!accepted)
+    {
+        // A tentative edit never touches committed history or the redo chain.
+        if (tentative) m_proj.cancel();
+        const ce::Step* ps=tentative ? nullptr : m_proj.undo();
         std::string error2;
         if (!FLoad(error2))
         {
@@ -510,12 +805,20 @@ void CEditor::Reload(int oidSelect)
             std::exit(1);
         }
         BuildSceneGpu(m_scene);
+#if EDGAME_SLY3
+        retireLinked();
+#endif
         m_cam = cam;
         m_plSel = nullptr;
+        if (tentative) SelectKeys(akeySel);
         Status(std::string(T("the game's loader refused the edit")) + std::string(ps ? " (" + ps->label + ")" : "") + ", undone: " + error);
-        return;
+        return false;
     }
+    if (tentative) m_proj.end();
     BuildSceneGpu(m_scene);
+#if EDGAME_SLY3
+    retireLinked();
+#endif
     m_cam = cam;
     m_plSel = nullptr;
     if (oidSelect)
@@ -554,6 +857,7 @@ void CEditor::Reload(int oidSelect)
     if (anchor) if (auto* restored=PwaterOwned(m_atmosphere.waterOid,m_atmosphere.waterGroup))
         if (previousFlow!=WaterFlow(restored)) SyncWaterCurrent();
 #endif
+    return true;
 }
 
 void CEditor::Duplicate()
@@ -561,8 +865,16 @@ void CEditor::Duplicate()
 #if !EDFEAT_STRUCT
     Status("duplicate: not for " EDGAME_NAME " yet");
 #else
+    if (m_proj.editing() || m_axisDrag>=0) { Status(T("Finish the current edit first.")); return; }
     PLACE pl;
     const bool fPlace = FPlace(m_plSel, pl);
+#if EDGAME_SLY3
+    if ((fPlace && !CanTransform(pl)) || (m_plSel && FUnplacedTemplate(m_plSel)))
+    {
+        Status(EnvText("Kies eerst de plaatsing om te dupliceren.","Select the placement to duplicate first."));
+        return;
+    }
+#endif
     int iobj = fPlace ? pl.iobjrec : -1;
     if (iobj < 0)
         if (LO* ptop = PloTopLevel(m_plSel)) iobj = m_mpobj.at(ptop).iobjrec;
@@ -579,36 +891,16 @@ void CEditor::Duplicate()
         }
     if (iobj < 0) { Status(T("only a group's top-level objects and placed instances can be duplicated")); return; }
     const EDITOBJREC& r = m_rec.aobj[iobj];
-    std::string rel;
-    std::size_t ibRec = 0;
-    if (!FLocate(r.ibRecord, r.ibBody - r.ibRecord, rel, ibRec)) { Status(T("its record is not in a binary part")); return; }
-    const int oidNew = OidNew();
+    int oidNew=0;
     std::string error;
-    std::size_t ibNew = 0;
-    m_proj.begin("Duplicate " + std::string(SzClass(r.cid)) + " " + std::to_string(r.oid), true);
-    bool fOk = m_proj.duplicateRecord(rel, ibRec, oidNew, &ibNew, error);
-    // a proxy places one more instance of its group: the group's instance count (World/Groups.bin: S16 count, then
-    // per group 64 bytes of name and the S32s x5C x60 x10 x14 cinst) one higher, so the loader has an instance for it
-    // one more instance of each shared group the record's proxies place (World/Groups.bin), or the loader has none for it
-    if (fOk) BumpProxiesIn(iobj, 1);
-    // the copy a little to the side, so it can be seen (its matrix at the same place in the record)
-    std::string relMat;
-    std::size_t ibMat = 0;
-    if (fOk && fPlace && pl.iobjrec == iobj && FLocate(pl.ibMat, 48, relMat, ibMat) && relMat == rel && ibMat > ibRec && ibMat < ibRec + r.cb + (r.ibBody - r.ibRecord))
-    {
-        std::vector<uint8_t> ab;
-        m_proj.readPart(rel, ab);
-        const std::size_t ibMatNew = ibNew + (ibMat - ibRec);
-        glm::mat4 m = MatFromBytes(ab.data() + ibMatNew);
-        const glm::mat4 parent = pl.fProxy ? glm::mat4(1.0f) : MatWorld(pl.ploLive) * glm::inverse(MatLocal(pl.ploLive));
-        m[3] += glm::inverse(parent) * glm::vec4(250.0f, 0.0f, 0.0f, 0.0f);
-        float a[12];
-        if (FBytesFromMat(m, a)) m_proj.patch(rel, ibMatNew, a, 48);
-    }
-    m_proj.end();
-    if (!fOk) { Status("duplicate: " + error); return; }
-    Status(Fmt(T("duplicated %s %d as oid %d"), SzClass(r.cid), r.oid, oidNew));
-    Reload(oidNew);
+    m_proj.begin("Duplicate "+std::string(SzClass(r.cid))+" "+std::to_string(r.oid),true);
+    const EditorCleanup rollback{[this] { if (m_proj.editing()) m_proj.cancel(); }};
+    if (!StageDuplicate(iobj,fPlace && pl.iobjrec==iobj ? &pl : nullptr,250.f,oidNew,error))
+    { Status(std::string(T("duplicate"))+": "+error); return; }
+    BumpProxiesIn(iobj,1);
+    const auto message=Fmt(T("duplicated %s %d as oid %d"),SzClass(r.cid),r.oid,oidNew);
+    if (!Reload(oidNew,true)) return;
+    Status(message);
     // (a duplicated proxy: select the instance it now places)
     if (!m_plSel)
         for (const auto& up : m_psw->aploAll)
@@ -669,8 +961,23 @@ void CEditor::Delete()
 #if !EDFEAT_STRUCT
     Status("delete: not for " EDGAME_NAME " yet");
 #else
+#if EDGAME_SLY3
+    if (m_fLibraryRun && !CanRemove(m_plSel))
+    {
+        Status(EditorLanguage() == "nl" ? "Selecteer de bewerkbare plaatsing om te verwijderen." :
+               "Select the editable placement to delete it.");
+        return;
+    }
+#endif
     PLACE pl;
     const bool fPlace = FPlace(m_plSel, pl);
+#if EDGAME_SLY3
+    if (fPlace && pl.indirect)
+    {
+        Status(EnvText("Kies eerst de plaatsing om te verwijderen.","Select the placement to delete first."));
+        return;
+    }
+#endif
     int iobj = fPlace ? pl.iobjrec : -1;
     if (m_plSel && !(fPlace && pl.fProxy))
         if (const auto it = m_mpobj.find(m_plSel); it != m_mpobj.end() && it->second.iobjrec >= 0 && m_rec.aobj[it->second.iobjrec].depth > 0 && PloTopLevel(m_plSel) != m_plSel)
@@ -702,6 +1009,7 @@ void CEditor::Delete()
 
 void CEditor::Undo()
 {
+    if (m_axisDrag >= 0) FinishGizmo(false);
     const ce::Step* ps = m_proj.undo();
     if (!ps) return;
     Status("undid: " + ps->label);
@@ -712,6 +1020,7 @@ void CEditor::Undo()
 
 void CEditor::Redo()
 {
+    if (m_axisDrag >= 0) FinishGizmo(false);
     const ce::Step* ps = m_proj.redo();
     if (!ps) return;
     Status("redid: " + ps->label);
@@ -746,8 +1055,35 @@ void CEditor::PopulateCustomTasks(cane::mods::Manifest& manifest, bool log)
 }
 #endif
 
+#if EDGAME_SLY3
+bool CEditor::StudioPreviewActive() const
+{
+    return m_detailPreviewFrame>=0 || m_proj.editing() || m_axisDrag>=0 ||
+        m_paletteDrag!=-1 || m_prefabDrag!=-1 || m_fBoxDrag;
+}
+
+void CEditor::FinishDetailPreviewFrame()
+{
+    if (m_detailPreviewFrame<0 || m_detailPreviewFrame==ImGui::GetFrameCount()) return;
+    // Lost the field (hidden panel, selection switch or focus loss) before
+    // ImGui delivered IsItemDeactivatedAfterEdit. Discard its live preview.
+    m_detailPreviewFrame=-1;
+    ReapplyFromParts();
+    Status(EnvText("De onvoltooide wijziging in de Inspector is hersteld.",
+                   "The unfinished Inspector change has been reverted."));
+}
+#endif
+
 bool CEditor::FSave()
 {
+#if EDGAME_SLY3
+    if (m_fLibraryRun && StudioPreviewActive())
+    {
+        Status(EnvText("Rond de wijziging eerst af. Sla daarna opnieuw op.",
+                       "Finish the edit first, then save again."));
+        return false;
+    }
+#endif
     // the checks before a save (missing references): asked about in the window, printed in automated runs
     // A template-only save exports no game records. Existing stock references
     // are still available in Validate and are checked when writing a level patch.
@@ -958,12 +1294,13 @@ bool CEditor::FProject(const glm::vec3& p, ImVec2& s) const
     const ImVec2 origin = m_fLibraryRun ? m_forgeLayout.viewport.min : ImVec2();
     const float aspect = m_fLibraryRun ? g_display.rAspectPicture : size.x / std::max(1.0f, size.y);
     const glm::vec4 c = m_cam.MatWorldToClip(aspect) * glm::vec4(p, 1.0f);
-    if (c.w <= 1e-3f) return false;
+    if (!(size.x > 0.f && size.y > 0.f && aspect > 0.f && c.w > 1e-3f) ||
+        !std::isfinite(c.w) || !std::isfinite(c.z)) return false;
 #if EDGAME_SLY3
     if (m_top.active && !(c.z >= 0.f && c.z <= c.w)) return false;
 #endif
     s = ImVec2(origin.x + (c.x / c.w * 0.5f + 0.5f) * size.x, origin.y + (0.5f - c.y / c.w * 0.5f) * size.y);
-    return true;
+    return std::isfinite(s.x) && std::isfinite(s.y);
 }
 
 // where new things go: the ray through the middle of the part of the view the panels leave visible (the bottom dock
@@ -1034,6 +1371,8 @@ LO* CEditor::SceneModelOwner(LO* part) const
 {
 #if EDGAME_SLY3
     if (!m_fLibraryRun || !part) return part;
+    if (const auto it=m_sceneProxyOwners.find(part); it!=m_sceneProxyOwners.end() && it->second)
+        return it->second;
     const auto type=TypeOfLo(part);
     if (type!=OT_Prop && type!=OT_Mesh) return part;
     LO* root=part;
@@ -1061,9 +1400,25 @@ LO* CEditor::SceneModelOwner(LO* part) const
 void CEditor::SelectSceneRow(LO* part)
 {
     LO* target=SceneModelOwner(part);
+#if EDGAME_SLY3
+    // Leave camera piloting before an automatic frame can be interpreted
+    // as editing the newly selected camera's transform.
+    if (m_fLibraryRun && m_fLookThrough)
+    {
+        if (m_fPilotMoved) StorePilot();
+        m_fLookThrough=m_fPilot=false;
+        m_cam=m_camBeforeLook;
+    }
+#endif
     if (ImGui::GetIO().KeyCtrl) ToggleSelected(target);
     else if (ImGui::GetIO().KeyShift) AddSelected(target);
-    else SelectOnly(target);
+    else
+    {
+        SelectOnly(target);
+#if EDGAME_SLY3
+        if (m_fLibraryRun) FrameSelected();
+#endif
+    }
     m_fScrollTree=m_fOutScroll=part!=target;
 }
 
@@ -1087,6 +1442,9 @@ LO* CEditor::ObjectAt(float x, float y) const
         const SCENEGLOBSET& sgs = m_scene.aglobset[k];
         ALO* palo = m_apalo[k];
         if (!palo || !sgs.pglobset || FHidden(palo) || FUnplacedTemplate(palo)) continue;
+#if EDGAME_SLY3
+        if (m_fLibraryRun && !sceneview::WorldModel(sgs)) continue;
+#endif
         for (std::size_t i = 0; i < sgs.pglobset->aglob.size(); ++i)
         {
             const GLOB& g = sgs.pglobset->aglob[i];
@@ -1095,7 +1453,15 @@ LO* CEditor::ObjectAt(float x, float y) const
             if (m_fLibraryRun && !ScenePickableGlob(sgs,i)) continue;
 #endif
             const glm::mat4 m = i < sgs.amatGlob.size() ? sgs.amatGlob[i] : MatWorldOfAlo(palo);
-            consider(palo, glm::vec3(m * glm::vec4(g.posCenter, 1.0f)), g.sRadius);
+            float radius = g.sRadius;
+#if EDGAME_SLY3
+            if (m_fLibraryRun)
+            {
+                radius *= std::max({glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2]))});
+                if (!(radius > 0) || !std::isfinite(radius)) continue;
+            }
+#endif
+            consider(palo, glm::vec3(m * glm::vec4(g.posCenter, 1.0f)), radius);
         }
     }
 #if EDGAME_SLY3
@@ -1167,6 +1533,21 @@ void CEditor::Pick(float x, float y)
 void CEditor::FrameSelected()
 {
 #if EDGAME_SLY3
+    if (m_fLibraryRun && m_plSel && m_asel.size() <= 1 && !TreeCanFrame(m_plSel))
+    {
+        Status(FUnplacedTemplate(m_plSel)
+            ? EnvText("Dit is een bronmodel. Kies een plaatsing in de scène.",
+                      "This is a source model. Choose a placement in the scene.")
+            : EnvText("Deze rij heeft geen eigen wereldpositie. Bekijk de eigenschappen.",
+                      "This row has no world position. See its properties."));
+        return;
+    }
+    if (m_fLibraryRun && m_plSel && m_asel.size() <= 1 && FHidden(m_plSel))
+    {
+        Status(EnvText("Verborgen in deze weergave. Alt+H toont alle objecten.",
+                       "Hidden in this view. Press Alt+H to show all objects."));
+        return;
+    }
     if (m_top.active) { FrameTopSelection(); return; }
 #endif
     // Several objects share a frame based only on their placements.
@@ -1175,12 +1556,21 @@ void CEditor::FrameSelected()
         glm::vec3 lo(1e30f), hi(-1e30f);
         int c = 0;
         for (LO* p : m_asel)
-            if (FHasMatrix(p) && !FUnplacedTemplate(p))
-                if (const glm::vec3 q = PosWorld(p); m_fLibraryRun || glm::length(q) > 0.01f) { lo = glm::min(lo, q); hi = glm::max(hi, q); ++c; }
-        if (c > 1 || (c == 1 && FUnplacedTemplate(m_plSel)))
+            if (FHasMatrix(p) && !FUnplacedTemplate(p) && (!m_fLibraryRun || !FHidden(p)))
+                if (const glm::vec3 q = PosWorld(p); std::isfinite(glm::dot(q,q)) && (m_fLibraryRun || glm::length(q) > 0.01f))
+                { lo = glm::min(lo, q); hi = glm::max(hi, q); ++c; }
+#if EDGAME_SLY3
+        if (m_fLibraryRun && !c)
+        {
+            Status(EnvText("De selectie bevat geen zichtbare plaatsing.","The selection has no visible placement."));
+            return;
+        }
+#endif
+        if (c > 1 || (c == 1 && (FUnplacedTemplate(m_plSel) || (m_fLibraryRun && (!FHasMatrix(m_plSel) || FHidden(m_plSel))))))
         {
             m_cam.pitch = -35.0f;
-            m_cam.pos = (lo + hi) * 0.5f - m_cam.Dir() * std::clamp(glm::length(hi - lo) * 1.2f + 600.0f, 600.0f, 30000.0f);
+            const float aspect=m_fLibraryRun ? std::clamp(g_display.rAspectPicture,.25f,1.f) : 1.f;
+            m_cam.pos = (lo + hi) * 0.5f - m_cam.Dir() * std::clamp((glm::length(hi - lo) * 1.2f + 600.0f)/aspect, 600.0f, 30000.0f);
             return;
         }
     }
@@ -1210,14 +1600,24 @@ void CEditor::FrameSelected()
         // Aim at the visible part of this placement. Props often have
         // their local origin at ground level or outside the mesh.
         glm::vec3 target = PosWorld(m_plSel);
-        float distance = dist;
+        // A narrow viewport beside the inspector limits horizontal fit.
+        // Fall back to the real placement (also for unloaded model bodies).
+        const float aspect=std::clamp(g_display.rAspectPicture,.25f,1.f);
+        float distance = dist/aspect;
         glm::vec3 lo(1e30f), hi(-1e30f);
         const auto count = std::min(m_apalo.size(),m_scene.aglobset.size());
         for (std::size_t k=0; k<count; ++k)
         {
-            if (m_apalo[k]!=m_plSel) continue;
+            auto* part = m_apalo[k];
             const auto& placed = m_scene.aglobset[k];
-            if (!placed.pglobset || !(placed.gAlpha>0.f) || placed.irtgt>=0) continue;
+            if (!part || !sceneview::WorldModel(placed)) continue;
+            const auto body=m_sceneProxyOwners.find(part);
+            if (body!=m_sceneProxyOwners.end())
+            {
+                if (body->second!=m_plSel) continue;
+            }
+            else if (FHidden(part) || FUnplacedTemplate(part) ||
+                     (part!=m_plSel && SceneModelOwner(part)!=m_plSel)) continue;
             const auto& globs = placed.pglobset->aglob;
             for (std::size_t i=0; i<globs.size() && i<placed.amatGlob.size(); ++i)
             {
@@ -1237,7 +1637,7 @@ void CEditor::FrameSelected()
             target = (lo+hi)*.5f;
             const float size = std::max({hi.x-lo.x,hi.y-lo.y,hi.z-lo.z});
             const float framing = std::tan(glm::radians(std::clamp(m_cam.fovY,15.f,100.f))*.5f);
-            distance = std::clamp(.85f*size/framing,200.f,16000.f);
+            distance = std::clamp(.85f*size/(framing*aspect),200.f,16000.f);
         }
         const bool lamp=m_plSel->Cid()==EDCID(0x04);
         if (lamp)
@@ -1267,7 +1667,8 @@ void CEditor::FrameSelected()
             for (std::size_t k=0;k<count && neighbours.size()<512;++k)
             {
                 const auto& placed=m_scene.aglobset[k];
-                if (!m_apalo[k] || !placed.pglobset || !(placed.gAlpha>0.f) || placed.irtgt>=0) continue;
+                if (!m_apalo[k] || !sceneview::WorldModel(placed) ||
+                    FHidden(m_apalo[k]) || FUnplacedTemplate(m_apalo[k])) continue;
                 const auto& globs=placed.pglobset->aglob;
                 for (std::size_t i=0;i<globs.size() && i<placed.amatGlob.size();++i)
                 {
@@ -1336,7 +1737,7 @@ void CEditor::CameraInput(float dt)
     GLFWwindow* w = g_gl.window;
 #if EDGAME_SLY3
     // Captured drags own Escape and the right button until the left button is up.
-    if (m_fLibraryRun && (m_prefabDrag != -1 || m_paletteDrag != -1 || m_axisDrag >= 0))
+    if (m_axisDrag >= 0 || (m_fLibraryRun && (m_prefabDrag != -1 || m_paletteDrag != -1)))
     {
         m_scenePress = m_fLibraryFlying = false;
         return;
@@ -1421,6 +1822,7 @@ void CEditor::CameraInput(float dt)
         // isolate, Delete, Ctrl+A / C / V / D / Z / Y / S, [ / ]: the grid size
         const bool ctrl = io.KeyCtrl;
 #if EDGAME_SLY3
+        if (m_fLibraryRun && (io.WantTextInput || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))) return;
         if (m_fLibraryRun && !ctrl && !io.KeyAlt && !io.KeyShift && !io.KeySuper &&
             !io.WantTextInput && !m_fClickPending && !m_fBoxDrag && !io.MouseDown[0] && !io.MouseDown[2] &&
             !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
@@ -1437,14 +1839,20 @@ void CEditor::CameraInput(float dt)
         if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_W)) { m_tool = 1; m_gizmo = 0; }
         if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_E)) { m_tool = 1; m_gizmo = 1; }
         if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_R)) { m_tool = 1; m_gizmo = 2; }
-        if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_F)) FrameSelected();
+        // The focused tree resolves its own cursor and filter before dispatch.
+#if EDGAME_SLY3
+        const bool treeKeys = m_treeKeys;
+#else
+        constexpr bool treeKeys = false;
+#endif
+        if (!treeKeys && !ctrl && ImGui::IsKeyPressed(ImGuiKey_F)) FrameSelected();
         if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_H)) { if (io.KeyAlt) ShowAll(); else HideSelection(true); }
         if (!ctrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_I)) { if (m_setIsolate.empty()) IsolateSelection(); else { m_setIsolate.clear(); InvalidateVis(); } }
         if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) { m_gridSize = std::max(1.0f, m_gridSize * 0.5f); SaveViewState(); }
         if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_RightBracket)) { m_gridSize = std::min(1024.0f, m_gridSize * 2.0f); SaveViewState(); }
         if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_Escape)) ClearSelection();
-        if (ImGui::IsKeyPressed(ImGuiKey_Delete)) DeleteSelection();
-        if (ctrl && ImGui::IsKeyPressed(ImGuiKey_A)) SelectWhere([this](LO* p) { return FSelectable(p) && glm::length(PosWorld(p)) > 0.01f; }, false);
+        if (!treeKeys && ImGui::IsKeyPressed(ImGuiKey_Delete, !m_fLibraryRun)) DeleteSelection();
+        if (!treeKeys && ctrl && ImGui::IsKeyPressed(ImGuiKey_A)) SelectWhere([this](LO* p) { return FSelectable(p) && (m_fLibraryRun || glm::length(PosWorld(p)) > 0.01f); }, false);
         if (ctrl && ImGui::IsKeyPressed(ImGuiKey_C)) CopySelection();
         if (ctrl && ImGui::IsKeyPressed(ImGuiKey_V)) Paste(io.KeyShift);
         if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D)) DuplicateSelection();
@@ -1513,23 +1921,129 @@ void CEditor::DrawMarkers()
                 label.c_str(), nullptr, wrap);
 }
 
+namespace
+{
+bool ValidGizmoMatrix(const glm::mat4& m)
+{
+    float values[12];
+    const float d=glm::determinant(m);
+    return FBytesFromMat(m,values) && std::isfinite(d) && d!=0.f &&
+           FBytesFromMat(glm::inverse(m),values);
+}
+}
+
+bool CEditor::SnapshotGizmo()
+{
+    auto& drag = m_gizmoDrag;
+    std::set<LO*> seen;
+    const auto remember = [&](LO* object) {
+        if (object && FHasMatrix(object) && seen.insert(object).second)
+            drag.locals.emplace_back(object, MatLocal(object));
+    };
+    for (const auto& entry : m_adragSel)
+    {
+        const auto& pl = entry.first;
+        if (!ValidGizmoMatrix(entry.second) || !ValidGizmoMatrix(MatPlace(pl))) return false;
+        drag.placements.emplace(pl.ibMat,MatPlace(pl));
+        if (pl.fProxy)
+        {
+#if EDGAME_SLY3
+            const auto group = m_rootsByMatrix.find(pl.ibMat);
+            if (group == m_rootsByMatrix.end() || group->second.empty()) return false;
+            for (LO* root : group->second) remember(root);
+#else
+            for (const auto& object : m_psw->aploAll)
+                if (!object->paloParent && object->oidInstance == pl.oidProxy) remember(object.get());
+#endif
+        }
+        else remember(pl.ploLive);
+    }
+    // SetLocal moves load-time attachments recursively. Capture those locals
+    // after their parents so cancellation restores them without inverse drift.
+    for (std::size_t n=0; n<drag.locals.size(); ++n)
+    {
+        const auto it=m_mpLoadKids.find(drag.locals[n].first);
+        if (it!=m_mpLoadKids.end()) for (LO* child:it->second) remember(child);
+    }
+    return true;
+}
+
+void CEditor::FinishGizmo(bool commit)
+{
+    auto& drag=m_gizmoDrag;
+    m_axisDrag=-1;
+    m_fClickPending=m_fBoxDrag=false;
+    if (!commit && drag.preview && drag.world==m_psw.get())
+    {
+        if (drag.curve) PathLive(drag.object,m_pdDrag);
+        for (const auto& member:m_adragSel)
+            if (member.first.fProxy)
+                if (auto it=drag.placements.find(member.first.ibMat);it!=drag.placements.end())
+                    m_mpProxyApplied[it->first]=it->second;
+        for (const auto& [object,local]:drag.locals)
+            if (MatLocal(object)!=local) SetLocal(object,local);
+        if (drag.revision!=m_proj.revision())
+        {
+            // A concurrent non-structural edit supersedes the original values.
+            ReapplyFromParts();
+            ReapplyPathsFromParts();
+        }
+    }
+    if (m_fScripted)
+        std::printf("editor: gizmo end commit=%d preview=%d selection=%zu\n",
+            int(commit),int(drag.preview),m_adragSel.size());
+    drag={};
+    m_adragSel.clear();
+    m_pdDrag={};
+}
+
 void CEditor::DrawGizmo()
 {
-    // the target: a path's points (curve mode: the selected point, or the whole curve about its pivot), else the
-    // object's placement
+    ImGuiIO& io=ImGui::GetIO();
+    auto& drag=m_gizmoDrag;
+    const auto stop = [&](const char* reason) {
+        if (m_axisDrag < 0) return;
+        if (m_fScripted) std::printf("editor: gizmo cancel=%s\n",reason);
+        FinishGizmo(false);
+#if EDGAME_SLY3
+        Status(EnvText("Bewerking geannuleerd. Kies een zichtbare plaatsing en probeer opnieuw.",
+                       "Edit cancelled. Select a visible placement and try again."));
+#else
+        Status("Edit cancelled.");
+#endif
+    };
+    if (m_tool==0 || !m_plSel || m_proj.editing() || m_gizmo<0 || m_gizmo>2) return stop("tool");
+    if (io.AppFocusLost) return stop("focus");
+    if (!ImGui::IsMousePosValid(&io.MousePos) || !std::isfinite(io.MousePos.x) ||
+        !std::isfinite(io.MousePos.y)) return stop("pointer");
+    if (m_axisDrag>=0)
+    {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape,false) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+            return stop("cancel");
+        if (drag.world!=m_psw.get() || drag.revision!=m_proj.revision() || drag.object!=m_plSel ||
+            drag.selection!=m_asel || drag.local!=m_fLocalAxes) return stop("target");
+    }
+
     PLACE pl;
     PATHDATA pd;
-    if (m_tool == 0 && m_axisDrag < 0) return;   // (the select tool: no gizmo)
-    const bool fCurve = m_fCurveMode && m_plSel && FPathLive(m_plSel, pd) && !pd.apos.empty();
-    // several selected: one gizmo at their middle (each moved through its own placement)
+    const bool fCurve=m_fCurveMode && FPathLive(m_plSel,pd) && !pd.apos.empty();
     std::vector<PLACE> aplSel;
-    if (!fCurve && m_asel.size() > 1) aplSel = PlacesOfSelection();
-    const bool fMulti = aplSel.size() > 1;
-    if (!fCurve && !fMulti && !FPlace(m_plSel, pl)) return;
-    if (fCurve && m_ipoint >= int(pd.apos.size())) m_ipoint = -1;
-    const glm::mat4 toWorld = fCurve ? MatPathSpace(m_plSel) : glm::mat4(1.0f);
+    const bool fMulti=!fCurve && m_asel.size()>1;
+    if (fMulti)
+    {
+        aplSel=PlacesOfSelection();
+        if (aplSel.size()!=m_asel.size()) return stop("selection");
+    }
+    if (!fMulti && !FDirectPlace(m_plSel,pl)) return stop("readonly");
+    if (fCurve && m_ipoint>=int(pd.apos.size())) m_ipoint=-1;
+    const int gizmo=fCurve && m_ipoint>=0 ? 0 : m_gizmo;
+    if (m_axisDrag>=0 && (drag.curve!=fCurve || drag.kind!=gizmo ||
+        (fCurve && (drag.point!=m_ipoint || pd.apos.size()!=m_pdDrag.apos.size()))))
+        return stop("tool");
+    const glm::mat4 toWorld=fCurve ? MatPathSpace(m_plSel) : glm::mat4(1.f);
     glm::mat4 w;
-    if (fCurve)
+    if (m_axisDrag >= 0) w = m_matDragCur;
+    else if (fCurve)
     {
         const glm::vec3 pivot = m_ipoint >= 0 ? pd.apos[std::size_t(m_ipoint)] : PathPivot(m_plSel, pd);
         w = toWorld;
@@ -1542,17 +2056,15 @@ void CEditor::DrawGizmo()
         for (const PLACE& q : aplSel) mid += PosWorld(q.ploLive);
         mid /= float(aplSel.size());
         PLACE plPrimary;
-        w = m_fLocalAxes && FPlace(m_plSel, plPrimary) ? MatWorld(plPrimary.ploLive) : glm::mat4(1.0f);
+        w = m_fLocalAxes && FDirectPlace(m_plSel, plPrimary) ? MatWorld(plPrimary.ploLive) : glm::mat4(1.0f);
         for (int i = 0; i < 3; ++i) w[i] = glm::vec4(glm::normalize(glm::vec3(w[i]) + glm::vec3(1e-9f)), 0.0f);
         w[3] = glm::vec4(mid, 1.0f);
     }
     else w = MatWorld(pl.ploLive);
-    if (m_axisDrag >= 0) w = m_matDragCur;
-    ImDrawList* dl = ImGui::GetBackgroundDrawList();   // (under the panels)
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
     const glm::vec3 p = glm::vec3(w[3]);
     ImVec2 s0;
-    if (!FProject(p, s0)) return;
-    // the handles' length: about 110 pixels on screen
+    if (!FProject(p, s0)) return stop("pivot");
     const float dist = glm::length(p - m_cam.pos);
     float len = std::max(1.0f, dist * 0.18f);
 #if EDGAME_SLY3
@@ -1562,24 +2074,21 @@ void CEditor::DrawGizmo()
     if (m_fLocalAxes || m_gizmo == 2)
         for (int i = 0; i < 3; ++i) axes[i] = glm::normalize(glm::vec3(w[i]) + glm::vec3(1e-9f));
     const uint32_t acol[3] = {0xF0506E, 0x3CC66B, 0x3AA3F0};
-    ImGuiIO& io = ImGui::GetIO();
-    ImVec2 as[3];
+    ImVec2 as[3]{};
     bool af[3];
     for (int i = 0; i < 3; ++i) af[i] = FProject(p + axes[i] * len, as[i]);
+    if (m_axisDrag>=0 && !af[m_axisDrag]) return stop("endpoint");
     int hover = -1;
     if (m_axisDrag < 0 && !io.WantCaptureMouse && FViewContains(io.MousePos))
         for (int i = 0; i < 3; ++i)
         {
             if (!af[i]) continue;
-            // distance from the mouse to the handle's line
             const ImVec2 a = s0, b = as[i], m = io.MousePos;
             const float lx = b.x - a.x, ly = b.y - a.y, l2 = lx * lx + ly * ly;
-            if (l2 < 1) continue;
+            if (l2 < 1 || !std::isfinite(l2)) continue;
             const float t = std::clamp(((m.x - a.x) * lx + (m.y - a.y) * ly) / l2, 0.0f, 1.0f);
             if (std::hypot(a.x + t * lx - m.x, a.y + t * ly - m.y) < 7.0f && t > 0.15f) hover = i;
         }
-    // (a single point only moves)
-    const int gizmo = fCurve && m_ipoint >= 0 ? 0 : m_gizmo;
     for (int i = 0; i < 3; ++i)
     {
         if (!af[i]) continue;
@@ -1594,98 +2103,342 @@ void CEditor::DrawGizmo()
     if (hover >= 0 && (!fCurve || m_fClickPending) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
         m_axisDrag = hover;
+        m_fClickPending=m_fBoxDrag=false;
         m_matDragStart = w;
         m_matDragCur = w;
         m_mouseDragStart = io.MousePos;
-        if (fCurve) m_pdDrag = pd;
-        m_adragSel.clear();
-        if (fMulti)
-            for (const PLACE& q : aplSel) m_adragSel.emplace_back(q, MatWorld(q.ploLive));
+        drag.world=m_psw.get();
+        drag.revision=m_proj.revision();
+        drag.object=m_plSel;
+        drag.selection=m_asel;
+        drag.local=m_fLocalAxes;
+        drag.curve=fCurve;
+        drag.kind=gizmo;
+        drag.point=m_ipoint;
+        drag.axis=axes[hover];
+        drag.direction={as[hover].x-s0.x,as[hover].y-s0.y};
+        drag.pixels=std::hypot(drag.direction.x,drag.direction.y);
+        drag.units=len;
+        if (fCurve) m_pdDrag=pd;
+        else if (fMulti) for (const PLACE& q:aplSel) m_adragSel.emplace_back(q,MatWorld(q.ploLive));
+        else m_adragSel.emplace_back(pl,w);
+        if (!ValidGizmoMatrix(w) || !ValidGizmoMatrix(toWorld) || !(drag.pixels>=1.f) ||
+            !std::isfinite(drag.pixels) || !std::isfinite(len) || !SnapshotGizmo()) return stop("invalid-start");
+        if (m_fScripted) std::printf("editor: gizmo begin axis=%d kind=%d curve=%d selection=%zu\n",
+            hover,gizmo,int(fCurve),m_adragSel.size());
     }
-    if (m_axisDrag >= 0)
+    if (m_axisDrag<0) return;
+    if (fMulti)
     {
-        const int i = m_axisDrag;
-        // the mouse's travel along the handle's screen direction, in world units
-        const ImVec2 dir(as[i].x - s0.x, as[i].y - s0.y);
-        const float pxLen = std::max(1.0f, std::hypot(dir.x, dir.y));
-        const float along = ((io.MousePos.x - m_mouseDragStart.x) * dir.x + (io.MousePos.y - m_mouseDragStart.y) * dir.y) / pxLen;
-        glm::mat4 wNew = m_matDragStart;
-        const glm::vec3 p0 = glm::vec3(m_matDragStart[3]);
-        // snapping (the status bar's; Ctrl held turns the grid snap the other way while dragging)
-        const bool fGrid = m_fGridSnap != io.KeyCtrl;
-        auto snapGrid = [&](float v) { return fGrid && m_gridSize > 0 ? std::round(v / m_gridSize) * m_gridSize : v; };
-        if (gizmo == 0)
-        {
-            float d = along / pxLen * len;
-            // world axes: the coordinate itself on the grid; local axes: the distance moved
-            const bool fWorldAxis = std::abs(std::abs(axes[i][i]) - 1.0f) < 1e-4f;
-            if (fWorldAxis) d = snapGrid(p0[i] + d * axes[i][i]) * axes[i][i] - p0[i] * axes[i][i];
-            else d = snapGrid(d);
-            wNew[3] += glm::vec4(axes[i] * d, 0.0f);
-        }
-        else if (gizmo == 1)
-        {
-            const float ang = glm::radians(SnapAngle(along * 0.5f));
-            wNew = glm::translate(glm::mat4(1.0f), p0) * glm::rotate(glm::mat4(1.0f), ang, axes[i]) * glm::translate(glm::mat4(1.0f), -p0) * m_matDragStart;
-        }
-        else
-        {
-            glm::vec3 sc(1.0f);
-            sc[i] = SnapScale(std::max(0.01f, 1.0f + along / pxLen));
-            if (io.KeyShift) sc = glm::vec3(sc[i]);
-            if (fMulti || !m_adragSel.empty())
-            {
-                // several: scaled about the middle along the gizmo's axes (their places spread, each one scaled too)
-                const glm::mat4 R(glm::vec4(glm::vec3(m_matDragStart[0]), 0), glm::vec4(glm::vec3(m_matDragStart[1]), 0), glm::vec4(glm::vec3(m_matDragStart[2]), 0), glm::vec4(0, 0, 0, 1));
-                wNew = glm::translate(glm::mat4(1.0f), p0) * R * glm::scale(glm::mat4(1.0f), sc) * glm::transpose(R) * glm::translate(glm::mat4(1.0f), -p0) * m_matDragStart;
-            }
-            else wNew = m_matDragStart * glm::scale(glm::mat4(1.0f), sc);
-        }
-        m_matDragCur = wNew;
-        const bool fRelease = !ImGui::IsMouseDown(ImGuiMouseButton_Left);
-        static const char* s_aname[] = {"Move", "Rotate", "Scale"};
-        if (fCurve)
-        {
-            // the change in world space, applied to the points as they were when the drag began
-            const glm::mat4 D = wNew * glm::inverse(m_matDragStart);
-            const glm::mat4 toPath = glm::inverse(toWorld), M = toPath * D * toWorld;
-            PATHDATA pn = m_pdDrag;
-            if (m_ipoint >= 0) pn.apos[std::size_t(m_ipoint)] = glm::vec3(M * glm::vec4(pn.apos[std::size_t(m_ipoint)], 1.0f));
-            else
-            {
-                for (glm::vec3& q : pn.apos) q = glm::vec3(M * glm::vec4(q, 1.0f));
-                for (glm::vec3& v : pn.avIn) v = glm::mat3(M) * v;
-                for (glm::vec3& v : pn.avOut) v = glm::mat3(M) * v;
-            }
-            PathLive(m_plSel, pn);
-            if (fRelease)
-            {
-                const std::string what = m_ipoint >= 0 ? "point " + std::to_string(m_ipoint) + " of path " : std::string("path ");
-                FPathWrite(m_plSel, pn, std::string(s_aname[gizmo]) + " " + what + std::to_string(m_plSel->oid));
-                if (m_fSnapCollision) FPathSnap(m_plSel, m_ipoint, "Snap " + what + std::to_string(m_plSel->oid));
-            }
-        }
-        else if (!m_adragSel.empty())
-        {
-            const glm::mat4 D = wNew * glm::inverse(m_matDragStart);
-            for (const auto& [q, mStart] : m_adragSel) SetPlaceWorld(q, D * mStart);
-            if (fRelease)
-            {
-                // one undo step for all of them
-                m_proj.begin(std::string(s_aname[gizmo]) + " " + std::to_string(m_adragSel.size()) + " " + T("objects"));
-                for (const auto& [q, mStart] : m_adragSel) FRecordPlace(q, "");
-                m_proj.end();
-                m_adragSel.clear();
-            }
-        }
-        else
-        {
-            SetPlaceWorld(pl, wNew);
-            if (fRelease) FRecordPlace(pl, std::string(s_aname[gizmo]) + " " + SzClass(pl.ploLive->Cid()) + " " + std::to_string(pl.fProxy ? pl.oidProxy : pl.ploLive->oid));
-        }
-        if (fRelease) m_axisDrag = -1;
+        if (aplSel.size()!=m_adragSel.size()) return stop("selection");
+        for (std::size_t n=0;n<aplSel.size();++n)
+            if (aplSel[n].ploLive!=m_adragSel[n].first.ploLive || aplSel[n].ibMat!=m_adragSel[n].first.ibMat)
+                return stop("target");
     }
+    else if (!fCurve && (m_adragSel.size()!=1 || pl.ibMat!=m_adragSel.front().first.ibMat))
+        return stop("target");
+
+    const int i=m_axisDrag;
+    const bool release=!ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    const auto dir=drag.direction;
+    const float along=((io.MousePos.x-m_mouseDragStart.x)*dir.x+(io.MousePos.y-m_mouseDragStart.y)*dir.y)/drag.pixels;
+    if (!std::isfinite(along)) return stop("pointer");
+    if (!drag.preview && along==0.f)
+    {
+        if (release) FinishGizmo(false);
+        return;
+    }
+    glm::mat4 wNew=m_matDragStart;
+    const glm::vec3 p0(m_matDragStart[3]);
+    const bool grid=m_fGridSnap!=io.KeyCtrl;
+    const auto snap=[&](float v) { return grid && m_gridSize>0 ? std::round(v/m_gridSize)*m_gridSize : v; };
+    if (gizmo==0)
+    {
+        float d=along/drag.pixels*drag.units;
+        const float sign=drag.axis[i];
+        if (std::abs(std::abs(sign)-1.f)<1e-4f) d=(snap(p0[i]+d*sign)-p0[i])*sign;
+        else d=snap(d);
+        wNew[3]+=glm::vec4(drag.axis*d,0.f);
+    }
+    else if (gizmo==1)
+    {
+        const float ang=glm::radians(SnapAngle(along*.5f));
+        wNew=glm::translate(glm::mat4(1.f),p0)*glm::rotate(glm::mat4(1.f),ang,drag.axis)*
+            glm::translate(glm::mat4(1.f),-p0)*m_matDragStart;
+    }
+    else
+    {
+        glm::vec3 sc(1.f);
+        sc[i]=SnapScale(std::max(.01f,1.f+along/drag.pixels));
+        if (io.KeyShift) sc=glm::vec3(sc[i]);
+        if (fMulti)
+        {
+            const glm::mat4 R{glm::mat3(m_matDragStart)};
+            wNew=glm::translate(glm::mat4(1.f),p0)*R*glm::scale(glm::mat4(1.f),sc)*glm::transpose(R)*
+                glm::translate(glm::mat4(1.f),-p0)*m_matDragStart;
+        }
+        else wNew=m_matDragStart*glm::scale(glm::mat4(1.f),sc);
+    }
+    ImVec2 projected;
+    if (!ValidGizmoMatrix(wNew) || !FProject(glm::vec3(wNew[3]),projected)) return stop("projection");
+    // Never let an unprojectable candidate become the next frame's pivot.
+    if (!FProject(glm::vec3(wNew[3])+drag.axis*len,projected)) return stop("endpoint");
+    if (wNew==m_matDragStart && release) { FinishGizmo(false); return; }
+    const bool update=wNew!=m_matDragCur;
+    if (!update && !release) return;
+    m_matDragCur=wNew;
+    drag.preview=true;
+    static const char* const names[]={"Move","Rotate","Scale"};
+    const auto shift=glm::dvec3(wNew[3])-glm::dvec3(m_matDragStart[3]);
+    const glm::mat4 delta=gizmo==0 ? glm::translate(glm::mat4(1.f),glm::vec3(shift)) :
+        wNew*glm::inverse(m_matDragStart);
+    if (!ValidGizmoMatrix(delta)) return stop("invalid-delta");
+    if (fCurve)
+    {
+        const glm::mat4 M=glm::inverse(toWorld)*delta*toWorld;
+        PATHDATA next=m_pdDrag;
+        if (m_ipoint>=0)
+        {
+            auto& point=next.apos[std::size_t(m_ipoint)];
+            point=glm::vec3(M*glm::vec4(point,1.f));
+        }
+        else
+        {
+            for (auto& q:next.apos) q=glm::vec3(M*glm::vec4(q,1.f));
+            for (auto& v:next.avIn) v=glm::mat3(M)*v;
+            for (auto& v:next.avOut) v=glm::mat3(M)*v;
+        }
+        const auto valid=[](const auto& points) {
+            for (auto& v:points)
+                for (int j=0;j<3;++j) if (!(std::abs(v[j])<=1.e7f)) return false;
+            return true;
+        };
+        if (!valid(next.apos) || !valid(next.avIn) || !valid(next.avOut)) return stop("invalid-path");
+        if (update) PathLive(m_plSel,next);
+        if (!release) return;
+        const std::string what=(m_ipoint>=0 ? "point "+std::to_string(m_ipoint)+" of path " :
+            std::string("path "))+std::to_string(m_plSel->oid);
+        if (!FPathWrite(m_plSel,next,std::string(names[gizmo])+" "+what)) return stop("write");
+        if (m_fSnapCollision) FPathSnap(m_plSel,m_ipoint,"Snap "+what);
+    }
+    else
+    {
+        if (update)
+            for (const auto& [q,start]:m_adragSel)
+            {
+                const auto target=fMulti ? delta*start : wNew;
+                if (!ValidGizmoMatrix(target)) return stop("invalid-member");
+                if (gizmo==0)
+                {
+                    const auto base=drag.placements.find(q.ibMat);
+                    if (base==drag.placements.end()) return stop("missing-placement");
+                    const auto moved=TranslatedPlacement(q,start,base->second,shift);
+                    if (!ValidGizmoMatrix(moved)) return stop("invalid-placement");
+                    SetPlace(q,moved);
+                }
+                else SetPlaceWorld(q,target);
+                if (!ValidGizmoMatrix(MatPlace(q))) return stop("invalid-placement");
+            }
+        if (!release) return;
+        const auto label=std::string(names[gizmo])+" "+(fMulti ? std::to_string(m_adragSel.size())+" "+T("objects") :
+            std::string(SzClass(pl.ploLive->Cid()))+" "+std::to_string(pl.fProxy ? pl.oidProxy : pl.ploLive->oid));
+        if (fMulti) m_proj.begin(label);
+        for (const auto& member:m_adragSel)
+        {
+            auto q=member.first;
+#if EDGAME_SLY3
+            // Exercise a rejected last write in a trusted, isolated replay.
+            if (m_fScripted && m_gizmoProbe=="writefail" && &member==&m_adragSel.back()) q.indirect=true;
+#endif
+            if (!FRecordPlace(q,fMulti ? "" : label,gizmo==0))
+            {
+                if (fMulti) m_proj.cancel();
+                return stop("write");
+            }
+        }
+        if (fMulti) m_proj.end();
+#if EDGAME_SLY3
+        if (fMulti) RefreshMovedLights();
+#endif
+    }
+    FinishGizmo(true);
 }
+
+#if EDGAME_SLY3
+// Native --editor-do QA. Use real projected handle coordinates and queued
+// ImGui input. Never infer a successful edit just from the scripted intent.
+void CEditor::GizmoGesture(const std::string& action)
+{
+    const auto fail=[] { std::printf("editor: gizmo probe unavailable\n"); };
+#if EDFEAT_STRUCT
+    if (action=="copyfull" || action=="copyreject")
+    {
+        if (m_proj.editing() || m_axisDrag>=0 || !m_gizmoProbe.empty()) return fail();
+        struct Item { LO* object; int record, group; std::string part; };
+        std::vector<Item> candidates;
+        for (const auto& up:m_psw->aploAll)
+        {
+            LO* p=up.get();
+            PLACE pl;
+            if (p->paloParent || !p->fInWorld || !FDirectPlace(p,pl) || pl.iobjrec<0 ||
+                (!pl.fProxy && m_rec.aobj[pl.iobjrec].plo!=p) || PloOfKey(KeyOfLo(p))!=p) continue;
+            std::string part;
+            std::size_t offset=0,size=0;
+            if (!FRecordRange(pl.iobjrec,part,offset,size) ||
+                (!candidates.empty() && candidates[0].part==part)) continue;
+            int group=-1;
+            for (std::size_t i=0;i<m_index.groups.size();++i)
+                if (m_index.groups[i].objectsPart==part) { group=int(i); break; }
+            if (group<0) continue;
+            candidates.push_back({p,pl.iobjrec,group,part});
+            if (candidates.size()==2) break;
+        }
+        if (candidates.size()!=2) return fail();
+        SelectOnly(candidates[0].object);
+        AddSelected(candidates[1].object);
+        if (PlacesOfSelection().size()!=2) return fail();
+        const auto selection=KeysOfSelection();
+        const auto before=m_proj.changedParts();
+        const auto undo=m_proj.history().size(), redo=m_proj.redoHistory().size();
+        const auto revision=m_proj.revision();
+        const bool dirty=m_proj.dirty();
+        std::map<std::string,std::vector<uint8_t>> originals;
+        for (const auto& item:candidates) originals[item.part];
+        for (const auto& part:before) originals[part];
+        for (auto& pair:originals) if (!m_proj.readPart(pair.first,pair.second)) return fail();
+        int result=0;
+        std::string error;
+        m_gizmoProbe=action;
+        if (action=="copyfull") DuplicateSelection();
+        else
+        {
+            const auto& item=candidates.front();
+            const auto target=PosWorld(item.object)+glm::vec3(250.f,0.f,0.f);
+            result=CopyRecord(item.record,item.group,&target,true,error);
+        }
+        m_gizmoProbe.clear();
+        bool bytes=before==m_proj.changedParts();
+        for (const auto& pair:originals)
+        {
+            const auto* after=m_proj.partRef(pair.first);
+            bytes=bytes && after && *after==pair.second;
+        }
+        const bool history=!m_proj.editing() && dirty==m_proj.dirty() && undo==m_proj.history().size() &&
+            redo==m_proj.redoHistory().size() && revision==m_proj.revision();
+        std::printf("editor: %s groups=%d,%d bytes=%d history=%d selection=%d returned=%d refused=%d\n",
+            action.c_str(),candidates[0].group,candidates[1].group,int(bytes),int(history),
+            int(KeysOfSelection()==selection),result,int(error.find("test-loader-refusal")!=std::string::npos));
+        return;
+    }
+#endif
+    if (action=="child")
+    {
+        for (const auto& up:m_psw->aploAll)
+            if (up->oid==18972 && up->paloParent && GroupNameOf(up.get())=="v_lamp_post")
+                if (auto* owner=EditTarget(up.get()); owner && owner!=up.get())
+                { SelectOnly(up.get()); return; }
+        return fail();
+    }
+    if (action=="lights")
+    {
+        LO* first=nullptr;
+        LO* next=nullptr;
+        float best=1.e30f;
+        PLACE anchor;
+        for (LO* light:AploLights(m_psw.get()))
+        {
+            PLACE candidate;
+            if (!light->fInWorld || !FDirectPlace(light,candidate) || light->paloParent) continue;
+            const auto param=LightParamsOfLo(light);
+            if (param.kind!=1 || (param.fNoBake && param.fNoContext)) continue;
+            if (!first) { first=light; anchor=candidate; continue; }
+            const float distance=glm::length(PosWorld(light)-PosWorld(first));
+            if (candidate.ibMat!=anchor.ibMat && distance>20.f && distance<best)
+            { next=light; best=distance; }
+        }
+        if (!first || !next) return fail();
+        SelectOnly(first);
+        AddSelected(next);
+        if (PlacesOfSelection().size()!=2) return fail();
+        return;
+    }
+    PLACE primary;
+    if (!m_plSel || !FPlace(m_plSel,primary)) return fail();
+    if (action=="state")
+    {
+        std::printf("editor: gizmo state axis=%d pending=%d box=%d tool=%d ready=%d oid=%d target=%d direct=%d revision=%llu history=%zu members=%zu\n",
+            m_axisDrag,int(m_fClickPending),int(m_fBoxDrag),m_tool,
+            int(m_axisDrag<0 && m_paletteDrag==-1 && m_prefabDrag==-1 && !m_fBoxDrag),
+            int(m_plSel->oid),int(primary.ploLive->oid),int(CanTransform(primary)),
+            static_cast<unsigned long long>(m_proj.revision()),m_proj.history().size(),m_asel.size());
+        for (LO* p:m_asel)
+        {
+            PLACE pl;
+            if (!FPlace(p,pl)) return fail();
+            std::string part;
+            std::size_t at=0;
+            if (!FLocate(pl.ibMat,48,part,at)) return fail();
+            const auto* bytes=m_proj.partRef(part);
+            if (!bytes || at>bytes->size() || bytes->size()-at<48) return fail();
+            std::printf("editor: gizmo stored offset=%zu bytes=",pl.ibMat);
+            for (std::size_t j=0;j<48;++j) std::printf("%02x",unsigned((*bytes)[at+j]));
+            std::printf("\n");
+            const auto w=MatWorld(pl.ploLive);
+            std::printf("editor: gizmo member oid=%d matrix=",int(p->oid));
+            for (int j=0;j<4;++j)
+                for (int k=0;k<3;++k) std::printf("%s%.9g",j||k ? "," : "",double(w[j][k]));
+            std::printf("\n");
+            if (p->Cid()==EDCID(0x04))
+            {
+                struct Match { glm::vec3 expected; unsigned hits=0; } match{PosWorld(p)};
+                VisitWorldPointLights(&match,[](void* context,uint32_t,const LIGHTREC& rec,bool,bool) {
+                    auto& m=*static_cast<Match*>(context);
+                    if (glm::length(rec.dirOrPos-m.expected)<.01f) ++m.hits;
+                });
+                std::printf("editor: gizmo light oid=%d active=%u\n",int(p->oid),match.hits);
+            }
+        }
+        return;
+    }
+    glm::vec3 p=PosWorld(primary.ploLive);
+    if (m_asel.size()>1)
+    {
+        const auto places=PlacesOfSelection();
+        if (places.size()!=m_asel.size()) return fail();
+        p=glm::vec3(0.f);
+        for (const auto& member:places) p+=PosWorld(member.ploLive);
+        p/=float(places.size());
+    }
+    if (action=="aim")
+    {
+        if (m_top.active) SetTopView(false);
+        m_fLookThrough=m_fPilot=m_fCurveMode=m_fLocalAxes=false;
+        m_tool=1;
+        m_gizmo=0;
+        m_fShowMarkers=m_fShowPaths=m_fGridSnap=m_fAngleSnap=m_fScaleSnap=false;
+        m_cam.fMat=false;
+        m_cam.fovY=50.f;
+        m_cam.yaw=158.f;
+        m_cam.pitch=17.f;
+        m_cam.pos=p-m_cam.Dir()*850.f;
+        return;
+    }
+    if (action!="through" && action!="endpoint" && action!="focus" && action!="escape" &&
+        action!="move" && action!="readonly" && action!="writefail") return fail();
+    ImVec2 origin,end;
+    const float len=glm::length(p-m_cam.pos)*.18f;
+    if (!FProject(p,origin) || !FProject(p+glm::vec3(len,0.f,0.f),end)) return fail();
+    const ImVec2 d(end.x-origin.x,end.y-origin.y);
+    const auto point=[&](float t) { return ImVec2(origin.x+t*d.x,origin.y+t*d.y); };
+    const ImVec2 start=point(.84f);
+    if (!FViewContains(start) || std::hypot(d.x,d.y)<11.f) return fail();
+    const float offset=action=="through" ? 8.f : action=="endpoint" ? 1.f/(-m_cam.Dir().x*.18f)-.5f : .65f;
+    m_gizmoProbe=action;
+    m_gesture={1,action=="escape",start,point(.84f+offset),false};
+    m_waitScript=13;
+    std::printf("editor: gizmo probe=%s pixels=%.3f intent=%.3f\n",action.c_str(),std::hypot(d.x,d.y),offset*len);
+}
+#endif
 
 // ---- panels
 
@@ -1747,7 +2500,7 @@ void CEditor::DrawMenu()
     }
     if (ImGui::BeginMenu(TL("Select", "selectmenu").c_str()))
     {
-        if (ImGui::MenuItem(T("All shown"), "Ctrl+A")) SelectWhere([this](LO* p) { return FSelectable(p) && glm::length(PosWorld(p)) > 0.01f; }, false);
+        if (ImGui::MenuItem(T("All shown"), "Ctrl+A")) SelectWhere([this](LO* p) { return FSelectable(p) && (m_fLibraryRun || glm::length(PosWorld(p)) > 0.01f); }, false);
         if (ImGui::MenuItem(T("None"), "Esc")) ClearSelection();
         if (ImGui::MenuItem(T("Same type as the selection"), nullptr, false, m_plSel != nullptr))
         {
@@ -1859,7 +2612,7 @@ void CEditor::DrawTreeNode(LO* plo, int depth)
         SelectSceneRow(plo);
     }
     OutlinerContextMenu(plo);
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { SelectOnly(SceneModelOwner(plo)); FrameSelected(); }
+    if ((!EDGAME_SLY3 || !m_fLibraryRun) && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { SelectOnly(SceneModelOwner(plo)); FrameSelected(); }
     if (fOpen && !fLeaf)
     {
         for (LO* pc : itc->second) DrawTreeNode(pc, depth + 1);
@@ -2101,7 +2854,7 @@ void CEditor::DrawInspector()
         ImGui::EndTable();
     }
     PLACE pl;
-    if (FPlace(plo, pl))
+    if (FDirectPlace(plo, pl))
     {
         if (pl.fProxy)
         {
@@ -2201,7 +2954,7 @@ void CEditor::DrawInspector()
     ImGui::SameLine();
 #endif
     if (ImGui::Button(T("Frame"))) FrameSelected();
-    if (EDFEAT_STRUCT && (pl.fProxy || FPlace(plo, pl)))
+    if (EDFEAT_STRUCT && FDirectPlace(plo, pl))
         if (pl.fProxy)
         {
             ImGui::SameLine();
@@ -2565,7 +3318,7 @@ bool CEditor::FRunScript()
     else if (c.verb == "movesel" || c.verb == "rotatesel" || c.verb == "scalesel")   // the selection as the gizmo moves it (with the snapping)
     {
         const std::vector<PLACE> apl = PlacesOfSelection();
-        if (apl.empty()) { Status(c.verb + ": nothing to move"); return true; }
+        if (apl.empty() || apl.size() != m_asel.size()) { Status(c.verb + ": select independent placements first"); return true; }
         float a[3] = {};
         floats(c.arg, a, 3);
         glm::vec3 mid(0.0f);
@@ -2586,7 +3339,12 @@ bool CEditor::FRunScript()
         for (const PLACE& q : apl)
         {
             SetPlaceWorld(q, D * MatWorld(q.ploLive));
-            FRecordPlace(q, "");
+            if (!FRecordPlace(q,"",c.verb=="movesel"))
+            {
+                m_proj.cancel();
+                ReapplyFromParts();
+                return true;
+            }
         }
         m_proj.end();
     }
@@ -2667,7 +3425,7 @@ bool CEditor::FRunScript()
         {
             std::string t;
             for (OBJTYPE ot : a.atype) t += std::string(" ") + InfoOfType(ot).name;
-            std::printf("editor: asset %s (%s) used %zu types%s\n", a.name.c_str(), a.group.c_str(), a.aoidProxy.size(), t.c_str());
+            std::printf("editor: asset %s (%s) used %zu types%s\n", a.name.c_str(), a.group.c_str(), a.proxyRecords.size(), t.c_str());
         }
     }
     else if (c.verb == "placeasset")   // placeasset:GROUP
@@ -2743,7 +3501,8 @@ bool CEditor::FRunScript()
         r = glm::length(r) < 1e-4f ? glm::vec3(1, 0, 0) : glm::normalize(r);
         const glm::mat4 W(glm::vec4(r, 0), glm::vec4(glm::cross(r, d), 0), glm::vec4(-d, 0), glm::vec4(m_cam.pos, 1));
         PLACE pl;
-        if (m_plSel && FPlace(m_plSel, pl)) { SetPlaceWorld(pl, W); FRecordPlace(pl, "Camera from the view"); }
+        if (m_plSel && FDirectPlace(m_plSel, pl)) { SetPlaceWorld(pl, W); FRecordPlace(pl, "Camera from the view"); }
+        else Status("camera: select the placement first");
     }
     else if (c.verb == "camfov")   // camfov:DEGREES (option 1054, added when the camera has none)
     {
@@ -2847,7 +3606,7 @@ bool CEditor::FRunScript()
     else if (c.verb == "move" || c.verb == "rotate" || c.verb == "scale")
     {
         PLACE pl;
-        if (!FPlace(m_plSel, pl)) { Status(c.verb + ": nothing to move"); return true; }
+        if (!FDirectPlace(m_plSel, pl)) { Status(c.verb + ": select the placement first"); return true; }
         float a[3] = {};
         floats(c.arg, a, 3);
         glm::mat4 w = MatWorld(pl.ploLive);
@@ -2856,7 +3615,8 @@ bool CEditor::FRunScript()
         else if (c.verb == "rotate") w = glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), glm::radians(a[0]), glm::vec3(0, 0, 1)) * glm::translate(glm::mat4(1.0f), -p) * w;
         else w = w * glm::scale(glm::mat4(1.0f), glm::vec3(a[0] > 0 ? a[0] : 1.0f));
         SetPlaceWorld(pl, w);
-        FRecordPlace(pl, c.verb + " " + std::to_string(pl.fProxy ? pl.oidProxy : pl.ploLive->oid));
+        if (!FRecordPlace(pl,c.verb+" "+std::to_string(pl.fProxy ? pl.oidProxy : pl.ploLive->oid),c.verb=="move"))
+            ReapplyFromParts();
     }
     else if (c.verb == "dup") Duplicate();
     else if (c.verb == "delete") Delete();
@@ -2872,11 +3632,11 @@ bool CEditor::FRunScript()
     }
     else if (c.verb == "zip") { std::string e; if (!m_proj.exportZip(ce::pathOf(c.arg), e)) Status("zip: " + e); }
 #if EDGAME_SLY3
-    else if ((c.verb == "align" || c.verb == "distribute") && c.arg.size() == 1 && c.arg[0] >= 'x' && c.arg[0] <= 'z')
-        ArrangeSelection(c.verb == "align" ? Arrangement::Align : Arrangement::Distribute, c.arg[0]-'x');
+    else if (ArrangementScript(c)) return true;
     else if (c.verb == "mirror" && c.arg.size() == 1 && c.arg[0] >= 'x' && c.arg[0] <= 'z')
         ArrangeSelection(Arrangement::Mirror, c.arg[0]-'x');
     else if (c.verb == "inspectgesture" && m_fLibraryRun && m_fScripted) InspectorGesture(c.arg);
+    else if (c.verb == "draggesture" && m_fLibraryRun && m_fScripted) GizmoGesture(c.arg);
     else if (c.verb == "scenemarkers" && m_fLibraryRun && m_fScripted)
     {
         if (c.arg == "selection") m_sceneMarkers = SceneMarkers::Selection;
@@ -2886,11 +3646,18 @@ bool CEditor::FRunScript()
         else if (c.arg == "triggers") m_sceneMarkers = SceneMarkers::Triggers;
         else if (c.arg == "sound") m_sceneMarkers = SceneMarkers::Sound;
         else if (c.arg == "water") m_sceneMarkers = SceneMarkers::Water;
+        else if (c.arg == "runtime") m_sceneMarkers = SceneMarkers::Runtime;
         else if (c.arg == "none") m_sceneMarkers = SceneMarkers::None;
         else if (c.arg == "auto") m_sceneMarkers = SceneMarkers::Auto;
-        Status("scene markers " + c.arg + " visible " + std::to_string(SceneMarkerList().size()));
+        const auto marks = SceneMarkerList();
+        Status("scene markers " + c.arg + " visible " + std::to_string(marks.size()));
+        for (const auto& mark : marks)
+            if (!mark.selected && (c.arg == "water" || c.arg == "guards" || c.arg == "runtime"))
+                std::printf("editor: marker %s cid=0x%X oid=%d xy=%.1f,%.1f\n", c.arg.c_str(),
+                    int(mark.object->Cid()), int(mark.object->oid), mark.screen.x, mark.screen.y);
     }
     else if (c.verb == "scenegesture" && m_fLibraryRun && m_fScripted) SceneGesture(c.arg);
+    else if (c.verb == "tree" && m_fLibraryRun && m_fScripted) TreeGesture(c.arg);
     else if (c.verb == "prefabscatter") ScatterCommand(c.arg);
     else if (c.verb == "scatterbrush" && m_fLibraryRun && m_fScripted)
     {
@@ -2917,6 +3684,17 @@ bool CEditor::FRunScript()
                 m_waitScript = 10;
                 break;
             }
+    }
+    else if (m_eo.fHidden && !m_fLibraryRun && c.verb=="inventoryexport")
+    {
+        const bool ok=ExportInventory(c.arg);
+        std::printf("editor: inventory export level=%d ok=%d dirty=%d\n",m_index.entry.record,int(ok),int(m_proj.dirty()));
+    }
+    else if (m_fLibraryRun && m_fScripted && c.verb=="inventoryscope")
+    {
+        int record=c.arg=="all"?inventory::All:c.arg=="current"?m_index.entry.record:std::atoi(c.arg.c_str());
+        if (record==inventory::All || m_inst.world(record)) m_inventoryScope=record;
+        m_waitScript=10;
     }
     else if (m_fLibraryRun && m_fScripted && c.verb == "inventorykey")
     {
@@ -2960,6 +3738,52 @@ bool CEditor::FRunScript()
         }
         m_waitScript=hover ? 54 : 13;
     }
+    else if (m_fScripted && c.verb=="inventoryproxy")
+    {
+        if (m_palette.empty()) BuildScenePalette();
+        if (m_paletteImages.empty()) IndexPalettePreviews();
+        const int oid=std::atoi(c.arg.c_str());
+        // Independently check the chosen model and every thumbnail part
+        // against the loader's actual recorded roots, including siblings.
+        std::unordered_map<const LO*,std::size_t> matrix;
+        for (const auto& live:m_rec.placementRoots) matrix.emplace(live.object,live.matrix);
+        for (const auto& field:m_rec.afield)
+            if (field.fk==EDITFK_LoxMatrix && m_previewsAt.count(field.plo)) matrix.emplace(field.plo,field.ib);
+        int expected=0, shown=0, wrong=0, stale=0, previous=-1;
+        for (const auto& rec:m_rec.aobj)
+            if (!rec.depth && rec.oid==oid && rec.ibMatrix && FCidDerivedFrom(rec.cid,EDCID(6))) ++expected;
+        for (int i=0;i<int(m_palette.size());++i)
+        {
+            const auto& item=m_palette[i];
+            const auto& rec=m_rec.aobj[item.record];
+            if (rec.oid!=oid || !rec.ibMatrix || !FCidDerivedFrom(rec.cid,EDCID(6))) continue;
+            const auto* source=ScenePaletteSource(item);
+            const auto address=InventoryAddress(item);
+            const auto& entries=m_paletteImages[i].entries;
+            bool valid=source && matrix[source]==rec.ibMatrix;
+            for (int k:entries)
+            {
+                const LO* p=k>=0 && k<int(m_apalo.size())?m_apalo[k]:nullptr;
+                while (p && p->paloParent) p=p->paloParent;
+                if (const auto it=m_sceneProxyOwners.find(p); it!=m_sceneProxyOwners.end()) p=it->second;
+                if (!p || matrix[p]!=rec.ibMatrix) valid=false;
+            }
+            if (previous>=0)
+            {
+                auto mismatch=item;
+                mismatch.live=previous;
+                if (ScenePaletteSource(mismatch)) ++stale;
+            }
+            previous=item.live;
+            const auto pos=source?PosWorld(source):glm::vec3(0);
+            std::printf("editor: proxy oid=%d group=%d row=%d record=%d matrix=%zu live=%d xyz=%.3f,%.3f,%.3f entries=%zu valid=%d\n",
+                oid,address.group,address.row,item.record,rec.ibMatrix,item.live,pos.x,pos.y,pos.z,entries.size(),int(valid));
+            ++shown;
+            if (!valid) ++wrong;
+        }
+        std::printf("editor: proxy audit oid=%d records=%d shown=%d wrong=%d stale=%d dirty=%d\n",
+            oid,expected,shown,wrong,stale,int(m_proj.dirty()));
+    }
     else if (m_fLibraryRun && m_fScripted && c.verb == "inventoryaudit")
     {
         if (m_palette.empty()) BuildScenePalette();
@@ -2995,8 +3819,28 @@ bool CEditor::FRunScript()
         std::printf("editor: inventory %s open=%d query=[%s] selected=%d points=%d image=%d objects=%zu dirty=%d\n",
             c.arg.c_str(),int(m_fDockOpen && m_tabCur==6),m_filterCreate,selected,points,int(m_paletteHasImage),
             m_psw->aploAll.size(),int(m_proj.dirty()));
+        std::printf("editor: inventory scope %s level=%d current=%d region=%s\n",
+            c.arg.c_str(),m_inventoryScope,m_index.entry.record,m_inst.region.c_str());
         std::printf("editor: inventory view %s source=%d category=%d list=%d matches=%d images=%d\n",
             c.arg.c_str(),m_paletteSource,m_paletteArea,int(m_paletteList),m_paletteMatches,m_paletteShown);
+    }
+    else if (m_fScripted && (m_eo.fHidden || m_fLibraryRun) && c.verb == "inventorylink")
+    {
+        // Test the same verified drop path used by the inventory. Integer
+        // IDs stay exact, and an incomplete command cannot create an object.
+        int world = -1, group = -1, row = -1, oid = -1, cid = -1;
+        glm::vec3 where{};
+        std::istringstream input(c.arg);
+        auto comma = [&] { char c0 = 0; return (input >> c0) && c0 == ','; };
+        const bool valid = (input >> world) && comma() && (input >> group) && comma() &&
+            (input >> row) && comma() && (input >> oid) && comma() && (input >> cid) &&
+            comma() && (input >> where.x) && comma() && (input >> where.y) && comma() &&
+            (input >> where.z) && (input >> std::ws).eof();
+        const auto revision = m_proj.revision();
+        const bool ok = valid && TransferInventoryObject(world,group,row,oid,cid,where);
+        std::printf("editor: inventory link ok=%d oid=%d changed=%d dirty=%d\n",
+                    int(ok),ok && m_plSel ? int(m_plSel->oid) : -1,
+                    int(revision != m_proj.revision()),int(m_proj.dirty()));
     }
     else if (c.verb == "palette" || c.verb == "placedrop")
     {
@@ -3013,10 +3857,23 @@ bool CEditor::FRunScript()
         }
         else
         {
-            float a[3] = {};
-            if (floats(c.arg,a,3) == 3 && a[0] > 0 && a[0] <= 16777215 && a[1] >= 0 && a[1] <= 1 && a[2] >= 0 && a[2] <= 1)
+            // Optional source group,row disambiguate repeated IDs in a real project.
+            float a[6] = {};
+            const int count=floats(c.arg,a,6);
+            if ((count==3 || count==5) && a[0] > 0 && a[0] <= 16777215 && a[1] >= 0 && a[1] <= 1 && a[2] >= 0 && a[2] <= 1)
             {
-                const auto it = std::find_if(m_palette.begin(),m_palette.end(),[&](const auto& item){return item.oid == int(a[0]);});
+                auto it=m_palette.end();
+                for (auto p=m_palette.begin();p!=m_palette.end();++p)
+                {
+                    if (p->oid!=a[0]) continue;
+                    if (count==5)
+                    {
+                        const auto address=InventoryAddress(*p);
+                        if (address.row<0 || address.group!=a[3] || address.row!=a[4]) continue;
+                    }
+                    if (it!=m_palette.end()) { it=m_palette.end(); break; }
+                    it=p;
+                }
                 const auto& view = m_forgeLayout.viewport;
                 const auto origin = m_fLibraryRun ? view.min : ImVec2();
                 const auto extent = m_fLibraryRun ? view.size() : ImGui::GetIO().DisplaySize;
@@ -3698,9 +4555,34 @@ int CEditor::Run(std::string* sdkError)
     {
         glm::vec3 sum(0.0f);
         int c = 0;
-        for (ALO* palo : m_apalo)
-            if (palo)
-                if (const glm::vec3 p = PosWorld(palo); glm::length(p) > 1.0f) { sum += p; ++c; }
+        for (std::size_t k = 0; k < m_apalo.size(); ++k)
+        {
+            ALO* palo = m_apalo[k];
+            if (!palo) continue;
+#if EDGAME_SLY3
+            if (m_fLibraryRun)
+            {
+                // Skies, spare actors, hidden copies and render targets must not
+                // pull the opening view away from the scenery. Model pivots can
+                // all be (0,0,0) even when the visible geometry spans a district.
+                if (k >= m_scene.aglobset.size() || FHidden(palo) || FUnplacedTemplate(palo)) continue;
+                const auto type = TypeOfLo(palo);
+                const auto& set = m_scene.aglobset[k];
+                if (type == OT_Sky || type == OT_Ui || type == OT_Effect || !sceneview::WorldModel(set)) continue;
+                for (std::size_t i = 0; i < set.pglobset->aglob.size() && i < set.amatGlob.size(); ++i)
+                {
+                    if (!ScenePickableGlob(set, i)) continue;
+                    const auto centre = glm::vec3(set.amatGlob[i] * glm::vec4(set.pglobset->aglob[i].posCenter, 1.f));
+                    if (!std::isfinite(glm::dot(centre, centre))) continue;
+                    sum += centre;
+                    ++c;
+                    break;
+                }
+                continue;
+            }
+#endif
+            if (const glm::vec3 p = PosWorld(palo); glm::length(p) > 1.0f) { sum += p; ++c; }
+        }
         const glm::vec3 mid = c ? sum / float(c) : glm::vec3(0.0f);
         m_cam.pos = mid + glm::vec3(-3000, 0, 1800);
         m_cam.pitch = -25;
@@ -3734,8 +4616,8 @@ int CEditor::Run(std::string* sdkError)
             for (std::size_t k=0;k<m_apalo.size() && k<m_scene.aglobset.size();++k)
             {
                 const auto& set=m_scene.aglobset[k];
-                if (!m_apalo[k] || !set.pglobset || set.irtgt>=0 || !(set.gAlpha>0.f) ||
-                    FUnplacedTemplate(m_apalo[k]) || FHidden(m_apalo[k])) continue;
+                if (!m_apalo[k] || !sceneview::WorldModel(set) || FUnplacedTemplate(m_apalo[k]) ||
+                    FHidden(m_apalo[k]) || TypeOfLo(m_apalo[k]) == OT_Sky) continue;
                 for (std::size_t n=0;n<set.pglobset->aglob.size() && n<set.amatGlob.size();++n)
                 {
                     const auto& g=set.pglobset->aglob[n];
@@ -4022,11 +4904,20 @@ int CEditor::Run(std::string* sdkError)
         if (m_gesture.frame)
         {
             const int frame = m_gesture.frame++;
+            if (m_treeTestCtrl && (frame==1 || frame==9))
+            {
+                io.AddKeyEvent(ImGuiMod_Ctrl,frame==1);
+                if (frame==9) m_treeTestCtrl=false;
+            }
             const auto p = frame < 4 ? m_gesture.start : m_gesture.end;
             io.AddMousePosEvent(p.x, p.y);
             if (frame == 2 || frame == 8) io.AddMouseButtonEvent(m_gesture.right ? ImGuiMouseButton_Right : ImGuiMouseButton_Left, frame == 2);
             if (m_gesture.cancel && (frame == 6 || frame == 7)) io.AddKeyEvent(ImGuiKey_Escape, frame == 6);
-            if (frame == 9) m_gesture.frame = 0;
+            if (m_fScripted && m_gizmoProbe == "focus" && (frame == 6 || frame == 7))
+                io.AddFocusEvent(frame == 7);
+            if (m_fScripted && m_gizmoProbe=="fieldf5" && (frame==6 || frame==7))
+                io.AddKeyEvent(ImGuiKey_F5,frame==6);
+            if (frame == 9) { m_gesture.frame = 0; m_gizmoProbe.clear(); }
         }
         m_prefabRow = {};
 #endif
@@ -4037,7 +4928,10 @@ int CEditor::Run(std::string* sdkError)
         {
             if (m_top.pending) SetTopView(true,true);
             if (m_top.active && m_top.fit) FitTopView();
-            if (!io.WantCaptureKeyboard && !io.WantTextInput && !io.KeyCtrl && !io.KeyAlt &&
+            if (io.AppFocusLost || m_forgeLayout.hierarchy.size().x <= 0 ||
+                ((ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1)) && !m_forgeLayout.hierarchy.contains(io.MousePos)))
+                m_treeKeys = false;
+            if (!m_treeKeys && !io.WantCaptureKeyboard && !io.WantTextInput && !io.KeyCtrl && !io.KeyAlt &&
                 !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
                 ImGui::IsKeyPressed(ImGuiKey_Keypad7,false)) SetTopView(!m_top.active);
         }
@@ -4084,6 +4978,9 @@ int CEditor::Run(std::string* sdkError)
 #endif
             if (m_top.active) DrawTopToolbar();
             if (m_forgeLayout.inspector.size().x > 0) DrawInspector();
+#if EDGAME_SLY3
+            FinishDetailPreviewFrame();
+#endif
         }
         DrawWorldPanel();
 #endif
@@ -4146,6 +5043,9 @@ int CEditor::Run(std::string* sdkError)
         }
         DrawPaths();
         DrawGizmo();
+#if EDGAME_SLY3
+        if (m_refreshLightsAfterEdit && !m_proj.editing()) RefreshMovedLights();
+#endif
 #if EDGAME_SLY3
         if (m_top.active)
         {

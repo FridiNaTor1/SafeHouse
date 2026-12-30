@@ -9,15 +9,16 @@ namespace SlySdk.Native;
 
 public partial class ModelBuilderWindow
 {
-    private static readonly int jetpackPartCount = ModelBuilderDocument.Jetpack().Parts.Length;
+    // Keep the sample out of the blank editor. The assembly smoke checks the actual count.
+    private const int jetpackPartCount = 8 + 3 + 2 * 16;
     private sealed record Finish(string Hex, byte[]? Png, ModelBuilderUv Scale, ModelBuilderUv Offset, bool KeepTexture);
     private Finish? copiedFinish;
 
     private void InitializeWorkshop()
     {
-        CreateJetpack.Content = T("Begin met een jetpack", "Start with a jetpack");
-        AddJetpack.ToolTip = T("Voeg een jetpack toe met losse tanks, straalpijpen en een harnas.",
-            "Add a jetpack with editable tanks, nozzles and harness.");
+        CreateJetpack.Content = T("Voorbeeld · Astra Jetpack", "Sample · Astra Jetpack");
+        CreateJetpack.ToolTip = AddJetpack.ToolTip = T("Voeg het Astra-voorbeeld toe als losse onderdelen. Ctrl+Z maakt dit ongedaan.",
+            "Add the Astra sample as editable parts. Press Ctrl+Z to undo.");
         ToolTipService.SetShowOnDisabled(AddJetpack, true);
         ViewFront.Content = T("Voor", "Front");
         ViewTop.Content = T("Boven", "Top");

@@ -1,10 +1,14 @@
 # SlyForge SDK
 
-> **SlyForge Studio 1.1.0** installs directly on Windows x64. You can start with a clean installation. [Download Studio and follow the illustrated guide](../../downloads/slyforge-sdk/Studio.md) or browse the [Guest SDK, CLI and C++ headers](guest/) and [editable examples](../../downloads/slyforge-sdk/samples/). The desktop build notes below describe an earlier editor.
+**[Download SlyForge Studio 1.2.0 for Windows x64](https://mr-shakos.github.io/SafeHouse/slyforge/#download)** · [Release highlights](https://mr-shakos.github.io/SafeHouse/slyforge/#studio-120) · [Install or update](../../downloads/slyforge-sdk/Studio.md) · [Verify the ZIP](../../downloads/slyforge-sdk/Windows-signatures.md)
+
+The offline ZIP supports a clean installation and includes Blender, the C++ toolchain, editable examples and a separate F5 runtime. Use [Logic Studio](../../downloads/slyforge-sdk/Studio.md#build-a-scoring-beacon-without-code) to build a mod without writing code, or start with the [Guest SDK and headers](guest/). The [portable CLI](portable/README.md) runs on Windows x64 and Linux x64. Players install the exported package in a compatible SafeHouse game release.
 
 SlyForge SDK is a native Windows editor for Sly 3 mods. Open an extracted PAL or USA game folder, edit original levels, and save working changes in a `.slyn` project. Export a `.sly3mod` for the SafeHouse mod loader. The SDK includes the interactive C++ world editor and an isolated game Playtest runtime. You can extract the game on one PC and copy the complete folder to the SDK PC. [SafeHouse package format](../../docs/MODDING.md)
 
-## Build on Windows x64
+## Source builds on Windows x64
+
+The [Studio packaging workflow](../../.github/workflows/slyforge-studio-full.yml) and [assembly script](../../scripts/slyforge-full/assemble.py) describe the full offline distribution. The commands below build the native editor for development.
 
 Install the .NET 9 SDK, Visual Studio Build Tools with **Desktop development with C++**, CMake, Ninja, and the LLVM/MinGW toolchain used by SafeHouse. Set `CANE_MINGW_ROOT` to the toolchain directory and run these commands from the root of the SafeHouse checkout.
 
@@ -25,7 +29,7 @@ The bridge builds against `editor/core/world.cpp` and supplies the original worl
 
 Open [native/SlySdk.sln](native/SlySdk.sln) in Visual Studio if you prefer to develop in the IDE. Build the bridge first to include world indexing in the application output.
 
-## Build the standalone installer
+## Build the legacy standalone installer
 
 Install NSIS, build the native editor above, and run this command from `tools/SlyForgeSDK`. The output is a Windows setup executable in `release/native` within this folder. The installer registers `.slyn` and includes .NET, the native editor, and the game Playtest runtime with its required DLLs.
 

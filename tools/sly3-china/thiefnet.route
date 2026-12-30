@@ -87,4 +87,8 @@ move 0 890 85 147 24500 25500 walk fire=68951
 move 0 1495 144 166 24500 25500 walk
 waittask 3594 1 540
 waittask 3596 1 1900
-wait 260
+waittask 3598 1 5400
+waitcmd 3597 116 1800 ever
+waitcmd 3599 3 600 ever
+waitpo 24 240
+wait 120

@@ -1,0 +1,6 @@
+after-warp 0
+waittask 3491 1 800
+waitpo 24 240
+wait 20
+input 75 L1@5+6
+wait 280

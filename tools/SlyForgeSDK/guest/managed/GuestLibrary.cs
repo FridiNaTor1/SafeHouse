@@ -46,13 +46,20 @@ internal static partial class GuestLibrary
     [DllImport("kernel32.dll",SetLastError=true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file,out FileInfoByHandle info);
 
-    private static byte[] ReadFile(string path,int limit)
+    private static byte[] ReadFile(string path,int limit,string? levelName=null)
     {
         Attributes(path);
         using var file=File.OpenRead(path);
         Check(GetFileInformationByHandle(file.SafeFileHandle,out var info) && info.Links==1,"Invalid or linked file: "+path);
-        Check(file.Length>0 && file.Length<=limit,"Invalid file size: "+path);
-        byte[] bytes=new byte[file.Length];
+        long length=file.Length;
+        // For a level part, limit is the remaining shared budget. Check the
+        // individual file cap against this same open handle before reading.
+        if(levelName!=null) GuestLevelParts.CheckSize(levelName,length,limit);
+        if(length<=0 || length>limit) {
+            string bound=limit%MiB==0 ? $"{limit/MiB} MiB" : $"{limit} bytes";
+            throw new InvalidDataException($"Invalid file size ({length} bytes, expected 1 byte to {bound}): {Path.GetFileName(path)}");
+        }
+        byte[] bytes=new byte[length];
         file.ReadExactly(bytes);
         Check(file.ReadByte()==-1,"File changed while reading.");
         return bytes;
@@ -150,8 +157,10 @@ internal static partial class GuestLibrary
                     Walk(item,name+"/");
                 } else {
                     Check(required.Contains(name,StringComparer.Ordinal),"Unexpected guest file: "+name);
-                    var body=name=="mod.json" && manifest!=null?manifest:ReadFile(item,Limit(name,remaining,required));
-                    if(GuestLevelParts.IsLevelFile(name)) remaining-=body.Length;
+                    bool level=GuestLevelParts.IsLevelFile(name);
+                    var body=name=="mod.json" && manifest!=null ? manifest :
+                        level ? ReadFile(item,remaining,name) : ReadFile(item,Limit(name));
+                    if(level) remaining-=body.Length;
                     files.Add(name,body);
                 }
             }

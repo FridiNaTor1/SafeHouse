@@ -16,7 +16,25 @@ namespace SlySdk.Native;
 // snapshot, either as a model asset or as an independently buildable guest.
 public partial class BlenderStudioWindow : Window
 {
-    internal sealed record Draft(byte[] Glb, JetpackRecipe Recipe, byte[]? Builder = null);
+    internal sealed record Draft(byte[] Glb, JetpackRecipe Recipe, byte[]? Builder = null, bool Jetpack = false)
+    {
+        internal static Draft Model(string name, byte[] glb, byte[]? source = null) =>
+            new(glb, new() { Name = name[..Math.Min(name.Length,48)], Flames = false }, source);
+
+        // Only a source that actually reproduces this GLB may replace its
+        // geometry. A texture, rig or Blender edit can invalidate the sidecar.
+        internal ModelBuilderDocument? EditableSource()
+        {
+            if (Jetpack || Builder is not { Length: > 0 }) return null;
+            try
+            {
+                var doc = ModelBuilderDocument.Read(Builder);
+                return doc.BuildGlb().AsSpan().SequenceEqual(Glb) ? doc : null;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException or ArgumentException)
+            { return null; }
+        }
+    }
     internal delegate bool Store(BlenderStudioWindow owner, Draft value, bool copy);
     internal delegate (Model3DGroup? Body, Matrix3D Pose) Placement(SafeHouseGadgetModels.Attachment attachment);
     private sealed record Row(int Index, string Label, Brush Swatch);
@@ -41,6 +59,9 @@ public partial class BlenderStudioWindow : Window
     private GltfModels.Part[] parts = [];
     private GltfAnimation? animation;
     private bool Dirty => saved != current;
+    private bool HasModel => parts.Length != 0;
+    private bool IsJetpack => HasModel && current.Jetpack;
+    private Draft Blank() => Draft.Model(ModelBuilderDocument.Blank(english).Name, []);
     internal bool PlaytestRequested { get; private set; }
     internal Draft Design => current;
     internal static Draft Starter(bool pro = true)
@@ -54,8 +75,8 @@ public partial class BlenderStudioWindow : Window
             return data.ToArray();
         }
         return pro
-            ? new(Resource("pro.glb"), new() { Name = "Astra Jetpack Pro", Clip = 0, Color = "#2392FF", HalfSpanCm = 9.348 })
-            : new(Resource("glb"), new() { Clip = 0, Color = "#33D7FF", HalfSpanCm = 9.35 }, Resource("json"));
+            ? new(Resource("pro.glb"), new() { Name = "Astra Jetpack Pro", Clip = 0, Color = "#2392FF", HalfSpanCm = 9.348 }, Jetpack: true)
+            : new(Resource("glb"), new() { Clip = 0, Color = "#33D7FF", HalfSpanCm = 9.35 }, Resource("json"), Jetpack: true);
     }
 
     internal BlenderStudioWindow(Window owner, bool english, Draft? start, bool existing,
@@ -77,7 +98,6 @@ public partial class BlenderStudioWindow : Window
         BackendName.Text = blender == null ? T("Blender ontbreekt","Blender unavailable") : "Blender 4.5";
         BackendBadge.ToolTip = blender ?? T("Installeer Blender 4.5 LTS om de Blender-gereedschappen te gebruiken.",
             "Install Blender 4.5 LTS to enable Blender tools.");
-        BlendFile.IsEnabled = blender != null;
         foreach (var panel in new[] { ModelOptions, UvOptions, MotionOptions })
             foreach (var action in Tree(panel).OfType<Button>().Where(b => b.Tag is string tag &&
                 Enum.TryParse<BlenderBackend.Tool>(tag, out _)))
@@ -96,15 +116,16 @@ public partial class BlenderStudioWindow : Window
         }
         CreateInspector();
         ViewModel.IsChecked = TabModel.IsChecked = true;
-        Install(start ?? Starter(), true);
+        Install(start ?? Blank(), true);
         saved = current;
         ready = true;
         Buttons();
         Sections();
         LayoutForWidth(Width);
-        ShowMessage(existing
-            ? T("Je bewerkt het geopende jetpackproject.","Editing the open jetpack project.")
-            : T("Wijzig een onderdeel of test de jetpack met F5.","Edit a part or press F5 to test the jetpack."));
+        ShowMessage(IsJetpack
+            ? existing ? T("Je bewerkt het geopende jetpackproject.","Editing the open jetpack project.")
+                       : T("Wijzig een onderdeel of test de jetpack met F5.","Edit a part or press F5 to test the jetpack.")
+            : HasModel ? T("Je bewerkt een kopie van het model.","Editing a copy of the model.") : EmptyHint);
         timer.Tick += Animate;
         Loaded += (_,_) => { Fit(); Resume(true); };
         Closed += (_,_) => { timer.Stop(); timer.Tick -= Animate; };
@@ -112,6 +133,7 @@ public partial class BlenderStudioWindow : Window
     }
 
     private string T(string nl, string en) => english ? en : nl;
+    private string EmptyHint => T("Kies een vorm of open een GLB-bestand.","Choose a shape or open a GLB file.");
     private static IEnumerable<DependencyObject> Tree(DependencyObject root)
     {
         yield return root;
@@ -131,8 +153,15 @@ public partial class BlenderStudioWindow : Window
 
     private void Install(Draft next, bool frame)
     {
-        bool replace = current?.Glb != next.Glb;
-        if (replace)
+        bool replace = current == null || current.Glb != next.Glb || current.Jetpack != next.Jetpack;
+        if (replace && next.Glb.Length == 0)
+        {
+            parts = [];
+            rows = [];
+            animation = null;
+            selected = 0;
+        }
+        else if (replace)
         {
             var bytes = PlayerGlbBuffer.Pack(next.Glb);
             BlenderBackend.ValidateSource(bytes);
@@ -160,18 +189,29 @@ public partial class BlenderStudioWindow : Window
             if (replace)
             {
                 BuildScene();
+                SetModelControls();
                 PartSearch.Clear();
                 CompactParts.ItemsSource = rows;
                 Filter();
                 Clips.ItemsSource = new[] { T("Geen animatie","No animation") }
                     .Concat(animation?.Clips.Select(c => c.Name) ?? []).ToArray();
-                PulseButton.IsEnabled = blender != null && animation == null && rows.Any(r => r.Label.StartsWith("Nozzle_",StringComparison.Ordinal));
-                ModelHint.Text = $"{parts.Length} " + T("onderdelen","parts") + "   ·   " +
-                    $"{current.Glb.Length / 1024d:0.#} KiB";
+                PulseButton.IsEnabled = IsJetpack && blender != null && animation == null && rows.Any(r => r.Label.StartsWith("Nozzle_",StringComparison.Ordinal));
+                ModelHint.Text = HasModel ? $"{parts.Length} " + (parts.Length == 1 ? T("onderdeel","part") : T("onderdelen","parts")) +
+                    $"   ·   {current.Glb.Length / 1024d:0.#} KiB" : T("Begin met een vorm of bouw zelf een model uit onderdelen.",
+                        "Start with a shape or build a model from parts.");
                 MeshCount.Text = $"{itemsVertexCount():N0} " + T("punten","vertices") + "   ·   " +
                     $"{parts.Sum(p => p.Triangles):N0} " + T("driehoeken","triangles");
                 int itemsVertexCount() => parts.Sum(p => p.Geometry.Positions.Count);
-                Pick(selected);
+                if (HasModel) Pick(selected);
+                else
+                {
+                    SceneLabel.Text = T("Lege scène","Empty scene");
+                    SceneLabel.ToolTip = null;
+                    SurfaceName.Text = ColorValue.Text = "";
+                    UvAlbedo.Source = null;
+                    UvDrawing.Children.Clear();
+                    ShowMessage(EmptyHint);
+                }
             }
             SyncSettings();
             if (replace || Clips.SelectedIndex != current.Recipe.Clip + 1)
@@ -188,6 +228,30 @@ public partial class BlenderStudioWindow : Window
         Buttons();
     }
 
+    private void SetModelControls()
+    {
+        if (!HasModel || (!IsJetpack && (ViewBody.IsChecked == true || TabFx.IsChecked == true)))
+        {
+            ViewModel.IsChecked = TabModel.IsChecked = true;
+            View.Visibility = Visibility.Visible;
+            UvBoard.Visibility = Visibility.Collapsed;
+            Sections();
+        }
+        EmptyTools.Visibility = HasModel ? Visibility.Collapsed : Visibility.Visible;
+        BlenderTools.Visibility = HasModel ? Visibility.Visible : Visibility.Collapsed;
+        EditParts.Content = HasModel ? T("Onderdelen bewerken…","Edit parts…") : T("Model bouwen…","Build model…");
+        CompactParts.Visibility = HasModel ? CompactTemplate.Visibility : Visibility.Collapsed;
+        PartSearch.IsEnabled = ModelName.IsEnabled = HasModel;
+        FocusButton.IsEnabled = ViewUV.IsEnabled = TabUV.IsEnabled = TabMotion.IsEnabled = HasModel;
+        GlbFile.IsEnabled = StoreAsset.IsEnabled = TimelineBar.IsEnabled = HasModel;
+        BlendFile.IsEnabled = HasModel && blender != null;
+        MountOptions.Visibility = ViewBody.Visibility = TabFx.Visibility = PulseButton.Visibility =
+            JetpackMotionHint.Visibility = Launch.Visibility = SaveProject.Visibility = IsJetpack ? Visibility.Visible : Visibility.Collapsed;
+        MotionHint.Text = IsJetpack
+            ? T("De gekozen clip speelt tijdens het vliegen.","The selected clip plays during flight.")
+            : T("Kies een clip onderaan of maak een animatie op de tijdlijn.","Choose a clip below or create an animation on the timeline.");
+    }
+
     private void Replace(Draft next, bool frame = false)
     {
         var old = current;
@@ -202,7 +266,7 @@ public partial class BlenderStudioWindow : Window
     }
     private void Configure(JetpackRecipe value, string? group = null)
     {
-        if (!ready || updating || job != null || value == current.Recipe) return;
+        if (!ready || !HasModel || updating || job != null || value == current.Recipe) return;
         var old = current;
         current = current with { Recipe = value };
         Remember(old,group);
@@ -225,10 +289,12 @@ public partial class BlenderStudioWindow : Window
     {
         if (from.Count == 0 || job != null) return;
         var previous = current;
-        Install(from[^1],false);
+        var target = from[^1];
+        Install(target,!HasModel || target.Glb.Length == 0 || target.Jetpack != current.Jetpack);
         to.Add(previous);
         from.RemoveAt(from.Count-1);
         lastControl = null;
+        if (HasModel) ShowMessage(T("Hersteld","Restored") + "   ·   " + current.Recipe.Name);
         Buttons();
     }
     private void UndoEdit(object sender, RoutedEventArgs e) => Protect(() => History(undo,redo));
@@ -254,18 +320,29 @@ public partial class BlenderStudioWindow : Window
     private void NewFromTemplate(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = (Button)sender, Placement = PlacementMode.Bottom };
+        var empty = new MenuItem { Header = T("Leeg model","Blank model"), IsEnabled = HasModel };
+        empty.Click += (_,_) => NewModel();
+        menu.Items.Add(empty);
+        menu.Items.Add(new Separator());
         void Option(string name, bool pro, string detail)
         {
             var choice = new MenuItem { Header = name, ToolTip = detail };
             choice.Click += (_, _) => SelectTemplate(pro);
             menu.Items.Add(choice);
         }
-        Option("Astra Pro", true, T("Met UV-texturen, bewegende turbines en geluid.",
+        Option(T("Voorbeeld · Astra Pro","Example · Astra Pro"), true, T("Met UV-texturen, bewegende turbines en geluid.",
             "Textured body, moving turbines and sound effects."));
-        Option("Astra Classic", false, T("Licht model dat je per onderdeel kunt aanpassen.",
+        Option(T("Voorbeeld · Astra Classic","Example · Astra Classic"), false, T("Licht model dat je per onderdeel kunt aanpassen.",
             "Lightweight model with individually editable parts."));
         menu.IsOpen = true;
     }
+
+    private void NewModel() => Protect(() =>
+    {
+        if (!HasModel) return;
+        Replace(Blank(),true);
+        ShowMessage(T("Lege scène. Met Ctrl+Z herstel je het vorige model.","Empty scene. Use Ctrl+Z to restore the previous model."));
+    });
 
     private void SelectTemplate(bool pro) => Protect(() =>
     {
@@ -277,6 +354,13 @@ public partial class BlenderStudioWindow : Window
     });
     private void Commit(bool launch, bool copy = false) => Protect(() =>
     {
+        if (!HasModel) { ShowMessage(EmptyHint); return; }
+        if (!IsJetpack)
+        {
+            if (launch) ShowMessage(T("F5 is beschikbaar voor jetpackprojecten.","F5 is available for jetpack projects."));
+            else SaveGlb(this,new());
+            return;
+        }
         if (!store(this,current,copy)) return;
         saved = current;
         PlaytestRequested = launch;
@@ -286,7 +370,7 @@ public partial class BlenderStudioWindow : Window
     private void StartWorld(object sender, RoutedEventArgs e) => Commit(true);
     private void SaveAsset(object sender, RoutedEventArgs e) => Protect(() =>
     {
-        if (asset?.Invoke(this,current,true) != true) return;
+        if (!HasModel || asset?.Invoke(this,current,true) != true) return;
         saved = current;
         DialogResult = true;
     });
@@ -295,11 +379,24 @@ public partial class BlenderStudioWindow : Window
         if (closing) return;
         if (job != null) { e.Cancel = true; job.Cancel(); return; }
         if (!Dirty) return;
-        var answer = MessageBox.Show(this,T("Wil je je wijzigingen in een jetpackproject bewaren?",
-            "Save your edits to a jetpack project?"),"Model Studio",MessageBoxButton.YesNoCancel,
+        if (!HasModel)
+        {
+            e.Cancel = MessageBox.Show(this,T("De scène is leeg. Sluiten en de vorige bewerkingen vergeten?",
+                "The scene is empty. Close and discard earlier edits?"),"Model Studio",MessageBoxButton.OKCancel,
+                MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK;
+            return;
+        }
+        var prompt = IsJetpack ? T("Wil je je wijzigingen in een jetpackproject bewaren?", "Save your edits to a jetpack project?")
+            : T("Wil je het model opslaan als GLB?","Save the model as a GLB file?");
+        var answer = MessageBox.Show(this,prompt,"Model Studio",MessageBoxButton.YesNoCancel,
             MessageBoxImage.Question, MessageBoxResult.Cancel);
         e.Cancel = answer != MessageBoxResult.No;
-        if (answer == MessageBoxResult.Yes) Dispatcher.BeginInvoke(() => Commit(false));
+        if (answer == MessageBoxResult.Yes) Dispatcher.BeginInvoke(() =>
+        {
+            bool model = !IsJetpack;
+            Commit(false);
+            if (model && !Dirty) Close();
+        });
         else closing = !e.Cancel;
     }
     private void KeyCommand(object sender, KeyEventArgs e)
@@ -316,6 +413,7 @@ public partial class BlenderStudioWindow : Window
         {
             if (e.Key == Key.S) Commit(false);
             else if (e.Key == Key.O) OpenGlb(this, e);
+            else if (e.Key == Key.N) NewModel();
             else if (!typing && e.Key == Key.Z) UndoEdit(this,e);
             else if (!typing && e.Key == Key.Y) RedoEdit(this,e);
             else return;
@@ -340,7 +438,8 @@ public partial class BlenderStudioWindow : Window
         PartsColumn.Width = new GridLength(compact ? 0 : width < 1200 ? 181 : 209);
         PartsPane.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         InspectorColumn.Width = new GridLength(width < 905 ? 283 : 311);
-        CompactParts.Visibility = CompactTemplate.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        CompactTemplate.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        CompactParts.Visibility = compact && HasModel ? Visibility.Visible : Visibility.Collapsed;
         BackendBadge.Visibility = width < 900 ? Visibility.Collapsed : Visibility.Visible;
         ModelName.Width = width < 920 ? 132 : 188;
         Message.MaxHeight = width < 980 ? 48 : 59;

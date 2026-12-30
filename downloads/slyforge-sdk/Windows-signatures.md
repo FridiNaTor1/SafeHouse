@@ -1,27 +1,33 @@
 # Verify your SlyForge download
 
-## Studio 1.1.0 for Windows x64
+> Studio 1.2.0 is on [main](https://github.com/Mr-Shakos/SafeHouse/tree/main/tools/SlyForgeSDK). Check the [Windows build](https://github.com/Mr-Shakos/SafeHouse/actions/workflows/slyforge-workbench.yml) and [available downloads](https://mr-shakos.github.io/SafeHouse/slyforge/#download) before installing. The previous ZIP contains 1.1.0.
 
-[Studio 1.1.0 release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-studio-1.1.0) · [All file checksums](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/SHA256SUMS.txt) · [Installation guide](Studio.md)
+## Studio 1.2.0 for Windows x64
 
-**Windows may report an unknown publisher.** Mr-Shakos signed `Setup.exe` with a self-issued certificate. It identifies the same signing key used for R2. The DigiCert timestamp records when the file was signed. A public certificate authority has not verified the publisher name. Keep your Windows protections enabled and leave the certificate store unchanged.
+[Studio 1.2.0 distribution](https://mr-shakos.github.io/SafeHouse/slyforge/#downloads) · [All file checksums](https://mr-shakos.github.io/SafeHouse/slyforge/#downloads) · [Installation guide](Studio.md)
+
+**Windows may report an unknown publisher.** For signed Studio builds, verify the self-issued **Mr-Shakos** certificate against the fingerprint below. A public certificate authority has not verified the publisher name. Keep Windows protections enabled and leave the certificate store unchanged.
 
 1. In your downloads folder, run the first command in PowerShell. Compare all 64 characters with the **ZIP** entry in the release checksums.
 2. Extract the entire ZIP into that folder. Run the second command and compare it with the **Setup.exe** entry. If either value differs, keep the file closed.
 3. Right-click `SlyForge/Setup.exe` and open **Properties → Digital Signatures** to inspect **Mr-Shakos**. A Windows trust warning can appear even when the file matches the release. Only open the installer if you trust its source.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\SlyForge-Studio-1.1.0-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\SlyForge-Studio-1.2.0-Windows-x64.zip
 Get-FileHash -Algorithm SHA256 -LiteralPath .\SlyForge\Setup.exe
 ```
 
-The release lists separate hashes for the ZIP and the signed installer. The certificate SHA-256 fingerprint is the same across builds.
+For the portable command-line tools, compare the SHA-256 hash of `SlyForge-Portable-win-x64.zip` or `SlyForge-Portable-linux-x64.zip` with its own entry in the same list. The installer signature covers `Setup.exe`. The following SHA-256 fingerprint identifies the public signing certificate.
 
 ~~~text
 D88C35F3933DFE1209B534DDD61245C5F30710CF485709FA29C4D2B96C11A047
 ~~~
 
 For the source revision, see the commit on the release page. The extracted file `SlyForge/ORIGIN.json` records the GitHub Actions run IDs and input file hashes. The release step signs Setup.exe and updates the readme and checksums. The editor payload and bundled sources come from that build.
+
+## Archived Studio 1.1.0
+
+For a previous installation use the [1.1.0 checksums](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/SHA256SUMS.txt) for the corresponding ZIP and installer. Each version has different file hashes.
 
 ## Archived Windows installers (1.0.0 R2)
 

@@ -84,12 +84,64 @@ public partial class MainWindow
         Check(settings.Shortcuts.Count == 3 && WorkspaceSaveMenu.InputGestureText == "F2"
             && ApiReferenceMenu.InputGestureText == "F7" && SaveProjectButton.ToolTip?.ToString()?.Contains("F2") == true
             && AutomationProperties.GetAcceleratorKey(SaveProjectButton) == "F2", "Apply missed the menu, tooltip or accessible key.");
-        Check(FreeRoamMenu.Header?.ToString()?.Contains("(F1)") == true
-            && BeginnerExamples().First().Result.Contains("F1") && GuestLevelTestHint.Contains("F1"),
-            "Playtest tips did not follow the assigned key.");
+        void CheckPlaytestHints(string key, string former)
+        {
+            Check(ShortcutKey("playtest") == key && ShellShortcuts.Action(key) == "playtest" &&
+                ShellShortcuts.Action(former) != "playtest", "Playtest binding did not change to " + key);
+            Check(FreeRoamMenu.Header?.ToString()?.Contains("(" + key + ")") == true, "Free roam menu · " + key);
+            Check(TestDestination.ToolTip?.ToString()?.Contains(key) == true, "Test destination · " + key);
+            Check(GuestLevelTestHint.Contains(key), "Level test hint · " + key);
+            // The catalogue can start with an offline exercise. Select the actual playtest by stable ID.
+            var examples = BeginnerExamples();
+            Check(examples.Single(x => x.Kind == "world").Result.Contains(key), "Venice Bouncer · " + key);
+            foreach (var example in examples)
+                Check(!example.Result.Contains(former) && !example.FirstStep.Contains(former),
+                    "Stale playtest hint · " + example.Kind + " · " + former);
+            var savedBindings = new ShortcutMap(settings.Shortcuts);
+            Check(!savedBindings.InvalidPreferences && savedBindings.Action(key) == "playtest" &&
+                savedBindings.Action(former) != "playtest", "Reconstructed settings · " + key);
+            foreach (var mode in new[] { "air", "water", "ground" })
+                Check(VehicleTestHint(mode).Contains(key) && VehicleTestHint(mode).Contains(VehicleTestLocation(mode)),
+                    "Dedicated test hint · " + mode + " · " + key);
+            var expected = DescribePlaytestAction();
+            Check(DefaultPlaytestMenu.Header?.ToString() == expected.Label &&
+                DefaultPlaytestMenu.IsEnabled == expected.Enabled && Equals(DefaultPlaytestMenu.ToolTip, expected.ToolTip),
+                "Playtest command out of sync · " + key);
+        }
+        void CheckWizardShortcut(string language)
+        {
+            CheckPlaytestHints("F1", "F5");
+            Check(WelcomeSubtitle.Text.Contains("F1") && !WelcomeSubtitle.Text.Contains("F5"), "Start shows the remapped playtest key.");
+            WithDialog(T("Nieuw project", "New project") + " · SlyForge Studio", () => Run("blank-sdk"), popup =>
+            {
+                var picker = (QuickStartWindow)popup;
+                picker.Width = 410;
+                picker.Height = 355;
+                picker.FontSize = 16;
+                picker.ProjectName.Text = "F5";
+                Check(picker.Hint.Contains("F1") && !picker.Hint.Contains("F5") && picker.ProjectName.Text == "F5",
+                    "Wizard shortcuts must not rewrite a project name.");
+                picker.ProjectName.Text = "..";
+                picker.Scroll.ScrollToTop();
+                picker.UpdateLayout();
+                var feedback = picker.Feedback.TranslatePoint(new Point(), picker.Surface);
+                Check(!picker.Create.IsEnabled && picker.Feedback.IsVisible && feedback.Y >= 0 &&
+                    feedback.Y + picker.Feedback.ActualHeight <= picker.Create.TranslatePoint(new Point(), picker.Surface).Y + 1 &&
+                    picker.Create.TranslatePoint(new Point(picker.Create.ActualWidth, picker.Create.ActualHeight), picker.Surface).Y <= picker.Surface.ActualHeight + 1,
+                    "Wizard error and action must remain visible together.");
+                CaptureValueForm(picker, output, "new-project-invalid-" + language + ".png");
+                Click(picker.Back);
+                Check(!picker.Feedback.IsVisible, "Old project validation leaked into goal selection.");
+            });
+        }
+        CheckWizardShortcut("en");
         Check(!Send(this, Key.F1) && Send(this, Key.F7) && current == "docs" && helpChapter == "API",
             "The original binding remained active or the new one missed the built-in API command.");
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Check(handbookKeyGuide is { IsVisible: true } && handbookKeyGuide.Text.Contains("F5 → F1") &&
+            handbookKeyGuide.Text.Contains("Ctrl+S → F2"), "The guide missed the active playtest or save key.");
         Run("language-nl");
+        CheckWizardShortcut("nl");
         await Edit(async dialog =>
         {
             dialog.Width = 456;
@@ -131,9 +183,11 @@ public partial class MainWindow
         Check(Shows("Ctrl+S") && Shows("F5") && !Shows("F2") && !Send(source, Key.F2),
             "An open source window retained stale shortcuts.");
         source.Close();
+        CheckPlaytestHints("F5", "F1");
         Check(settings.Shortcuts.Count == 0 && WorkspaceSaveMenu.InputGestureText == "Ctrl+S"
             && ShortcutKey("help-api") == "F1" && !Send(this, Key.F7) && Send(this, Key.F1),
             "Reset did not restore original dispatch and labels.");
+        Check(handbookKeyGuide is { Visibility: Visibility.Collapsed }, "Default shortcuts kept an obsolete guide note.");
         File.WriteAllText(Path.Combine(output, "shortcuts-ok.txt"),
             "PASS shell route, playtest tips, detached save and rebinding, local keys, collision feedback, search, capture, Escape, Apply, cancel, defaults and EN/NL layout.");
     }

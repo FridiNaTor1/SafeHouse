@@ -49,6 +49,7 @@ public partial class MainWindow
 
     private void ResetScriptDocuments()
     {
+        ResetShaderSession();
         ResetLuaBreakpoint();
         spliceComparison?.Close();
         scriptAnalysisTimer?.Stop();
@@ -66,6 +67,7 @@ public partial class MainWindow
             var text = SdkHeaders.Is(path) ? SdkHeaders.Read(path) : IsRuntimeReference(path) ? ReadRuntimeReference(path) : project?.ReadText(path) ?? "";
             document = new ScriptDocumentState(new TextDocument(text));
             scriptDocuments.Add(path, document);
+            ConnectShaderDocument(path, document.Source);
         }
         return document;
     }
@@ -86,14 +88,26 @@ public partial class MainWindow
             Dispatcher.InvokeAsync(() => { if (tab.IsVisible) tab.BringIntoView(); },DispatcherPriority.Loaded);
     }
 
+    private void ResizeScriptTabStrip(object sender, ScrollChangedEventArgs e)
+    {
+        // Loaded handles new tabs. Recheck existing ones when the window, pane or text size changes.
+        // Leave offset-only changes alone so the user can scroll to a different file.
+        if (e.OriginalSource != sender || e.ViewportWidth <= 0 ||
+            (e.ViewportWidthChange == 0 && e.ExtentWidthChange == 0)) return;
+        var active = ScriptTabItems.Items.OfType<SourceTab>().FirstOrDefault(tab => tab.IsActive);
+        if (active != null && ScriptTabItems.ItemContainerGenerator.ContainerFromItem(active)
+            is FrameworkElement { IsVisible: true } header)
+            header.BringIntoView();
+    }
+
     private void OpenScriptTab(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string file }) Try(() => OpenText(file));
+        if (sender is Button { Tag: string file }) Try(() => { OpenText(file); if (ShaderEditing) RevealShaderCode(); });
     }
 
     private void ImportScript()
     {
-        if (OpenFile(T("Importeer bronbestand", "Import source file"), "Lua, JSON, C/C++|*.lua;*.json;*.c;*.cpp;*.h;*.hpp") is string file)
+        if (OpenFile(T("Importeer bronbestand", "Import source file"), IsGuestProject ? "C/C++|*.c;*.cpp;*.h;*.hpp" : "Lua, JSON, C/C++|*.lua;*.json;*.c;*.cpp;*.h;*.hpp") is string file)
             ImportScriptSource(file);
     }
 
@@ -219,8 +233,11 @@ public partial class MainWindow
             : IsRuntimeReference(sourcePath)
             ? T("Doorzoek de C++-referentie via de zoekbalk. Koppel de SafeHouse-bron om enginecode te bewerken.",
                 "Search the C++ reference with the search bar. Connect SafeHouse source to edit the engine code.")
+            : sourcePath == GuestShaders.Pipeline
+            ? T("Pas de stappen en instellingen aan in de Shader Studio-inspecteur.",
+                "Edit passes and settings in the Shader Studio inspector.")
             : GuestShaders.Source(sourcePath)
-            ? T("GLSL · Bewerk post.frag, controleer je shader en test met F5.",
+            ? ShortcutTip("GLSL · Bewerk post.frag, controleer je shader en test met F5.",
                 "GLSL · Edit post.frag, check your shader and press F5 to test.")
             : sourcePath is { } native && IsNativeSource(native)
             ? T("Ctrl+Spatie voor suggesties. F12 zoekt definities in de projectbron.",
@@ -233,7 +250,7 @@ public partial class MainWindow
             ? T("Bewerk de JSON-waarden en controleer het project.", "Edit the JSON values and validate the project.")
             : T("Geen Lua-functies gevonden.", "No Lua functions found.");
         if (jsonFile && query.Length > 0) SymbolEmpty.Text = T("Geen overeenkomende velden.", "No matching fields.");
-        if (GuestShaders.Source(sourcePath))
+        if (!jsonFile && GuestShaders.Source(sourcePath))
         {
             symbols = CodeEditor.Document.Lines
                 .Select(line => (line.LineNumber, Match: System.Text.RegularExpressions.Regex.Match(

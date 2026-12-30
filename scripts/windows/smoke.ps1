@@ -222,6 +222,20 @@ if ($UpdateTest) {
     Check (-not (Test-Path (Join-Path $installed 'portable.txt'))) 'installed: no portable.txt (still a setup installation)'
     $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SafeHouse'
     Check ($entry.DisplayVersion -eq '99.0.0') "installed: Apps & features shows 99.0.0 (got $($entry.DisplayVersion))"
+    # The fake release reuses the original binaries. Setup must still honour
+    # its newer registration, even when /D points to an empty second folder.
+    if ($entry.DisplayVersion -eq '99.0.0' -and [version]$setup.VersionInfo.ProductVersion -lt [version]'99.0.0') {
+        $alternate = Join-Path ([IO.Path]::GetTempPath()) "SafeHouse redirect $([guid]::NewGuid())"
+        $before = (Get-FileHash -LiteralPath $launcher).Hash
+        foreach ($options in @('/S', "/S /D=$alternate")) {
+            $attempt = StartAndWait $setup.FullName $options
+            Check ($attempt.ExitCode -eq 3) "setup: refusing silent downgrade $options (got $($attempt.ExitCode))"
+            $after = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SafeHouse'
+            Check ($after.DisplayVersion -eq $entry.DisplayVersion -and $after.InstallLocation -eq $entry.InstallLocation) 'setup: kept the newer registration'
+            Check ((Get-FileHash -LiteralPath $launcher).Hash -eq $before) 'setup: kept the installed launcher'
+        }
+        Check (-not (Test-Path -LiteralPath (Join-Path $alternate 'bin\safehouse.exe'))) 'setup: no redirected installation'
+    }
     Check ((Run $launcher '--installs').Code -eq 0) 'installed: the updated launcher runs'
 
     $portableConfig = Join-Path $portableRoot 'data\config'

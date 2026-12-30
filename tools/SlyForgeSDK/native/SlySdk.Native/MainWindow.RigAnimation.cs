@@ -297,7 +297,7 @@ public partial class MainWindow
     private void SetSurfaceTools(bool expanded)
     {
         SurfaceTools.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-        ToggleSurfaceTools.Content = expanded ? "▾" : "▸";
+        MaterialDisclosure.Text = expanded ? "▾" : "▸";
         UpdateRigTimelineLabels();
     }
 

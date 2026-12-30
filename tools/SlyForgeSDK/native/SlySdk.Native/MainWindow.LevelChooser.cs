@@ -11,8 +11,15 @@ public partial class MainWindow
     {
         public string Number => World.Record.ToString("D2");
         public string Code => World.Code;
+        public LevelDescription? Info { get; init; }
+        public string Name => Info?.Title ?? Code;
+        public string Summary => Info == null ? Code : $"{Code}  ·  {Info.Details}";
         public override string ToString() => $"{Number} · {Code}";
     }
+
+    private string DesignedLevelPlaytestHint => ShortcutTip(
+        "Open je ontwerp om land en patrouilles te bewerken. Met F5 test je het opgeslagen level.",
+        "Open your design to edit the terrain and patrols. F5 tests the saved map.");
 
     private void RefreshLevelChooser()
     {
@@ -25,8 +32,7 @@ public partial class MainWindow
         WorldChooseGame.Content = linked ? GameLabel(activeInstallation!) : T("Speldata…", "Game data…");
         WorldChooseGame.ToolTip = T("Spelversie of bronmap wijzigen", "Change edition or game folder");
         WorldChooseHint.Text = HasDesignedLevel
-            ? T("Open je ontwerp om land en patrouilles te bewerken. Met F5 test je het opgeslagen level.",
-                "Open your design to edit the terrain and patrols. F5 tests the saved map.")
+            ? DesignedLevelPlaytestHint
             : !linked
             ? T("Genereer een wereld of teken zelf. Koppel speldata om levels te testen of bestaande werelden te openen.",
                 "Generate a world or draw your own. Connect game data to test levels or open existing worlds.")
@@ -39,7 +45,7 @@ public partial class MainWindow
         WorldChooseTop.Content = T("Van boven openen", "Open top view");
         WorldChooseTop.ToolTip = T("Bekijk en bewerk de originele spelkaart van bovenaf.",
             "View and edit the original game level from above.");
-        WorldSearchHint.Text = T("Zoek op code of nummer…", "Search by code or number…");
+        WorldSearchHint.Text = T("Naam, code of nummer…", "Name, code or number…");
         AutomationProperties.SetName(LevelChooserFilter, WorldSearchHint.Text);
         AutomationProperties.SetName(LevelChoices, WorldChooseTitle.Text);
         LevelChooserFilter.IsEnabled = linked;
@@ -56,10 +62,12 @@ public partial class MainWindow
         string query = LevelChooserFilter.Text.Trim();
         WorldSearchHint.Visibility = LevelChooserFilter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         var last = LevelChoices.SelectedItem as WorldChoice;
-        var choices = GetWorlds().Where(w => w.Code is not ("dvd_menu" or "sampler_menu"))
-            .Select(w => new WorldChoice(w)).Where(w => w.ToString().Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var terms = LevelCatalog.Terms(query);
+        var choices = GetWorlds().Where(LevelCatalog.Playable)
+            .Select(world => new WorldChoice(world) { Info = LevelCatalog.Describe(world, activeInstallation!.Region, settings.Language != "en") })
+            .Where(item => item.Info!.Matches(terms)).ToArray();
         LevelChoices.ItemsSource = choices;
-        LevelChoices.SelectedItem = choices.FirstOrDefault(c => c == last) ?? choices.FirstOrDefault();
+        LevelChoices.SelectedItem = choices.FirstOrDefault(c => c.World == last?.World) ?? choices.FirstOrDefault();
         if (LevelChoices.SelectedItem is WorldChoice row) LevelChoices.ScrollIntoView(row);
         RefreshSelectedWorldInfo();
         WorldChooseCount.Text = choices.Length switch
@@ -81,7 +89,7 @@ public partial class MainWindow
         var choice = LevelChoices.SelectedItem as WorldChoice;
         WorldChooseEdit.IsEnabled = choice != null;
         WorldChooseTop.IsEnabled = choice != null && SafeHouseWorldEditorModule.IsInstalled;
-        InspectorName.Text = choice?.Code ?? WorldChooseTitle.Text;
+        InspectorName.Text = choice?.Name ?? WorldChooseTitle.Text;
         if (choice == null || activeInstallation == null)
         {
             InspectorDetails.Text = "";
@@ -91,7 +99,7 @@ public partial class MainWindow
             ? T("Wijzigingen aan objecten gaan mee in het modpakket.", "Object edits are included in your mod package.")
             : T("Wijzigingen blijven in het project. De originele spelbestanden blijven intact.",
                 "Edits stay in the project. Original game files are preserved.");
-        InspectorDetails.Text = $"{GameLabel(activeInstallation)} \u00b7 {T("Wereld", "World")} {choice.Number}\n\n{hint}\n\n" +
+        InspectorDetails.Text = $"{GameLabel(activeInstallation)} \u00b7 {T("Wereld", "World")} {choice.Number}\n{choice.Summary}\n\n{hint}\n\n" +
             T("Enter  Open level\nCtrl+F  Zoek level", "Enter  Open level\nCtrl+F  Find level");
     }
 

@@ -268,10 +268,23 @@ bool FPlantPocketBomb(LO* giver, LO* bomb, LO* proxy)
     SetCarryState(bomb, 6);
     RemoveLo(g_psw, bomb);
     SetAloParent(static_cast<ALO*>(bomb), model, point, 0);
+    // USA 0x1F2BB4 / PAL 0x1F302C: slot 43 places the bomb at identity
+    // in the socket's frame. Reparenting alone retains its old hand offset.
+    TeleportAloMat(bomb, point->matWorld, nullptr);
     reward = {point, proxy, bomb, giver};
     PocketOf(giver).fPlanted = 1;
     if (FPrint()) std::printf("pocket %d: planted bomb %d t %.3f\n", giver->oid, bomb->oid, g_clock.t);
     return true;
+}
+
+// The blast detaches the bomb before it sends contacts. The pocket still owns
+// the proxy row until FinishPocketBomb, even when a guard has a child collider.
+bool FPlantedBombOn(LO* giver, const LO* bomb)
+{
+    const CARRY* carry = PcarryFind(bomb);
+    if (!carry || carry->state != 6) return false;
+    const auto it = s_mpreward.find(PloPocket(giver));
+    return it != s_mpreward.end() && it->second.plantedGiver == giver && it->second.plo == bomb;
 }
 
 void FinishPocketBomb(LO* pocket, LO* bomb)

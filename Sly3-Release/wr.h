@@ -104,6 +104,8 @@ const glm::mat4* AmatWrDpos(const WR* pwr, const WRBG* pwrbg);
 const glm::mat4* AmatWrDuv(const WR* pwr, const WRBG* pwrbg);
 // The WR end of 0x167B68 (an ALO's post-load): each warp block of its globs bound to the WR its oid names (0x22B7A0)
 void BindAloWarps(ALO* palo);
+// Unlink this world's floating props while their transform records are still alive.
+void ReleaseSwFloats(const SW* psw);
 // The renderer's view of a glob's warp: null when the glob has none or it is not bound
 const WR* PwrOfWrbg(const WRBG* pwrbg);
 // A clone's WR data (CloneWr: the entries, matrices, list)

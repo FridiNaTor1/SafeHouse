@@ -716,6 +716,9 @@ void CEditor::RelightView()
     if (FHaveWorldLights()) ApplyLighting(m_scene, WorldLights());
     else ApproximateBakeLighting(m_scene);
     BuildSceneGpu(m_scene);
+#if EDGAME_SLY3
+    RememberLightPoses();
+#endif
 }
 
 #if EDGAME_SLY2

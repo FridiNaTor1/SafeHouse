@@ -594,8 +594,8 @@ void ReadSaveSlots(const std::string& dirDev)
 {
     const std::filesystem::path dirUser = cane::userDirectory() / "Saves";
     bool fUser = false;
-    for (int i = 0; i < 3; ++i)
-        fUser = fUser || std::filesystem::exists(dirUser / ("save" + std::to_string(i + 1)));
+    for (int i = 0; !dirDev.empty() && !fUser && i < kSlotMax; ++i)
+        fUser = std::filesystem::exists(dirUser / ("save" + std::to_string(i + 1)));
     for (int i = 0; i < kSlotMax; ++i)
     {
         SAVESLOT& s = g_aslot[i];
@@ -668,7 +668,7 @@ void ChooseNewestSlot()
     }
     // the newest: slot 1 unless a slot with a game is newer (its time, the header +0x5408: 0x1AB398); none without
     // the folder (the card's state is not 6)
-    if (!g_aslot[0].fFile && !g_aslot[1].fFile && !g_aslot[2].fFile) return;
+    if (!FHasSaveFolder()) return;
     g_islotCur = 0;
     for (int i = 0; i < kSlotMax; ++i)   // (QoL: the extra slots too: the title resumes the newest game of all)
     {

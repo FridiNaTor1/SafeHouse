@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(SourceRoot)/Guest*.cs" />
+    <Compile Include="$(SourceRoot)/ShaderCatalog.Generated.cs" />
     <Compile Include="$(SourceRoot)/ModelBindings.cs" />
     <Compile Include="$(SourceRoot)/DevClient.cs" />
     <Compile Include="$(SourceRoot)/ProjectArchive.cs" />

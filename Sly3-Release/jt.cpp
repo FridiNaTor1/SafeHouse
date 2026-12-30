@@ -60,6 +60,7 @@ const JTLDEF c_ajtldef[JTL_Max] = {
     {11, 0x19C9E8, 0, 0x1A34D8, 0, 0xEC},      // JTL_Jump2 (cid 0x28 RESPONSE; Sly 3 0x26, getter 0x2BE498)
     {11, 0x185C28, 0, 0, 0x7D, 0},             // JTL_Point2 (cid 0x09 CLIMBSURF; Sly 3 0x7D)
     {23, 0x1844A0, 0x130, 0x1A25B0, 0, 0x120}, // JTL_Hook (cid 0x1B CRAWLHOOK; Sly 3 0x19, getter 0x2BE450)
+    {0, 0, 0, 0, 0x7A, 0x130},                 // JTL_Ride (0x1A27D8 / 0x1A2800)
 };
 constexpr int c_slotAdd3 = 19;  // (Sly 2's slot 23)
 
@@ -135,6 +136,7 @@ JTL JtlDescFromLo(LO* plo)
     const struct { CID cid; JTL jtl; } kinds[] = {
         {S3CID(0x58), JTL_Jump}, {S3CID(0x1B), JTL_Hook}, {S3CID(0x22), JTL_Wall}, {S3CID(0xC), JTL_Ledge}, {S3CID(0x23), JTL_Use},
         {S3CID(0x13), JTL_Point}, {S3CID(0xB), JTL_Pipe}, {S3CID(0xD), JTL_Rail}, {S3CID(0x27), JTL_Spire},
+        {0x7A, JTL_Ride},
     };
     for (const auto& kind : kinds)
         if (kind.cid >= 0 && FIsLoDerivedFrom(plo, kind.cid)) return kind.jtl;
@@ -146,7 +148,7 @@ bool FSafeTargetReattach(LO* plo)
     if (!plo) return false;
     // Sly 3's cane hooks are RESPONSE targets. Without the same active
     // list as ChooseJumpTarget the recovery jump ends in free fall.
-    if (FJtInList(plo, JTL_Jump2)) return true;
+    if (FJtInList(plo, JTL_Jump2) || FJtInList(plo, JTL_Ride)) return true;
     for (CID cid : {S3CID(0x13), S3CID(0xB), S3CID(0xD), S3CID(0x27), S3CID(0xC), S3CID(0x22), S3CID(0x26)})
         if (cid >= 0 && FIsLoDerivedFrom(plo, cid)) return true;
     return false;
@@ -401,7 +403,7 @@ int NPipeEffect(LO* ppipe, bool fRelease)
 
 void PrintJtLists(SW* psw)
 {
-    static const char* s_aname[JTL_Max] = {"point", "pipe", "rail", "spire", "jump", "ledge", "wall", "swing", "use", "jump2", "point2", "hook"};
+    static const char* s_aname[JTL_Max] = {"point", "pipe", "rail", "spire", "jump", "ledge", "wall", "swing", "use", "jump2", "point2", "hook", "ride"};
     for (int i = 0; i < JTL_Max; ++i)
     {
         const std::vector<LO*>& a = AploJtList(psw, static_cast<JTL>(i));
@@ -621,6 +623,7 @@ glm::vec3 PosJt(LO* plo, JTL jtl, ACTOR* pa, float g)
         const float offset = plo->U32Field(0, 0x10C, 0) == 0 ? pa->g103C : 0.0f;
         return (PosJtLo(plo) - base) + glm::vec3(MatJtLo(plo)[0]) * offset;
     }
+    case JTL_Ride: return PosJtLo(plo);           // orig3 0x1A29B8
     case JTL_Use: return PosJtLo(plo);            // 0x184208
     case JTL_Hook: return PosHookTarget(plo);  // 0x184510
     default: WarnOnceJt("the description methods of list " + std::to_string(jtl)); return PosJtLo(plo);

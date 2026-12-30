@@ -1,9 +1,11 @@
 // Wheeled vehicle runtime, class0x4D. Matched source 0x1D1370..0x1D4FF8.
 #include "vehicle.h"
+#include "vehiclehooks.h"
 #include "game/sly3.h"
 #include "worldglobals.h"
 #include "alo.h"
 #include "animfind.h"
+#include "asega.h"
 #include "brx.h"
 #include "clock.h"
 #include "lox.h"
@@ -329,14 +331,22 @@ VEHICLE* Pvehicle(LO* owner) {
 XP* BestVehicleContact(const VEHICLEWHEEL& wheel) { return BestContact(wheel); }
 void VehicleForceAt(ALO* owner,const glm::vec3& point,const glm::vec3& force) { ForceAt(owner,point,force); }
 void VehicleAccelRotation(ALO* owner,const glm::vec3& acceleration) { AccelRotation(owner,acceleration); }
+void OnVehicleUnregistered(const LO* owner) {
+    // A removed or deactivated car gets no next control update. Never create
+    // a controller for a departing object just to check for sound handles.
+    if (auto it=s_vehicles.find(owner); it!=s_vehicles.end()) it->second.rc.StopAudio();
+}
 // Native replacement for the original world arena lifetime: unlink controllers
 // while their owners' transform records still exist, then release wheel contacts.
 void ResetVehicles() {
-    for (auto& [owner,v]:s_vehicles) if (FBasicLive(owner)) {
+    for (auto& [owner,v]:s_vehicles) {
+        v.rc.StopAudio();
+        if (!FBasicLive(owner)) continue;
         for (auto& side:v.sides) { CTRL* control=side.controller; DeleteCtrl(&control); side.controller=nullptr; }
         for (auto& attachment:v.attachments) { CTRL* control=attachment->meshBinding; DeleteCtrl(&control); attachment->meshBinding=nullptr; }
         for (auto& wheel:v.wheels) { FreeSwXpList(wheel.contacts); wheel.contacts=nullptr; }
         FreeSwXpList(v.truck.impacts); v.truck.impacts=nullptr;
+        for (auto& clip:v.rc.punching) RetractAsegaPp(&clip);
         CTRL* lean=v.rc.target; DeleteCtrl(&lean); v.rc.target=nullptr;
     }
     s_vehicles.clear(); ResetVehicleBindings();
@@ -346,12 +356,15 @@ void ResetVehicles() {
 void CloneVehicle(const LO* source,LO* destination) {
     VEHICLE* v=Pvehicle(destination); if (!v) return;
     auto it=s_vehicles.find(source); if (it==s_vehicles.end()) return;
+    v->rc.StopAudio();
     *v=it->second; v->owner=static_cast<ALO*>(destination); v->loaded=false;
     // Native handle replacement must not retract the source instance's SMA.
     v->binding=nullptr; v->path=nullptr;
     // The source owns its suspension controller, contacts and live sound handles.
     v->rc.engine=v->rc.rev=CSndRef(); v->rc.load=0.0f; v->rc.air=false;
     v->rc.target=nullptr; v->rc.follow=nullptr; v->truck.impacts=nullptr;
+    for (auto& clip:v->rc.punching) clip=nullptr;
+    for (auto& clip:v->rc.punch) clip=nullptr;
     for (LO*& dust:v->rc.dust) dust=nullptr;
     for (auto& a:v->attachments) { a=std::make_shared<VEHICLEATTACH>(*a); a->owner=v->owner; a->meshBinding=nullptr; a->binding=nullptr; a->mesh=nullptr; a->anchor=nullptr; a->machine=nullptr; }
     for (auto& side:v->sides) { side.node=nullptr; side.controller=nullptr; }

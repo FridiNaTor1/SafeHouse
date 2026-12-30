@@ -2,6 +2,7 @@
 
 #include "../../platform/mod_package.h"
 #include "../../Sly3-Release/runtime/level_package.h"
+#include "../../Sly3-Release/modmotion_load.h"
 
 #include <miniz.h>
 
@@ -22,6 +23,22 @@
 namespace cane::mods {
 namespace archive_detail {
 namespace fs = std::filesystem;
+
+// Shared by the installed inventory and the Shaders picker. Ignore display
+// names and filenames, including those of levels with custom lighting.
+inline bool shaderManifest(const nlohmann::json& meta, const char* engine) {
+    if (!meta.contains("format") || meta.at("format") != kFormat ||
+        !meta.contains("format_version") || !meta.at("format_version").is_number_integer() || meta.at("format_version") != 3 ||
+        !meta.contains("game") || meta.at("game") != "sly3" || !meta.contains("id") || meta.at("id") != engine ||
+        meta.contains("resource_pack") || !meta.contains("runtime") || !meta.contains("permissions")) return false;
+    const auto& runtime = meta.at("runtime");
+    const auto& rights = meta.at("permissions");
+    return runtime.contains("abi") && runtime.at("abi") == "0.1" &&
+           runtime.contains("entrypoint") && runtime.at("entrypoint") == "binaries/main.wasm" &&
+           !runtime.contains("behavior") && rights.is_array() &&
+           std::find(rights.begin(), rights.end(), "hud.write") != rights.end() &&
+           std::find(rights.begin(), rights.end(), "world.read") != rights.end();
+}
 
 inline std::string asciiLower(std::string text) {
     for (char& c : text)
@@ -182,16 +199,42 @@ inline void open(Contents& contents, const fs::path& source) {
     if (contents.manifest.empty()) throw std::runtime_error("The archive has no mod.json at its root.");
 }
 
-inline void unpack(Contents& contents, const fs::path& folder, const std::string& levelBytes = {},
+// Studio sets have exactly two files. Validate the same bytes the launcher
+// will install, with the game's decoder, before creating a staging directory.
+inline std::string verifiedMotion(Contents& contents, const Manifest& m, const std::string& region) {
+    if (m.game != "sly3" || !m.extra.contains("motion_overlay")) return {};
+    namespace input = ::sly3::motion::input;
+    const int version = input::number(m.extra.at("motion_overlay"), 1, 3);
+    // Keep multi-file legacy overlays on their existing extraction path. A
+    // standalone v1 export must still contain a v1 clip, never a v2 envelope.
+    if (version == 1 && (contents.entries.size() != 2 || region.empty())) return {};
+    input::validateId(m.id);
+    if (m.extra.contains("level_design") || m.extra.contains("resource_pack") || contents.entries.size() != 2)
+        throw std::runtime_error("An animation set requires only mod.json and Motion.json.");
+    const auto path = pathOf("files/SlyForge/Animations/" + m.id + "/Motion.json");
+    const auto& file = contents.entries[contents.entries.front().path == kManifestName ? 1 : 0];
+    auto* reader = &contents.archive.reader;
+    mz_zip_archive_file_stat stat{};
+    if (file.path != path || !mz_zip_reader_file_stat(reader, file.index, &stat) ||
+        !stat.m_uncomp_size || stat.m_uncomp_size > input::limit)
+        throw std::runtime_error("Missing or oversized Motion.json.");
+    std::string bytes(size_t(stat.m_uncomp_size), '\0');
+    if (!mz_zip_reader_extract_to_mem(reader, file.index, bytes.data(), bytes.size(), 0))
+        throw std::runtime_error("Cannot read the animation set.");
+    input::decode(m, bytes, region);
+    return bytes;
+}
+
+inline void unpack(Contents& contents, const fs::path& folder, const std::string& verifiedPayload = {},
                    const std::string& atmosphereBytes = {}) {
     for (const auto& entry : contents.entries) {
         const auto output = folder / entry.path;
         fs::create_directories(output.parent_path());
         if (fs::exists(output)) throw std::runtime_error("Two mod archive paths refer to the same file.");
         std::ofstream out(output, std::ios::binary);
-        if (!levelBytes.empty())
+        if (!verifiedPayload.empty())
             out << (entry.path == kManifestName ? contents.manifest :
-                    entry.path.filename() == "atmosphere.json" ? atmosphereBytes : levelBytes);
+                    entry.path.filename() == "atmosphere.json" ? atmosphereBytes : verifiedPayload);
         else if (!out || !mz_zip_reader_extract_to_callback(&contents.archive.reader, entry.index, writeArchiveFile, &out, 0))
             throw std::runtime_error("Cannot unpack " + utf8Of(entry.path) + ".");
         out.close();
@@ -235,6 +278,7 @@ inline Manifest importArchive(const std::filesystem::path& source, const std::fi
 
     // Validate before creating a staging directory. Write these exact bytes,
     // even if the source archive changes between inspection and extraction.
+    const auto motionBytes = verifiedMotion(contents, manifest, region);
     std::string levelBytes, atmosphereBytes;
     if (level) {
         const auto id = levels::validateManifest(contents.manifest, levelRegion);
@@ -262,11 +306,11 @@ inline Manifest importArchive(const std::filesystem::path& source, const std::fi
 
     const auto requested = modsDir / kPackagesFolder;
     fs::create_directories(requested);
-    if (!levelBytes.empty()) config::safePath(fs::absolute(requested));
+    if (!levelBytes.empty() || !motionBytes.empty()) config::safePath(fs::absolute(requested));
     const auto packages = fs::canonical(requested);
     if (idInstalled(packages, manifest.id)) throw std::runtime_error("A mod package with ID " + manifest.id + " is already installed.");
     Stage staging{packages, stagingDirectory(packages)};
-    unpack(contents, staging.path, levelBytes, atmosphereBytes);
+    unpack(contents, staging.path, level ? levelBytes : motionBytes, atmosphereBytes);
     if (idInstalled(packages, manifest.id)) throw std::runtime_error("A mod package with ID " + manifest.id + " is already installed.");
     manifest.dir = packages / pathOf(manifest.id);
     fs::rename(staging.path, manifest.dir);

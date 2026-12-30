@@ -5,6 +5,7 @@
 // splice event 5: the intro's bounce pads (8448, 150508) launch the toucher with the actors' method 730 (0x10A790 ->
 // 0x141968) toward their s1088 after 0.05 s. And the actors' launch itself (jump kind 8).
 #include "actor.h"
+#include "actorai.h"
 #include "game/sly3.h"
 #include "worldglobals.h"
 #include "alo.h"
@@ -464,6 +465,13 @@ void EnterPad3(LO* plo, PAD3& p)
     if (p.sfxEnter != -1)
         if (CSnd* ps = PsndNewPlain(p.sfxEnter)) ps->SetSource(plo);
 }
+// 0x156700. The launch pad and the script getter must agree
+// on who owns the player, including the native Sly 3 command driver.
+bool FPadActorBusy3(const ACTOR* pa)
+{
+    return pa->n270 > 0 || pa->prunScript != nullptr || IdActorRunCmd3(pa) >= 0;
+}
+
 // orig3: 0x0015D908 (the launch pad's throw): the pad's enter, then the toucher thrown at the target (its matrix'
 // position; none: 300 above the pad in its frame, 0x1C9428): an actor not carried / scripted (0x156700) by
 // LaunchActorTo (0x153F68) with the arc / air control. Murray stays in Be The Ball and takes the ballistic velocity
@@ -480,7 +488,7 @@ void LaunchPad3(LO* plo, PAD3& p)
     else if (const LOX* plox = dynamic_cast<const LOX*>(p.ploTarget)) pos = glm::vec3((plox->pxf ? plox->pxf->matWorld * plox->mat : plox->mat)[3]);   // (the targets seen are LOX points)
     else pos = glm::vec3(MatAloObjectWorld3(palo) * glm::vec4(0.0f, 0.0f, 300.0f, 1.0f));
     ACTOR* pa = p.ploFound && FCidDerivedFrom(p.ploFound->Cid(), S3CID(0x33)) ? PactorFromLo(p.ploFound) : nullptr;
-    if (pa && !(pa->n270 > 0 || pa->prunScript != nullptr))
+    if (pa && !FPadActorBusy3(pa))
     {
         MURRAY* pm = PmurrayGlobal();
         if (pm && pa == pm && pm->state == 22)
@@ -673,11 +681,11 @@ struct INITPAD
             else r.SetBasic(nullptr);
             return r;
         });
-        // EOPID 759 (0x144068): the actor busy (its AI jobs +0x270 or a script's drive +0x1084)
+        // EOPID 759 (Sly 3: 796). A native RUN3 also owns the actor while it drives a command.
         RegisterObjectGetter(759, [](LO* plo) {
             CRef r;
             ACTOR* pa = PactorFromLo(plo);
-            r.SetBool(pa && (pa->n270 > 0 || pa->prunScript != nullptr));
+            r.SetBool(pa && FPadActorBusy3(pa));
             return r;
         });
         // EOPIDs 428 / 429 (0x105200 -> 0x1490C0 / 0x105278 -> 0x1490E0): the pad's enter (0x1487A0) / leave

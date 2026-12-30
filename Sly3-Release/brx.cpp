@@ -285,6 +285,9 @@ void FieldWordFromSly3(int cid, uint32_t pfnGet3, uint32_t ib3, uint32_t* ppfnGe
 {
     *ppfnGet = pfnGet3;
     *pib = ib3;
+    // Isolated objects (including the no-disc input tests) use native field
+    // offsets directly. Never cache an empty translation for a later disc.
+    if (!g_disc.FIsOpen()) return;
     if (const CLASSFIELDS* pcf = PclassFields(cid))
         if (auto it = pcf->mpword3.find({pfnGet3, ib3}); it != pcf->mpword3.end())
         {
@@ -974,6 +977,14 @@ LO* PloCloneLo(LO* plo, SW* psw, ALO* paloParent)
         if (FIsLoDerivedFrom(plo, S3CID(0x0F)) && i > 0) continue;
         if (pc->fRemoved) continue;  // posted at load (SM states, a grouper's other children)
         LO* pcNew = PloCloneLo(pc, psw, pc->paloParent == plo ? static_cast<ALO*>(ploNew) : paloParent);
+        // A zone's camera path is the cloned child in the new bone frame
+        // (Sly 3 0x274030). BuildZonecm reads this list separately from aploOwned.
+        if (FIsLoDerivedFrom(plo, S3CID(0x0F)))
+        {
+            const auto& children = static_cast<const LOXGEOM*>(plo)->aploChild;
+            if (pcNew && !children.empty() && children.front() == pc)
+                static_cast<LOXGEOM*>(ploNew)->aploChild.push_back(pcNew);
+        }
         // orig: 0x0015C320 (the grouper's CloneLo: each entry of its list +0xE0 / +0xE4 cloned into the copy's list):
         // the copy's explosions are the ones a breakable's item 7 bursts
         if (FIsLoDerivedFrom(plo, S3CID(0x1F)))
@@ -1150,7 +1161,7 @@ void LoadSwObjsFromBrx(SW* psw, ALO* paloParent, CBinaryInputStream* pbis, LOSIN
                 if (!sly3::motion::active.empty() && (cid == 0x82 || (cid >= 0x33 && cid <= 0x43)) &&
                     pbis->m_pb && ibStart <= pbis->m_cb && std::size_t(cb) <= pbis->m_cb - ibStart)
                     sly3::motion::observe(psw->serial, psw->filter, plo->ichannel, oid, cid, plo, paloParent,
-                                          pbis->m_pb + ibStart, std::size_t(cb));
+                                          pbis->m_pb + ibStart, std::size_t(cb), pbis->m_pb, ibStart);
                 if (g_peditrec) g_peditrec->aobj.push_back({plo, cid, oid, g_peditrec->depth, ibHeader, ibStart, std::size_t(cb), 0, ibListEdit});
                 if (g_peditrec) ++g_peditrec->depth;
                 if (plo->pcls->pfnLoad) LoadLoBody(plo, pbis);
@@ -1162,6 +1173,10 @@ void LoadSwObjsFromBrx(SW* psw, ALO* paloParent, CBinaryInputStream* pbis, LOSIN
                     ++g_brxstats.mpcidcAloOnly[cid];
                 }
                 else ++g_brxstats.mpcidcNoLoader[cid];
+                // LoadAsegFromBrx3 has now built the runtime ASEGD. An
+                // exception or a deferred segment cannot approve the set.
+                if (cid == 0x82 && !sly3::motion::active.empty())
+                    sly3::motion::loadedSegment(psw->serial, plo, static_cast<ASEG*>(plo)->asegd.tMax);
                 if (g_peditrec) --g_peditrec->depth;
                 if (psinkCur) psinkCur->Append(plo);
             }

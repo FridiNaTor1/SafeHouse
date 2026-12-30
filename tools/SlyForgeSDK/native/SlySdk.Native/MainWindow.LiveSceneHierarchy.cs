@@ -10,8 +10,17 @@ namespace SlySdk.Native;
 public partial class MainWindow
 {
     private sealed record LiveSceneObject(int Id, int Parent, int Oid, int Instance, string Group, int GroupId,
-        string Name, string Kind, string Cls, bool Mesh, bool MeshEditable, LevelAbility Workshop = 0, bool ActorTemplate = false)
+        string Name, string Kind, string Cls, bool Mesh, bool MeshEditable, LevelAbility Workshop = 0, bool ActorTemplate = false,
+        int? Placement = null, bool? Removable = null, int Occurrence = 0)
     {
+        public bool Allows(string action) => action switch
+        {
+            "delete" => Removable != false,
+            "edit-model" => MeshEditable,
+            "copy" or "duplicate" or "place-copy" => Placement is null || Placement == Id && Workshop.HasFlag(LevelAbility.Movable),
+            _ => true
+        };
+
         public string Category { get; } = Kind is "Other" or "Overig" ? Cls switch
         {
             "PE" => Kind == "Overig" ? "Deeltjeseffecten" : "Particle effects",
@@ -19,15 +28,17 @@ public partial class MainWindow
             "GRIP" => Kind == "Overig" ? "Grepen" : "Grips",
             "GUARDMANAGER" => Kind == "Overig" ? "Bewakersbeheer" : "Guard managers",
             "LOLIST" => Kind == "Overig" ? "Objectlijsten" : "Object lists",
-            _ when Cls.StartsWith("CAMERA_LOX", StringComparison.Ordinal) => Kind == "Overig" ? "Cameratransformaties" : "Camera transforms",
-            _ when Cls.StartsWith("SCREEN_", StringComparison.Ordinal) => Kind == "Overig" ? "Scherm / UI" : "Screen / UI",
+            _ when Cls is not null && Cls.StartsWith("CAMERA_LOX", StringComparison.Ordinal) => Kind == "Overig" ? "Cameratransformaties" : "Camera transforms",
+            _ when Cls is not null && Cls.StartsWith("SCREEN_", StringComparison.Ordinal) => Kind == "Overig" ? "Scherm / UI" : "Screen / UI",
             _ => Kind == "Overig" ? "Enginerecords" : "Engine records",
         } : Kind;
 
         // A shared OID describes a definition. The instance and live row ID identify a placement.
-        public string Label { get; } = Describe(Name, Group, Cls, Oid, Instance, Kind);
+        // Keep the command address (#row) separate from the human placement number.
+        public string Label { get; } = Describe(Name ?? throw new JsonException(), Group ?? throw new JsonException(),
+            Cls ?? throw new JsonException(), Oid, Instance, Kind ?? throw new JsonException(), Occurrence);
 
-        private static string Describe(string name, string group, string cls, int oid, int instance, string category)
+        private static string Describe(string name, string group, string cls, int oid, int instance, string category, int occurrence)
         {
             bool dutch = category == "Overig";
             bool fallback = category is "Other" or "Overig" || name.Length == 0;
@@ -50,13 +61,20 @@ public partial class MainWindow
                     _ when fallback => cls,
                     _ => name[..name.LastIndexOf(' ')],
                 };
-                label = subject.Length == 0 ? kind : cls == "PROXY" ? subject : $"{subject} · {kind}";
+                label = cls == "PROXY" && subject.Length != 0 ? subject : kind;
             }
+            if (occurrence > 0) return FormattableString.Invariant($"{label} ({occurrence})");
             return instance < 0 ? label : FormattableString.Invariant($"{label} · {instance}");
         }
 
         public bool Matches(string[] terms)
         {
+            // A linked climb point should be found by "spire", not returned as another lamp.
+            // Include the owner's group for qualified searches such as "antenna particle".
+            const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+            bool useGroup = Parent <= 0 && (Placement is null || Placement == Id) ||
+                terms.Any(t => t.Contains('_') || Cls.Equals(t, comparison) || Category.Contains(t, comparison) ||
+                    Label.Contains(t, comparison) || Kind.Contains(t, comparison));
             foreach (var term in terms)
             {
                 if (term.StartsWith('#'))
@@ -64,8 +82,7 @@ public partial class MainWindow
                     if (!term.AsSpan(1).SequenceEqual(Id.ToString(System.Globalization.CultureInfo.InvariantCulture))) return false;
                     continue;
                 }
-                const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
-                if (!Label.Contains(term, comparison) && !Name.Contains(term, comparison) && !Group.Contains(term, comparison) &&
+                if (!Label.Contains(term, comparison) && !Name.Contains(term, comparison) && !(useGroup && Group.Contains(term, comparison)) &&
                     !Cls.Contains(term, comparison) && !Category.Contains(term, comparison) && !Kind.Contains(term, comparison) &&
                     !Oid.ToString(System.Globalization.CultureInfo.InvariantCulture).Contains(term, comparison) &&
                     (Instance < 0 || !Instance.ToString(System.Globalization.CultureInfo.InvariantCulture).Contains(term, comparison)))
@@ -78,8 +95,47 @@ public partial class MainWindow
     {
         // Keep all loader ordinals for native commands and script selection.
         // Older editor builds omit ActorTemplate and display every row.
-        public LiveSceneObject[] VisibleObjects { get; } = Array.Exists(Objects, row => row.ActorTemplate)
-            ? Array.FindAll(Objects, row => !row.ActorTemplate) : Objects;
+        public LiveSceneObject[] VisibleObjects { get; } = ValidateRows(Objects);
+
+        private static LiveSceneObject[] ValidateRows(LiveSceneObject[] rows)
+        {
+            if (rows is null) throw new JsonException();
+            // The game addresses a row by its load ordinal. Never remap duplicate or stale IDs.
+            var visit = new byte[rows.Length + 1];
+            for (int i = 0; i < rows.Length; ++i)
+            {
+                var row = rows[i];
+                if (row is null || row.Id != i+1 || row.Parent < 0 || row.Parent > rows.Length || row.Occurrence < 0 ||
+                    row.Placement is int placement && (placement < 0 || placement > rows.Length))
+                    throw new JsonException();
+            }
+            // Trace every parent chain once. A corrupt cycle would otherwise recurse during reveal.
+            // The children of a spare model are spare, even if a legacy host omitted their flag.
+            var chain = new Stack<int>();
+            for (int i = 1; i <= rows.Length; ++i)
+            {
+                if (visit[i] != 0) continue;
+                int id = i;
+                while (id != 0 && visit[id] == 0)
+                {
+                    visit[id] = 1;
+                    id = rows[id - 1].Parent;
+                }
+                if (visit[id] == 1) throw new JsonException();
+                for (id = i; visit[id] == 1; id = rows[id - 1].Parent) chain.Push(id);
+                while (chain.TryPop(out int child))
+                {
+                    var item = rows[child - 1];
+                    visit[child] = (byte)(item.ActorTemplate || visit[item.Parent] == 3 ? 3 : 2);
+                }
+            }
+            return Array.FindAll(rows, row => visit[row.Id] == 2);
+        }
+
+        public bool Contains(LiveSceneSelection selected) => selected.Epoch == Epoch &&
+            selected.Primary >= 0 && selected.Primary <= Objects.Length && selected.Ids != null &&
+            selected.Ids.All(id => id > 0 && id <= Objects.Length) &&
+            (selected.Primary == 0 || Array.IndexOf(selected.Ids, selected.Primary) >= 0);
     }
     private sealed record LiveSceneSelection(int Epoch, int Primary, int[] Ids, LevelDetails? Details = null);
     private static readonly JsonSerializerOptions liveSceneJson = new() { PropertyNameCaseInsensitive = true };
@@ -100,6 +156,7 @@ public partial class MainWindow
         public string Query = string.Empty;
         public Dictionary<int, LiveSceneObject> Objects = [];
         public Dictionary<int, TreeViewItem> Rows = [];
+        public List<int> SearchOrder = [];
         public bool Hierarchy;
         public Dictionary<string, TreeViewItem> Groups = [];
         public Dictionary<int, Action<int>> RevealPage = [];
@@ -140,19 +197,21 @@ public partial class MainWindow
                 changedScene ? ReadSceneIndicator<LiveSceneSnapshot>(scenePath) : null,
                 changedSelection ? ReadSceneIndicator<LiveSceneSelection>(selectionPath) : null), token);
             if (session != nativeWorldSession || token.IsCancellationRequested) return;
-            if (updates.Item1 is { } snapshot)
+            if (updates.Item1 is { Epoch: > 0 } snapshot && snapshot.Epoch >= (state.Snapshot?.Epoch ?? 0))
             {
                 state.SnapshotTime = sceneTime;
                 if (state.Snapshot?.Epoch != snapshot.Epoch)
                 {
                     state.SecondaryIds.Clear();
                     state.LastSelection = null;
+                    state.Selection = null;
+                    state.SelectionTime = default;
                 }
                 state.Snapshot = snapshot;
                 state.Objects = snapshot.Objects.ToDictionary(item => item.Id);
                 state.Children = snapshot.VisibleObjects.ToLookup(item => item.Parent);
             }
-            if (updates.Item2 is { } selected)
+            if (updates.Item2 is { } selected && state.Snapshot?.Contains(selected) == true)
             {
                 state.SelectionTime = selectionTime;
                 state.Selection = selected;
@@ -183,6 +242,7 @@ public partial class MainWindow
         }
         catch (IOException) { return null; }
         catch (JsonException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
     }
 
     private void RenderSceneBranch(NativeWorldSession session)
@@ -214,8 +274,8 @@ public partial class MainWindow
             MinHeight = 24,
             Margin = new Thickness(0, 3, 5, 4),
             MaxLength = 256,
-            ToolTip = T("Zoek op naam, groep, type, OID of #id. Esc wist de zoekopdracht.",
-                "Search by name, group, type, OID or #id. Esc clears the search."),
+            ToolTip = T("Zoek op naam, groep, type, OID of #id. ↓ of Enter kiest het eerste resultaat. Esc wist de zoekopdracht.",
+                "Search by name, group, type, OID or #id. ↓ or Enter selects the first result. Esc clears the search."),
         };
         System.Windows.Automation.AutomationProperties.SetName(search, T("Zoek scène-objecten", "Search scene objects"));
         // Preserve the TextBox itself as the first item for keyboard navigation and automation.
@@ -258,6 +318,11 @@ public partial class MainWindow
         };
         search.PreviewKeyDown += (_, args) =>
         {
+            if (Keyboard.Modifiers == ModifierKeys.None && args.Key is Key.Down or Key.Up or Key.Enter)
+            {
+                args.Handled = MoveSceneTreeSelection(session, -1, args.Key);
+                return;
+            }
             if (args.Key == Key.Escape && search.Text.Length != 0)
             {
                 search.Clear();
@@ -314,6 +379,7 @@ public partial class MainWindow
         state.Rows.Clear();
         state.Groups.Clear();
         state.RevealPage.Clear();
+        state.SearchOrder.Clear();
         while (branch.Items.Count > 2) branch.Items.RemoveAt(2);
         var terms = state.Query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (!state.Hierarchy)
@@ -324,8 +390,10 @@ public partial class MainWindow
                 .ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase);
             foreach (var group in groups)
             {
-                var ordered = group.OrderBy(o => o.Label, StringComparer.CurrentCultureIgnoreCase).ThenBy(o => o.Id).ToArray();
+                var ordered = group.OrderBy(o => o.Occurrence > 0 ? o.Name : o.Label, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(o => o.Occurrence).ThenBy(o => o.Id).ToArray();
                 var node = AddGroup(group.Key, group.Key, ordered.Length);
+                state.SearchOrder.AddRange(ordered.Select(item => item.Id));
                 AddCategoryRows(session, node, ordered);
                 if (terms.Length == 0 ? opened.Contains(group.Key) : matches.Length <= 40)
                     node.IsExpanded = true;
@@ -355,6 +423,14 @@ public partial class MainWindow
                 var roots = group.ToArray();
                 string key = $"group:{group.Key}";
                 var node = AddGroup(key, name, roots.Length);
+                // The visual tree contains ancestors for context. Keyboard search steps only through matches.
+                var pending = new Stack<LiveSceneObject>(roots.Reverse());
+                while (pending.TryPop(out var entry))
+                {
+                    if (terms.Length == 0 || entry.Matches(terms)) state.SearchOrder.Add(entry.Id);
+                    foreach (var child in children[entry.Id].Reverse())
+                        if (visible?.Contains(child.Id) != false) pending.Push(child);
+                }
                 AddLazySceneRows(session, node, roots, visible);
                 if (opened.Contains(key) || visible is not null && groups.Length <= 3)
                     node.IsExpanded = true;
@@ -376,6 +452,35 @@ public partial class MainWindow
             branch.Items.Add(node);
             return node;
         }
+    }
+
+    private bool MoveSceneTreeSelection(NativeWorldSession session, int fromId, Key key)
+    {
+        var state = session.Scene;
+        if (state.SearchOrder.Count == 0 || session != nativeWorldSession || state.Tree is not { IsVisible: true })
+            return false;
+        int n = state.SearchOrder.Count, old = state.SearchOrder.IndexOf(fromId);
+        int page = Math.Max(1, (int)(ProjectTree.ActualHeight / 30.0) - 2);
+        int next = key switch
+        {
+            Key.Up or Key.NumPad8 => old < 0 ? n - 1 : old - 1,
+            Key.Down or Key.NumPad2 => old + 1,
+            Key.Home or Key.NumPad7 or Key.Enter => 0,
+            Key.End or Key.NumPad1 => n - 1,
+            Key.PageUp or Key.NumPad9 => old - page,
+            Key.PageDown or Key.NumPad3 => old + page,
+            _ => -1
+        };
+        var id = state.SearchOrder[Math.Clamp(next, 0, n - 1)];
+        if (RevealLiveSceneRow(state, id) is not { } target) return false;
+        if (target.IsSelected)
+        {
+            if (fromId < 0) QueueSceneCommand(session, id, "frame");
+        }
+        else target.IsSelected = true;
+        target.BringIntoView();
+        target.Focus();
+        return true;
     }
 
     private void AddCategoryRows(NativeWorldSession session, TreeViewItem node, LiveSceneObject[] objects)
@@ -476,6 +581,11 @@ public partial class MainWindow
         SetLiveSceneSecondary(row, state.SecondaryIds.Contains(item.Id) && state.Selection?.Primary != item.Id);
         if (state.Hierarchy && state.Children is { } children)
             AddLazySceneRows(session, row, children[item.Id].Where(child => visible?.Contains(child.Id) != false).ToArray(), visible);
+        void Send(string action)
+        {
+            if (state.Objects.TryGetValue(item.Id, out var currentRow) && ReferenceEquals(item, currentRow))
+                QueueSceneCommand(session, item.Id, action);
+        }
 
         row.PreviewMouseLeftButtonDown += (_, args) =>
         {
@@ -483,12 +593,13 @@ public partial class MainWindow
                 || args.OriginalSource is DependencyObject source && IsSceneTreeToggle(source, row)) return;
             if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
             {
-                QueueSceneCommand(session, item.Id, "toggle");
+                Send("toggle");
                 args.Handled = true;
             }
-            else if (args.ClickCount == 2)
+            else if (row.IsSelected)
             {
-                QueueSceneCommand(session, item.Id, "frame");
+                Send("frame");
+                row.Focus();
                 args.Handled = true;
             }
         };
@@ -497,25 +608,56 @@ public partial class MainWindow
             if (args.OriginalSource == row && !state.ApplyingSelection && !updatingProjectTree)
             {
                 state.RevealPending = false;
-                QueueSceneCommand(session, item.Id, "select");
+                Send("select");
             }
         };
-        row.KeyDown += (_, args) =>
+        row.PreviewKeyDown += (_, args) =>
         {
-            if (args.Key == Key.Enter && row.IsSelected)
+            if (!row.IsSelected || FindExplorerNode(args.OriginalSource as DependencyObject) != row) return;
+            // Keep the normal arrow behaviour in a collapsed hierarchy. Filtered results and
+            // paged categories can otherwise strand the keyboard on page controls.
+            if (Keyboard.Modifiers == ModifierKeys.None &&
+                (args.Key is Key.NumPad8 or Key.NumPad2 or Key.NumPad7 or Key.NumPad1 or Key.NumPad9 or Key.NumPad3 ||
+                 ((!state.Hierarchy || !string.IsNullOrWhiteSpace(state.Query)) &&
+                  args.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)))
             {
-                QueueSceneCommand(session, item.Id, "frame");
-                args.Handled = true;
+                args.Handled = MoveSceneTreeSelection(session, item.Id, args.Key);
+                return;
             }
+            if (Keyboard.Modifiers == ModifierKeys.None && args.Key == Key.Escape)
+            {
+                if (state.Tree?.Items[0] is TextBox filter)
+                {
+                    filter.Focus();
+                    filter.SelectAll();
+                    args.Handled = true;
+                }
+                return;
+            }
+            if (args.IsRepeat) return;
+            var action = (Keyboard.Modifiers, args.Key) switch
+            {
+                (ModifierKeys.None, Key.Enter or Key.F or Key.Decimal) => "frame",
+                (ModifierKeys.None, Key.Delete) => "delete",
+                (ModifierKeys.Control, Key.D) => "duplicate",
+                _ => null
+            };
+            if (action is null) return;
+            args.Handled = true;
+            Send(action);
         };
 
         var menu = new ContextMenu();
         void Add(string nl, string en, string action, string glyph = "ObjectsIcon") =>
-            AddExplorerAction(menu, T(nl, en), glyph, () => QueueSceneCommand(session, item.Id, action));
+            AddExplorerAction(menu, T(nl, en), glyph, () => Send(action), item.Allows(action),
+                T("Selecteer een bewerkbare plaatsing.", "Select an editable placement."));
+        if (item.Placement is > 0 && item.Placement != item.Id)
+            AddExplorerAction(menu, T($"Selecteer plaatsing #{item.Placement}", $"Select placement #{item.Placement}"),
+                "FrameIcon", () => Send("placement"));
         Add("Toon in 3D", "Frame in 3D", "frame", "ViewportIcon");
         if (item.Mesh)
             AddExplorerAction(menu, T("Bewerk model in SlyForge", "Edit model in SlyForge"), "MeshIcon",
-                () => QueueSceneCommand(session, item.Id, "edit-model"), item.MeshEditable,
+                () => Send("edit-model"), item.MeshEditable,
                 T("Vereist opgeslagen statische geometrie met één native shader.",
                   "Requires stored static geometry with one native shader."));
         Add("Selecteer dit type", "Select all of this type", "same-type");
@@ -615,6 +757,20 @@ public partial class MainWindow
     private void QueueSceneCommand(NativeWorldSession session, int id, string action)
     {
         if (session != nativeWorldSession || session.Scene.Snapshot is not { } snapshot) return;
+        if (id != 0)
+        {
+            if (!session.Scene.Objects.TryGetValue(id, out var target) || target.ActorTemplate) return;
+            if (action == "placement" && target.Placement is > 0)
+            {
+                id = target.Placement.Value;
+                action = "select";
+            }
+            else if (!target.Allows(action))
+            {
+                Log(T("Selecteer eerst een bewerkbare plaatsing.", "Select an editable placement first."));
+                return;
+            }
+        }
         if (current != "worlds") Show("worlds");
         if (!LiveWorldVisible) ShowNativeWorldTab();
         session.Commands = SendSceneCommand(session, session.Commands, FormattableString.Invariant($"{snapshot.Epoch}\n{id}\n{action}"));

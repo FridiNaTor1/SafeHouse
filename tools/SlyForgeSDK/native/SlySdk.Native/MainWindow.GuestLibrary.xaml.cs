@@ -9,7 +9,8 @@ namespace SlySdk.Native;
 #if !SLY_REVIEW
 public partial class MainWindow
 {
-    // Only the directory the user chose in this editor session can be reopened.
+    // Keep an explicit choice for this session. Automatic discovery never
+    // changes dependency, export or playtest preferences.
     private string? guestModsFolder;
 
     private async void BuildToLibrary()
@@ -19,20 +20,24 @@ public partial class MainWindow
 
     private async void OpenGuestLibrary(GuestBuild.Result? build = null)
     {
+        var sources = new ModLibrarySources(activeInstallation, installedGames, settings.GameManifest,
+            settings.GameExecutable, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            SafeHouseInstallations.PairedRoot);
         var dialog = new GuestLibraryWindow(this, T, activeInstallation?.Region, guestModsFolder,
-            canLaunch: !playtestRunning && guestCancellation is null, build: build);
+            canLaunch: !playtestRunning && guestCancellation is null, build: build, sources: sources);
         var launch = dialog.ShowDialog() == true;
-        guestModsFolder = dialog.Folder;
-        if (launch && guestModsFolder is not null) await StartLibraryPlaytest(guestModsFolder, dialog.TargetRegion, selectedVehicle: dialog.SelectedVehicle);
+        guestModsFolder = dialog.ManualFolder;
+        if (launch && dialog.Folder is { } folder) await StartLibraryPlaytest(folder, dialog.TargetRegion, selectedVehicle: dialog.SelectedVehicle,
+            solo: dialog.SoloRequested);
     }
 }
 
 #endif
 public partial class GuestLibraryWindow : Window
 {
-    private sealed record Row(GuestLibrary.Info Info, string Summary, Brush Tone)
+    private sealed record Row(GuestLibrary.Info? Info, string Summary, Brush Tone, GuestLibrary.ClassicMod? Classic = null)
     {
-        public string Name => Info.Name;
+        public string Name => Info?.Name ?? Classic!.Name;
     }
 
     private readonly Func<string, string, string> T;
@@ -42,6 +47,15 @@ public partial class GuestLibraryWindow : Window
     private string? packagePath;
     private readonly bool canLaunch;
     private bool busy;
+    internal GuestLibrary.Info? SoloRequested { get; private set; }
+
+    private void LaunchSolo(object sender, RoutedEventArgs e)
+    {
+        if (fromLauncher || !canLaunch || busy || Folder == null || preview != null ||
+            Selected is not { } selection || !GuestLibrary.SupportsSolo(selection,TargetRegion)) return;
+        SoloRequested = selection;
+        DialogResult = true;
+    }
     internal string? Folder { get; private set; }
     internal string TargetRegion => Region.SelectedIndex == 1 ? "USA" : "Europe";
     private GuestLibrary.Info? Selected => (Installed.SelectedItem as Row)?.Info;
@@ -53,11 +67,13 @@ public partial class GuestLibraryWindow : Window
     internal int ReviewResult { get; private set; } = 2;
 
     internal GuestLibraryWindow(Window? owner, Func<string, string, string> translate, string? region,
-        string? folder = null, bool canLaunch = true, GuestBuild.Result? build = null)
+        string? folder = null, bool canLaunch = true, GuestBuild.Result? build = null, ModLibrarySources? sources = null)
     {
         T = translate;
         this.canLaunch = canLaunch;
         fromLauncher = owner == null;
+        this.sources = fromLauncher ? null : sources;
+        ManualFolder = folder;
         pendingBuild = build;
         InitializeComponent();
         if (owner != null)
@@ -90,11 +106,15 @@ public partial class GuestLibraryWindow : Window
             "The previous version will be disabled after restore. Review its permissions again.");
         Done.Content = T("Sluiten", "Close");
         Launch.Content = T("Test actieve mods", "Test enabled mods");
+        Solo.Content = T("Test alleen deze mod", "Test this mod only");
+        Solo.ToolTip = T("Open alleen de geselecteerde mod in een tijdelijke Testwereld. Je profiel blijft behouden.",
+            "Run just this mod in a temporary Test World. Keep the current profile intact.");
         Region.SelectedIndex = region == "USA" ? 1 : 0;
         Region.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, T("Spelregio", "Game region"));
         ShowEntries([]);
         Closing += (_, args) => args.Cancel = busy;
-        if (folder != null) Loaded += async (_, _) => await LoadFolder(folder);
+        if (this.sources != null) Loaded += async (_, _) => await DetectFolder();
+        else if (folder != null) Loaded += async (_, _) => await LoadFolder(folder);
         else if (build != null) Message(T("Kies een Mods-map om je nieuwe pakket te controleren.",
             "Choose a Mods folder to review your new package."));
     }
@@ -143,26 +163,25 @@ public partial class GuestLibraryWindow : Window
         finally { busy = false; Surface.IsEnabled = true; }
     }
 
-    private async void ChooseFolder(object sender, RoutedEventArgs e)
-    {
-        var picker = new OpenFolderDialog
-        {
-            Title = T("Kies de Mods-map van je Sly 3-profiel", "Choose your Sly 3 profile's Mods folder")
-        };
-        if (picker.ShowDialog(this) == true) await LoadFolder(picker.FolderName);
-    }
-
     private async void RefreshFolder(object sender, RoutedEventArgs e)
     {
-        if (Folder != null) await LoadFolder(Folder);
+        if (sources != null) await DetectFolder();
+        else if (Folder != null) await LoadFolder(Folder);
     }
 
-    internal Task LoadFolder(string path) => Execute(async () =>
+    internal Task LoadFolder(string path) => Execute(() => ReadLibrary(path, chosen: true));
+
+    private async Task ReadLibrary(string path, bool chosen)
     {
-        var list = await Task.Run(() => GuestLibrary.List(path));
+        var list = await Task.Run(() => ReadInventory(path));
+        var selected = string.Equals(Folder, path, StringComparison.OrdinalIgnoreCase) ? Selected?.Id : null;
         Folder = path;
-        ShowEntries(list, Selected?.Id);
-        Message(T("Controleer per regio welke mods actief zijn.", "Check which mods are active in each region."));
+        if (chosen) ManualFolder = path;
+        ShowEntries(list.Guests, selected, list.Classic);
+        Message(list.Classic.Length > 0
+            ? T("Beheer klassieke mods in SafeHouse. Hier kun je C++-mods testen.",
+                "Manage classic mods in SafeHouse. You can test C++ mods here.")
+            : T("Controleer per regio welke mods actief zijn.", "Check which mods are active in each region."));
         if (pendingBuild is { } build)
         {
             pendingBuild = null;
@@ -171,7 +190,7 @@ public partial class GuestLibraryWindow : Window
             RenderDetails();
             Message(packagePath);
         }
-    });
+    }
 
     private async void ChoosePackage(object sender, RoutedEventArgs e)
     {
@@ -204,17 +223,21 @@ public partial class GuestLibraryWindow : Window
         Message("");
     }
 
-    private void ShowEntries(GuestLibrary.Info[] list, string? id = null)
+    private void ShowEntries(GuestLibrary.Info[] list, string? id = null, GuestLibrary.ClassicMod[]? classic = null)
     {
         entries = list;
         preview = null;
         packagePath = null;
-        FolderPath.Text = Folder ?? T("Nog geen map gekozen", "No folder selected");
-        ListHeading.Text = T($"Geïnstalleerd ({list.Length})", $"Installed ({list.Length})");
-        NoEntries.Visibility = list.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        NoEntries.Text = T("Geen mods om te tonen.", "No mods to display.");
-        Installed.ItemsSource = list.Select(info => new Row(info, $"{Kind(info)}  \u00b7  {StatusText(info)}",
-            ColorFor(StatusTone(info)))).ToArray();
+        ShowLocation();
+        var rows = list.Select(info => new Row(info, $"{Kind(info)}  \u00b7  {StatusText(info)}",
+            ColorFor(StatusTone(info)))).Concat((classic ?? []).Select(info =>
+                new Row(null, ClassicStatus(info), ColorFor("Muted"), info))).ToArray();
+        ListHeading.Text = Folder == null ? T("Pakketten", "Packages") :
+            T($"Geïnstalleerd ({rows.Length})", $"Installed ({rows.Length})");
+        NoEntries.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoEntries.Text = Folder == null ? T("Geen map geopend.", "No folder open.") :
+            T("Geen mods om te tonen.", "No mods to display.");
+        Installed.ItemsSource = rows;
         Installed.SelectedIndex = Math.Max(0, Array.FindIndex(list, info => info.Id == id));
         RenderDetails();
     }
@@ -362,9 +385,26 @@ public partial class GuestLibraryWindow : Window
         var info = preview ?? Selected;
         Installed.IsEnabled = !reviewing;
         Installed.Opacity = reviewing ? 0.65 : 1;
-        Add.IsEnabled = Refresh.IsEnabled = Folder != null && !reviewing;
+        Add.IsEnabled = Folder != null && !reviewing;
+        Refresh.IsEnabled = (Folder != null || sources != null) && !reviewing;
         Choose.IsEnabled = !reviewing;
+        if (sources != null) Region.IsEnabled = !reviewing;
         UpdateLaunch();
+        Solo.Visibility = !fromLauncher && !reviewing && info != null && GuestLibrary.SupportsSolo(info,TargetRegion)
+            ? Visibility.Visible : Visibility.Collapsed;
+        Solo.IsEnabled = canLaunch && Solo.Visibility == Visibility.Visible;
+        PlayHint.Text = info?.Id switch
+        {
+            "npc-arena" => T("Testwereld · Pip en Cinder vechten vanzelf. L1 roept Pip terug of stuurt hem weer naar Cinder.",
+                "Test World · Pip and Cinder fight automatically. Press L1 to recall Pip or send Pip back."),
+            "pip-vs-cinder" when info?.Assets.Contains("files/assets/mod/sly-arena-v1.glb") == true =>
+                T("Houd L3 vast en tik op L1 (pc: Tab + 1). Houd Omhoog vast om te wisselen tussen spelen en kijken.",
+                  "Hold L3 and tap L1 (PC: Tab + 1). Hold Up to switch between playing and watching."),
+            "pip-vs-cinder" => T("Testwereld · Houd L3 vast en tik op L1 om te beginnen. Ontwijk met R1 en sla met Kruis. Op pc begin je standaard met Tab + 1.",
+                "Test World · Hold L3 and tap L1 to start. Dodge with R1 and strike with Cross. Default PC shortcut is Tab + 1."),
+            _ => ""
+        };
+        PlayHint.Visibility = PlayHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         Card.Visibility = info is null ? Visibility.Collapsed : Visibility.Visible;
         Intro.Visibility = info is null ? Visibility.Visible : Visibility.Collapsed;
         IntroTitle.Text = Folder is null
@@ -375,7 +415,7 @@ public partial class GuestLibraryWindow : Window
                 "Choose the Mods folder of your Sly 3 profile or a separate folder for testing.")
             : T("Kies Pakket bekijken om een C++-mod (.sly3mod) te controleren. Na installatie kies je zelf of je de mod activeert.",
                 "Choose Review package to inspect a C++ mod (.sly3mod). After installation you decide whether to enable it.");
-        if (info == null) return;
+        if (info == null) { ShowLibraryIntro(); return; }
         State.Text = reviewing ? T("Pakketcontrole", "Package review") : StatusText(info);
         Compatibility.Text = GuestCompatibility.Summary(info, T("nl","en") == "nl");
         Compatibility.ToolTip = GuestCompatibility.HostAdvice(T("nl","en") == "nl");
@@ -466,9 +506,9 @@ public partial class GuestLibraryWindow : Window
                 else if (grant) GuestLibrary.Enable(root, info.Id, info.Digest);
                 else if (disable) GuestLibrary.Disable(root, info.Id);
                 else GuestLibrary.Rollback(root, info.Id, info.Digest);
-                return GuestLibrary.List(root);
+                return ReadInventory(root);
             });
-            ShowEntries(list, info.Id);
+            ShowEntries(list.Guests, info.Id, list.Classic);
             ReviewResult = 0;
             Message(install && Selected?.Enabled == true ? T("De mod is al actief. De hoes is bijgewerkt.", "The mod is already enabled. Cover updated.")
                 : install && info.ReplacesLegacy is { } sample ? T("Geïnstalleerd en uitgeschakeld. Back-up in ", "Installed and disabled. Backup in ") + sample.Backup
@@ -479,7 +519,11 @@ public partial class GuestLibraryWindow : Window
         });
     }
 
-    private void ChooseRegion(object sender, SelectionChangedEventArgs e) => UpdateLaunch();
+    private async void ChooseRegion(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateLaunch();
+        if (IsLoaded && !busy && sources != null && ManualFolder == null && preview == null) await DetectFolder();
+    }
 
     private void UpdateLaunch()
     {
@@ -506,6 +550,12 @@ public partial class GuestLibraryWindow : Window
                 : T("Alleen dit voertuig testen in de Testwereld.", "Test just this vehicle in Test World.");
             if (canLaunch) EnabledCount.Text = current==null ? T("Kies een actief voertuig uit de lijst.", "Select an enabled vehicle in the list.")
                 : T("Alleen geselecteerd voertuig", "Selected vehicle only");
+        }
+        if (Folder == null) EnabledCount.Text = "";
+        else if (preview == null && Installed.SelectedItem is Row { Classic: not null })
+        {
+            Launch.IsEnabled = false;
+            EnabledCount.Text = T("Beheer in SafeHouse", "Managed in SafeHouse");
         }
     }
 

@@ -263,6 +263,11 @@ void InstallBinocCam3()
     // orig3: 0x001BDB50 (state 2 unless closed)
     g_scpthooks3.pfnCloseBinoc = [](LO* ploActor) {
         if (s_mode.ploActor == ploActor && s_mode.state != -1) SetMode(s_mode, 2);
+        // SCPT 3216 [4] closes Bentley's own dart scope before switching to
+        // the Guru. Closing just the panel leaves the priority-7 recon camera
+        // on the actor the script is about to remove.
+        else if (ACTOR* pa = PactorFromLo(ploActor); pa && pa->nF20 == 0 && pa->nF04 != -1)
+            SetBinocState(pa, 2);
         else CloseBinocPanel3(ploActor);
     };
     g_scpthooks3.pfnCmFocus = [](LO* ploActor, int id, LO* plo) {

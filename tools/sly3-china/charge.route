@@ -1,0 +1,8 @@
+after-warp 0
+waitcmd 3694 2 150 ever
+# Sly leaves the initial sight line. Follow him off the rooftop and keep
+# moving while turning with the right stick and firing Carmelita's pistol.
+chase 0x34 24 560 540 800 5200 walk follow jump=88
+look 850 0 0 0 LY=0@1+28,R1@10+6 lo=24:100 every=39
+waitcmd 3695 1 200 ever
+wait 6

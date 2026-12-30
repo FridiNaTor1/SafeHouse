@@ -232,6 +232,23 @@ internal static partial class GuestLibrary
         return active;
     }
 
+    internal static bool SupportsSolo(Info item, string region) =>
+        item.LocalVehicleWorld == null && item.Dependencies.Length == 0 &&
+        item.LevelParts.Length == 0 && item.Atmospheres.Length == 0 &&
+        item.ActiveRegions.Contains(region);
+
+    internal static Info StageSolo(string modsRoot, Info selection, string region, string newTempModsRoot)
+    {
+        var root = Root(modsRoot);
+        var target = StageTarget(root, region, newTempModsRoot);
+        var actual = List(root).SingleOrDefault(i => i.Id == selection.Id && i.Digest == selection.Digest &&
+            SupportsSolo(i, region)) ?? throw new InvalidDataException(
+                "The selected mod changed, is disabled or needs a different world. Reopen Mod Library.");
+        // Stage only the exact, still-approved image. Never touch the installed grants.
+        PublishTest(root, target, null, [actual]);
+        return actual;
+    }
+
     internal static Info StageLinkedTest(string modsRoot, Info vehicle, string region, string newTempModsRoot)
     {
         var root=Root(modsRoot);

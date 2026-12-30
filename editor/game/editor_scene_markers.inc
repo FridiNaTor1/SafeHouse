@@ -6,8 +6,12 @@ static bool ScenePickableGlob(const SCENEGLOBSET& set, std::size_t i)
     return g.fDraw && g.sRadius > 0 && (i >= set.afVisible.size() || set.afVisible[i]);
 }
 
+constexpr int SpawnPointIcon = 28, SpawnPathIcon = 29;
+
 static void SceneMarkerIcon(ImDrawList* dl, ImVec2 origin, float scale, ImU32 colour, int icon)
 {
+    if (icon == SpawnPointIcon) icon = 9;
+    if (icon == SpawnPathIcon) icon = 26;
     if (icon < 23) { DrawSceneIcon(dl, origin, scale, colour, icon); return; }
     const auto p = [&](float x, float y) { return ImVec2(origin.x + x*scale, origin.y + y*scale); };
     const auto line = [&](float x, float y, float a, float b) { dl->AddLine(p(x,y),p(a,b),colour,1.5f); };
@@ -46,17 +50,39 @@ std::vector<CEditor::SceneMarker> CEditor::SceneMarkerList() const
                panel == 6 && m_paletteArea == GA_Triggers ? SceneMarkers::Triggers :
                panel == 6 && m_paletteArea == GA_Lights ? SceneMarkers::Lights : SceneMarkers::Selection;
     }
+    // SPAWNER is a non-spatial controller. Follow StartSpawner's source
+    // references to real proxies, paths and locators, never its pooled bodies
+    // (1328). Selecting one controller also exposes just its own sources.
+    std::unordered_map<LO*, bool> sources;
+    const bool single = mode == SceneMarkers::Selection && TypeOfLo(m_plSel) == OT_Spawner;
+    if (mode == SceneMarkers::Guards || single)
+        for (auto* spawner : m_psw->mpcidaplo[EDCID(0x77)])
+        {
+            if ((single && spawner != m_plSel) || FHidden(spawner) || FUnplacedTemplate(spawner)) continue;
+            for (const auto& opt : spawner->aopt)
+            {
+                const bool path = opt.eopid == EDEOPID(1325);
+                if (!path && opt.eopid != EDEOPID(1324) && opt.eopid != EDEOPID(1326)) continue;
+                if (opt.aval.empty() || opt.aval.front().n <= 0) continue;
+                if (LO* source = PloFindSwObjectByOid(m_psw.get(), opt.aval.front().n))
+                    sources.emplace(source, path);
+            }
+        }
     const auto& view = m_forgeLayout.viewport;
     struct Candidate { SceneMarker mark; float depth; };
     std::vector<Candidate> candidates;
     auto collect = [&](LO* object, bool selected) {
-        if (!object || !FIsLoDerivedFrom(object, EDCID(3))) return;
+        // LOX and ALO are sibling branches. Guards and water have a model
+        // matrix, while lights and streaming locations have a LOX matrix.
+        if (!object || !FHasMatrix(object)) return;
         const OBJTYPE type = TypeOfLo(object);
         const auto group = InfoOfType(type).vg;
         const bool guard = type == OT_Guard || type == OT_Swarmer || type == OT_Boss ||
                            type == OT_Npc || type == OT_Spawner || object->Cid() == 0x3A;
         if (m_top.active && (IsNonPlayerActor(type) || type == OT_Spawner)) return;
-        if (!selected)
+        const auto source = sources.find(object);
+        const bool spawn = source != sources.end();
+        if (!selected && !spawn)
         {
             switch (mode)
             {
@@ -65,21 +91,46 @@ std::vector<CEditor::SceneMarker> CEditor::SceneMarkerList() const
             case SceneMarkers::Triggers: if (group != VG_Triggers) return; break;
             case SceneMarkers::Sound: if (type != OT_Sound) return; break;
             case SceneMarkers::Water: if (type != OT_Water) return; break;
-            case SceneMarkers::All:
-                // The normal mesh picker handles scenery without covering props in pins.
-                if (group == VG_World && FIsLoDerivedFrom(object, EDCID(0x30))) return;
-                break;
+            case SceneMarkers::Runtime: if (!m_psw->mpproxy.count(object)) return; break;
+            case SceneMarkers::All: break;
             default: return;
             }
         }
-        if (FHidden(object)) return;
-        const glm::vec3 world = PosWorld(object);
-        const float distance = glm::length(world - m_cam.pos);
+        // Keep ordinary models, effects and equipment on the mesh picker.
+        // They should not obscure the actor or water marker underneath.
+        if (!spawn && !guard && type != OT_Water && group != VG_Triggers && FIsLoDerivedFrom(object, EDCID(0x30))) return;
+        if (FHidden(object) || FUnplacedTemplate(object)) return;
+        float distance = 1e30f;
         ImVec2 point;
-        if (glm::length(world) < .01f || !std::isfinite(distance) || (!m_top.active && distance > (selected ? 60000.f : 8000.f)) ||
-            !FProject(world,point) || !std::isfinite(point.x) || !std::isfinite(point.y) ||
-            point.x < view.min.x+12 || point.x > view.max.x-12 || point.y < view.min.y+12 || point.y > view.max.y-12) return;
-        const int icon = type == OT_Light ? 6 : guard || group == VG_Characters ? 5 : type == OT_Water ? 7 :
+        const auto consider = [&](const glm::vec3& world) {
+            const float d = glm::length(world - m_cam.pos);
+            ImVec2 p;
+            if (!(d < distance) || (!m_top.active && d > (selected ? 60000.f : 8000.f)) ||
+                !FProject(world,p) || !std::isfinite(p.x) || !std::isfinite(p.y) ||
+                p.x < view.min.x+12 || p.x > view.max.x-12 || p.y < view.min.y+12 || p.y > view.max.y-12) return;
+            point = p;
+            distance = d;
+        };
+        if (spawn && source->second)
+        {
+            // Match the native 1000 cm spacing. Pin the nearest visible
+            // sample once per route, not its (often remote) transform pivot.
+            // Occupancy, occlusion and blocked spans are decided in-game.
+            const auto* path = PcrvFromLo(object);
+            if (!path || path->ag.size() < 2 || path->as.size() != path->ag.size()) return;
+            const float length = SLengthCrv(path);
+            if (!std::isfinite(length)) return;
+            const int count = int(std::clamp(length * .001f, 0.f, 1024.f));
+            for (int i = 0; i < count; ++i)
+            {
+                glm::vec3 world{};
+                EvalCrvS(path, i * 1000.f, &world, nullptr);
+                consider(world);
+            }
+        }
+        else consider(PosWorld(object));
+        if (distance == 1e30f) return;
+        const int icon = spawn ? (source->second ? SpawnPathIcon : SpawnPointIcon) : type == OT_Light ? 6 : guard || group == VG_Characters ? 5 : type == OT_Water ? 7 :
                          group == VG_Triggers ? 23 : type == OT_Sound ? 24 : group == VG_Cameras ? 25 :
                          group == VG_Paths ? 26 : group == VG_World ? 22 : 9;
         candidates.push_back({{object,point,icon,selected},object == m_plSel ? -1.f : distance});
@@ -88,7 +139,7 @@ std::vector<CEditor::SceneMarker> CEditor::SceneMarkerList() const
     // The usual case only visits the selection, even in a level with thousands of helpers.
     for (LO* object : m_asel) collect(object,true);
     if (m_plSel && !FSelected(m_plSel)) collect(m_plSel,true);
-    if (mode != SceneMarkers::Selection)
+    if (mode != SceneMarkers::Selection || !sources.empty())
     {
         const std::set<LO*> selected(m_asel.begin(),m_asel.end());
         for (const auto& entry : m_psw->aploAll)
@@ -126,6 +177,12 @@ void CEditor::DrawSceneMarkers()
         if (mark.selected || hover)
             dl->AddRect(lo,hi,st::u32(hover ? st::text : mark.object == m_plSel ? 0xCBB1FF : tint),5.f,0,1.5f);
         SceneMarkerIcon(dl,{p.x-8,p.y-8},.8f,st::u32(hover ? st::text : tint),mark.icon);
-        if (hover) ImGui::SetTooltip("%s",NameOfObject(mark.object).c_str());
+        if (hover)
+        {
+            const auto* hint = mark.icon == SpawnPathIcon ? EnvText("Mogelijke bewakersroute", "Possible guard route") :
+                mark.icon == SpawnPointIcon ? EnvText("Mogelijk startpunt voor bewakers", "Possible guard spawn") : nullptr;
+            if (hint) ImGui::SetTooltip("%s\n%s", hint, NameOfObject(mark.object).c_str());
+            else ImGui::SetTooltip("%s", NameOfObject(mark.object).c_str());
+        }
     }
 }

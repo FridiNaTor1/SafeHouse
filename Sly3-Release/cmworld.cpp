@@ -245,7 +245,9 @@ uint32_t Ib2OfZoneField3(uint32_t ib3)
 {
     switch (ib3)
     {
-    case 0x11C: return 0x120; case 0x124: return 0x128; case 0x120: return 0x168; case 0x12C: return 0x164;
+    // Sly 3 zone +0x120 allows volume changes while airborne (USA 0x274154, PAL
+    // 0x2747F4). The follow camera's return flags belong to the separate +0x130 records.
+    case 0x11C: return 0x120; case 0x120: return 0x124; case 0x124: return 0x128; case 0x12C: return 0x164;
     case 0x138: return 0x184; case 0x13C: return 0x188; case 0x140: return 0x18C; case 0x144: return 0x190;
     case 0x150: return 0x1A0; case 0x160: return 0x1B0;
     default: return 0;
@@ -401,7 +403,15 @@ bool FPointInBsp(const LOXGEOM* p, const glm::vec3& posLocal);
 bool FPointInZone(LO* pzone, const glm::vec3& posLocal)
 {
     if (!FIsLoDerivedFrom(pzone, S3CID(0x0F))) return false;
-    return FPointInBsp(static_cast<const LOXGEOM*>(pzone), posLocal);
+    // Position is already in the live instance's bone frame. Cloned zones share
+    // the immutable test planes with the model, not the model's world transform.
+    for (const LO* p = pzone; p; p = p->ploCloneOf)
+    {
+        const auto* zone = dynamic_cast<const LOXGEOM*>(p);
+        if (!zone) break;
+        if (!zone->bsp.abspn.empty()) return FPointInBsp(zone, posLocal);
+    }
+    return false;
 }
 
 bool FPointInBsp(const LOXGEOM* p, const glm::vec3& posLocal)

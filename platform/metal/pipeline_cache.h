@@ -58,6 +58,7 @@ struct SamplerKey {
   GLenum wrap_t = gl::kRepeat;
   GLenum wrap_r = gl::kRepeat;
   float max_anisotropy = 1.0f;
+  float max_lod = 1000.0f;
   bool mipmapped = true;
   std::string Hash() const;
 };

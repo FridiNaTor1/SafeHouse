@@ -431,7 +431,12 @@ void PlaceLo3(LO* plo, const float mat[9], const glm::vec3& pos)
         // record set absolutely (TeleportRootActor3: TeleportAloMat alone is not, for a root actor before the world
         // start's base-record reset). A placement where the actor stands (no target object) reads his record plus the
         // base back (scptgame3.cpp ActorAimOffset, 0x22AEC8), so it leaves him there.
-        if (ACTOR* pa = PactorFromLo(plo); pa && !plo->paloParent && !std::getenv("SLY3_PLACEBASE0"))
+        // The Panda King's OBJ record is translated above POS. SetAloPos
+        // already compensates for that translation when placing the object.
+        // Pinning POS to the requested centre as well lifts his feet by the
+        // full offset (140.65 in c_intro), held there by SCPT 3382's constraint.
+        if (ACTOR* pa = PactorFromLo(plo); pa && !plo->paloParent && !FIsLoDerivedFrom(plo, sly3::CID_PANDA_KING)
+                                          && !std::getenv("SLY3_PLACEBASE0"))
         {
             glm::mat4 mBase = m;
             mBase[3] = glm::vec4(glm::vec3(m * glm::vec4(-glm::vec3(pa->vecBase), 1.0f)), 1.0f);

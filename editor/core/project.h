@@ -37,10 +37,10 @@ public:
     bool create(const fs::path& dir, const std::string& name, const Installation& inst, std::string& error);
     bool open(const fs::path& dir, const Installation& inst, std::string& error);
     bool save(std::string& error);
-    bool dirty() const { return m_dirty; }
+    bool dirty() const { return !m_savedDepth || *m_savedDepth != m_undo.size(); }
     bool hasWorldParts() const { return !m_parts.empty(); }
     // A project-side asset changed without editing a world part.
-    void markAuthoringDirty() { m_dirty = true; ++m_revision; }
+    void markAuthoringDirty() { m_savedDepth.reset(); ++m_revision; }
     // A revision identifies a completed edit, including another edit while already dirty.
     // Never checkpoint a half-applied multi-part transaction.
     uint64_t revision() const { return m_revision; }
@@ -96,7 +96,9 @@ private:
     std::vector<Step> m_undo, m_redo;
     std::optional<Step> m_open;
     int m_depth = 0;
-    bool m_dirty = false;
+    // Valid while the saved state is reachable on the current undo/redo branch.
+    // External edits and incomplete saves need a successful save of their own.
+    std::optional<std::size_t> m_savedDepth{0};
     uint64_t m_revision = 0;
     std::vector<std::string> m_removed;   // parts reverted since the last save (their files deleted at save)
     mutable std::map<std::string, std::vector<uint8_t>> m_installed;   // (partRef: installed parts read)

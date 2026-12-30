@@ -104,7 +104,11 @@ internal static class GuestBuild
 
     private static byte[] Pack(byte[] meta,byte[] module,Dictionary<string,byte[]> assets,SortedDictionary<string,byte[]> levels,byte[]? cover)
     {
-        using var data=new MemoryStream();
+        var limit=levels.Count==0 ? GuestLibrary.OrdinaryPackageBytes : GuestLibrary.LevelPackageBytes;
+        // Level data is stored verbatim. Reserve its space once, avoiding a 512 MiB growth step.
+        long reserve=meta.Length+(long)module.Length+assets.Values.Sum(x=>(long)x.Length)
+            +levels.Values.Sum(x=>(long)x.Length)+(cover?.Length??0)+65536;
+        using var data=new MemoryStream((int)Math.Min(limit,reserve));
         using(var archive=new ZipArchive(data,ZipArchiveMode.Create,true)) {
             void Add(string name,byte[] content) {
                 var item=archive.CreateEntry(name,CompressionLevel.NoCompression);
@@ -119,25 +123,30 @@ internal static class GuestBuild
                 Add(file,asset);
             }
             foreach(var (name,bytes) in levels) Add(name,bytes);
-            if(cover!=null && data.Length+cover.Length+65536<=16*1024*1024) Add(GuestLibrary.CoverEntry,cover);
+            if(cover!=null && data.Length+cover.Length+65536<=limit) Add(GuestLibrary.CoverEntry,cover);
         }
-        if(data.Length>16*1024*1024) throw new InvalidDataException("Guest package exceeds 16 MiB.");
+        if(data.Length>limit) throw new InvalidDataException($"Guest package exceeds {limit/(1024*1024)} MiB.");
         return data.ToArray();
     }
 
     internal static async Task<Result> Build(GuestWorkspace ws,ProjectArchive project,CancellationToken token,Action<string> log,
         Action<GuestLibrary.Info, GuestModuleReport>? observeImports = null)
     {
+        ws.CheckBuildInputs(project);
         byte[] meta=Metadata(project,out var info,out var levels);
 #if SLYFORGE_DESKTOP_GLSL
         if (GuestShaders.Present(project) && File.Exists(SafeHouseInstallations.BundledRuntimePath)) {
             await GuestShaders.Check(project, token);
-            log("GLSL · Vulkan validation OK");
+            log("GLSL · Vulkan GLSL 450 → SPIR-V OK (offline)");
         }
+        else
 #endif
+        if (GuestShaders.Present(project))
+            log("GLSL · package only. Native compilation requires the full Studio kit.");
         if(info.Kind=="jetpack" && info.Abi=="behavior.2")
             GuestBehavior.CheckMenuIcons(GuestLibrary.Object(project.Entries[$"files/Gadgets/Definitions/{info.Id}/ability.json"],32));
-        ws.CheckDisk();
+        if(info.Kind=="coupe")
+            GuestBehavior.CheckVehicleExit(GuestLibrary.Object(project.Entries["files/vehicles.json"],32));
         var snapshot=project.Entries.Where(x=>GuestWorkspace.Source(x.Key)).OrderBy(x=>x.Key,StringComparer.Ordinal).ToArray();
         if(snapshot.Length>127 || GuestWorkspace.EntrySource(snapshot.Select(x=>x.Key)) == null) throw new InvalidDataException("Invalid guest source list.");
         var stage=Directory.CreateTempSubdirectory("slyforge-guest-");
@@ -174,7 +183,10 @@ internal static class GuestBuild
             var wasm=Path.Combine(root,"main.wasm");
             if(new FileInfo(wasm).Length>8388608) throw new InvalidDataException("Guest exceeds 8 MiB.");
             byte[] binary=GuestShaders.Attach(project,info,File.ReadAllBytes(wasm));
-            if (GuestShaders.Present(project)) log("GLSL · Studio Look · screen.vert + common.glsl + post.frag");
+            if (GuestShaders.Present(project)) log("GLSL · Studio Look · screen.vert + common.glsl + post.frag" +
+                (project.Entries.ContainsKey(GuestShaders.Pipeline) ? " + pipeline.json (v2)" : ""));
+            if (GuestShaderImages.Present(project))
+                log("RGB8 · " + string.Join(" + ", GuestShaderImages.Paths.Where(project.Entries.ContainsKey)));
             try { log((await Run(tools.Validator,root,ValidatorFlags(info),cancel,binary)).Trim()); }
             catch (InvalidDataException) when (observeImports != null)
             {
@@ -184,6 +196,7 @@ internal static class GuestBuild
                 throw;
             }
             var inspection=GuestModuleReport.Read(binary);
+            if (GuestShaders.Present(project)) GuestModuleReport.CheckShaderPipeline(binary, info);
             observeImports?.Invoke(info, inspection);
             log(inspection.Summary);
             var assets=new Dictionary<string,byte[]>(StringComparer.Ordinal);
@@ -205,7 +218,7 @@ internal static class GuestBuild
             }
             byte[] package=Pack(meta,binary,assets,levels,cover);
             string hash=GuestWorkspace.Hash(package);
-            ws.CheckDisk();
+            ws.CheckBuildInputs(project);
             cancel.ThrowIfCancellationRequested();
             string build=ws.Safe("build"),dist=ws.Safe("dist");
             Directory.CreateDirectory(build);
@@ -215,14 +228,15 @@ internal static class GuestBuild
             var module=ws.Safe("build/main.wasm");
             var report=JsonSerializer.SerializeToUtf8Bytes(new {
                 toolchain=GuestToolchain.Name,abi,sha256=hash,module=GuestWorkspace.Hash(binary),
-                sources=snapshot.ToDictionary(x=>x.Key,x=>GuestWorkspace.Hash(x.Value)),
+                sources=snapshot.Concat(project.Entries.Where(x => GuestShaderImages.IsImage(x.Key)))
+                    .OrderBy(x => x.Key, StringComparer.Ordinal).ToDictionary(x=>x.Key,x=>GuestWorkspace.Hash(x.Value)),
                 memorySupport=GuestWorkspace.Hash(memory),sdk=tools.Inputs["include/sly/sdk.h"],
                 inputs=tools.Inputs,includePolicy="redirect-only",inspection,
                 packagedFiles=assets.Concat(levels)
                     .ToDictionary(item=>item.Key,item=>GuestWorkspace.Hash(item.Value)),
                 manifest=GuestWorkspace.Hash(meta)
             },new JsonSerializerOptions{WriteIndented=true});
-            ws.CheckDisk();
+            ws.CheckBuildInputs(project);
             cancel.ThrowIfCancellationRequested();
             Publish(ws,cancel,[(module,binary),(ws.Safe("build/build-report.json"),report),(path,package)]);
             return new(path,hash,module,abi,inspection,info.Permissions.Contains("world.read"),info.Dependencies.Length!=0,
@@ -299,7 +313,7 @@ internal static class GuestBuild
     {
         if(result.RequiresLibrary) throw new InvalidDataException("This build requires explicit permission approval. Use library stage-test with the Mods folder and target region.");
         if(Directory.Exists(directory)) throw new IOException("Test staging folder already exists.");
-        if(new FileInfo(result.Package).Length>16*1024*1024) throw new InvalidDataException("Oversize guest package.");
+        if(new FileInfo(result.Package).Length>GuestLibrary.OrdinaryPackageBytes) throw new InvalidDataException("Oversize guest package.");
         var bytes=File.ReadAllBytes(result.Package);
         if(GuestWorkspace.Hash(bytes)!=result.Sha256) throw new InvalidDataException("Package changed after build.");
         using var zip=new ZipArchive(new MemoryStream(bytes),ZipArchiveMode.Read);

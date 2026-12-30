@@ -26,7 +26,7 @@ public partial class MainWindow
         internal string Source => Path.Combine(AppContext.BaseDirectory, "Samples", Folder, Unified ? "" : RequestedEdition, Title + ".slyn");
         internal string CopyFolder => Unified ? Title : Title + " - " + RequestedEdition;
         internal string Key => $"mod.{Folder}." + (Unified ? "all" : RequestedEdition);
-        internal string Kind => Folder is "jetpack" or "npc-arena" ? Folder : "coupe";
+        internal string Kind => Folder == "pip-vs-cinder" ? "npc-arena" : Folder is "jetpack" or "npc-arena" ? Folder : "coupe";
 
         internal ProjectArchive Read()
         {
@@ -35,6 +35,8 @@ public partial class MainWindow
                 snapshot.Manifest["id"]?.ToString() != Id || !snapshot.Entries.ContainsKey(GuestWorkspace.CppMain) ||
                 (Kind == "npc-arena" ? !snapshot.Entries.ContainsKey("files/assets/mod/pip.glb")
                     || !snapshot.Entries.ContainsKey("files/assets/mod/cinder.glb")
+                    || (Folder == "pip-vs-cinder" && !snapshot.Entries.ContainsKey("files/assets/mod/ring.glb")
+                        && !snapshot.Entries.ContainsKey("files/assets/mod/sly-arena-v1.glb"))
                     : GuestBehavior.Kind(snapshot) != Kind || !GuestBehavior.Extended(snapshot)))
                 throw new InvalidDataException($"Invalid SlyForge sample: {Title} ({Edition}).");
             return snapshot;
@@ -65,11 +67,18 @@ public partial class MainWindow
                 T("De garage toont de taxi onder ‘Taxi’. Open de garage met L3 + R3.",
                   "Open the garage with L3 + R3 to find the car under ‘Taxi’."));
             yield return (new("npc-arena", "NPC Arena", edition),
-                T("Stuur een helper en ontwerp drie baasfasen.", "Control a companion and design three boss phases."),
+                T("Pip vecht automatisch. Pas zijn gedrag en de drie baasfasen aan.",
+                  "Pip fights automatically. Edit his behaviour and three boss phases."),
                 T("Open src/main.cpp en wijzig de snelheid van companion of een van de drie fasen in phases.",
                   "Open src/main.cpp and edit companion speed or one of the three entries in phases."),
-                T("Start de testwereld. Pip helpt je tegen Cinder. Roep Pip terug met L1.",
-                  "Launch Test World. Pip helps you face Cinder. Press L1 to recall Pip."));
+                ShortcutTip("Start met F5. L1 roept Pip terug of stuurt hem weer naar Cinder. Kies Pip vs Cinder om zelf te vechten.",
+                  "Start with F5. L1 recalls Pip or sends him back to Cinder. Choose Pip vs Cinder to fight yourself."));
+            yield return (new("pip-vs-cinder", "Pip vs Cinder", edition),
+                T("Bestuur Pip en win drie rondes tegen Cinder.", "Control Pip and win three rounds against Cinder."),
+                T("Verhoog in include/duel.h de eerste wachttijd van 1.05f naar 1.35f.",
+                  "Change the first windup in include/duel.h from 1.05f to 1.35f."),
+                ShortcutTip("Start met F5. Houd L3 ingedrukt en tik op L1. Ontwijk met R1 en sla met Kruis.",
+                  "Start with F5. Hold L3 and tap L1. Dodge with R1 and counter with Cross."));
             yield return (new("jetpack", "Survey Jetpack", edition),
                 T("Pas de brandstof en koeling van de jetpack aan.", "Adjust jetpack fuel and cooling."),
                 T("Zet refuelInAir in src/main.cpp op true. Bouw de mod en open Testwereld.",
@@ -238,9 +247,9 @@ public partial class MainWindow
                 {
                     "ability" => T("Testwereld · houd de actie voor L1 ingedrukt om te stijgen.",
                                      "Test World · hold the action mapped to L1 to climb."),
-                    "ship" => T("F5 · vlakke waterproef. Stuur links of rechts, geef gas met Kruis en vaar achteruit met Vierkant.",
+                    "ship" => host.ShortcutTip("F5 · vlakke waterproef. Stuur links of rechts, geef gas met Kruis en vaar achteruit met Vierkant.",
                                 "F5 · flat water test. Steer left or right, use Cross for forward and Square for reverse."),
-                    "biplane" or "rc-helicopter" => T("F5 · Kruis en Vierkant sturen de snelheid. R2 en L2 regelen de hoogte. Stuur links of rechts.",
+                    "biplane" or "rc-helicopter" => host.ShortcutTip("F5 · Kruis en Vierkant sturen de snelheid. R2 en L2 regelen de hoogte. Stuur links of rechts.",
                         "F5 · Cross and Square control speed. R2 and L2 change height. Steer left or right."),
                     _ => T("Testwereld · open de garage, plaats het voertuig en stap in. Kruis en Vierkant regelen de snelheid.",
                         "Test World · open the garage, place the vehicle and get in. Cross and Square control speed.")
@@ -381,7 +390,7 @@ public partial class MainWindow
                     GroupIcon(group), control, Edition, detail,
                     T("Origineel uit je eigen installatie. Sleep om te draaien.",
                       "Original from your installation. Drag to rotate."),
-                    T("Open het model, kies een onderdeel en bewaar je wijzigingen. Test met F5.",
+                    host.ShortcutTip("Open het model, kies een onderdeel en bewaar je wijzigingen. Test met F5.",
                       "Open the model, select a part and save your changes. Press F5 to test."),
                     spec?.Road == true ? T("Pas het rijden aan in src/main.cpp. Open de garage om het voertuig te plaatsen.",
                       "Edit driving in src/main.cpp. Open the garage to spawn your vehicle.") :

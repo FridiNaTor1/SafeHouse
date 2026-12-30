@@ -10,7 +10,7 @@ namespace {
 }
 Review::~Review() = default;
 bool supported() { return false; }
-std::shared_ptr<Review> reviewArchive(const std::filesystem::path&, const std::filesystem::path&, const std::string&) { unavailable(); }
+std::shared_ptr<Review> reviewArchive(const std::filesystem::path&, const std::filesystem::path&, const std::string&, bool) { unavailable(); }
 std::shared_ptr<Review> reviewInstalled(const std::filesystem::path&, const std::string&, const std::string&) { unavailable(); }
 void approve(const std::filesystem::path&, Review&) { unavailable(); }
 void disable(const std::filesystem::path&, const std::string&) { unavailable(); }
@@ -23,6 +23,7 @@ std::map<std::string, State> list(const std::filesystem::path&, const std::strin
 #include "mod_archive.h"
 #include "../../Sly3-Release/runtime/library_reader.h"
 #include "../../platform/install.h"
+#include "../../platform/shader_packs.h"
 
 namespace cane::ui::modguest {
 namespace {
@@ -34,6 +35,7 @@ namespace zip = cane::mods::archive_detail;
 
 // Program code, levels and private assets have their own, smaller limits. This only bounds the unpacking.
 constexpr std::uintmax_t kUnpackedLimit = 64 * 1024 * 1024;
+constexpr std::uintmax_t kLevelPackageLimit = library::levelTotalLimit + 32 * 1024 * 1024;
 constexpr std::uintmax_t kCoverLimit = 4 * 1024 * 1024;
 constexpr const char* kCover = "cover.png";
 
@@ -84,10 +86,25 @@ bool supportsLaunch(const library::Package& package, const std::string& region) 
     return !package.seaLaunch || region == "Europe" || region == "USA";
 }
 
-void fill(Review& review, const fs::path& folder, const std::string& region) {
+// Check the exact module covered by the review digest. A regular guest
+// can declare the same ID and permissions without shipping a look.
+void verifyShaderEngine(const library::Contents& contents) {
+    const auto& pkg = contents.package;
+    if (pkg.kind != "hud" || !pkg.worldRead || !zip::shaderManifest(contents.manifest, slyforge::packs::engine))
+        throw NotShader{};
+    (void)slyforge::packs::embedded(pkg.module.data(), pkg.module.size());
+}
+
+void fill(Review& review, const fs::path& folder, const std::string& region, bool shaderOnly = false) {
     const auto contents = checked([&] { return library::readContents(folder, review.id, nullptr); });
     const auto& pkg = contents.package;
     const auto& manifest = contents.manifest;
+#if defined(_WIN32) || defined(CANE_BUNDLED_SHADER_ENGINE)
+    // Both import buttons, drops and re-enabling a disabled loader write
+    // the same grant. Protect that slot even during a generic mod import.
+    shaderOnly = shaderOnly || review.id == slyforge::packs::engine;
+#endif
+    if (shaderOnly) verifyShaderEngine(contents);
     review.name = manifest.at("name").get<std::string>();
     review.version = pkg.version;
     review.author = manifest.at("author").get<std::string>();
@@ -96,6 +113,7 @@ void fill(Review& review, const fs::path& folder, const std::string& region) {
     review.permissions = manifest.at("permissions").get<std::vector<std::string>>();
     review.regions = contents.regions;
     review.runsHere = contents.runsOn(region) && supportsLaunch(pkg, region);
+    review.standalone = pkg.seaLaunch;
     for (const auto& part : pkg.levelParts) {
         const auto world = part.index.substr(0, part.index.rfind('/'));
         auto name = world.substr(world.rfind('/') + 1);
@@ -332,13 +350,15 @@ Review::~Review() {
 
 bool supported() { return true; }
 
-std::shared_ptr<Review> reviewArchive(const fs::path& archive, const fs::path& mods, const std::string& region) {
+std::shared_ptr<Review> reviewArchive(const fs::path& archive, const fs::path& mods, const std::string& region, bool shaderOnly) {
     zip::Contents contents;
     zip::open(contents, archive);
-    if (contents.total > kUnpackedLimit) throw std::runtime_error("The mod package is too large.");
     const auto manifest = checked([&] {
         return slyforge::GuestJson({contents.manifest.begin(), contents.manifest.end()});
     });
+    if (shaderOnly && !zip::shaderManifest(manifest, slyforge::packs::engine)) throw NotShader{};
+    const auto unpackedLimit = manifest.contains("levelParts") ? kLevelPackageLimit : kUnpackedLimit;
+    if (contents.total > unpackedLimit) throw std::runtime_error("The mod package is too large.");
     auto review = std::make_shared<Review>();
     review->id = manifest.at("id").get<std::string>();
     if (!library::validId(review->id)) throw std::runtime_error("Invalid mod id.");
@@ -356,7 +376,7 @@ std::shared_ptr<Review> reviewArchive(const fs::path& archive, const fs::path& m
         review->cover.assign(bytes.begin(), bytes.end());
         fs::remove(cover);
     }
-    fill(*review, review->staged, region);
+    fill(*review, review->staged, region, shaderOnly);
     if (review->replacedDigest.empty())
         review->replacedDigest = recoverMissingPackage(root, review->id);
     review->replaces = !review->replacedDigest.empty();
@@ -411,6 +431,18 @@ std::map<std::string, State> list(const fs::path& mods, const std::string& regio
             const auto contents = library::readContents(entry.path(), id, nullptr);
             const auto& pkg = contents.package;
             state.digest = pkg.digest;
+            state.standalone = pkg.seaLaunch;
+            state.levelParts = !pkg.levelParts.empty();
+#if defined(_WIN32) || defined(CANE_BUNDLED_SHADER_ENGINE)
+            // Inspect the loader once on the inventory worker. A damaged
+            // module must remain visible for disabling and removal.
+            if (!region.empty() && pkg.id == slyforge::packs::engine) {
+                try {
+                    verifyShaderEngine(contents);
+                    state.shaderEngine = true;
+                } catch (const std::exception&) {}
+            }
+#endif
             if (!granted(root, contents)) continue;
             for (const auto& dep : pkg.dependencies) state.dependencies.push_back(dep.id);
             const auto found = approvals.find(id);

@@ -83,7 +83,7 @@
                     <Path Data="M10,1 L15,6 10,11 M15,6 H6 C-1,6 -1,15 5,15 H8" Stroke="{StaticResource Text}" StrokeThickness="1.5" Width="18" Height="17"/>
                 </Button>
                 <Button Content="GLB openen…|Open GLB…" Style="{StaticResource BarAction}" Click="OpenGlb"/>
-                <Button Content="GLB opslaan…|Save GLB…" Style="{StaticResource BarAction}" Click="SaveGlb"/>
+                <Button x:Name="GlbFile" Content="GLB opslaan…|Save GLB…" Style="{StaticResource BarAction}" Click="SaveGlb"/>
                 <Button x:Name="BlendFile" Content=".blend opslaan…|Save .blend…" Style="{StaticResource BarAction}" Click="SaveBlend"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -114,7 +114,8 @@
                     </DockPanel>
                     <TextBox x:Name="PartSearch" DockPanel.Dock="Top" Margin="0,0,0,7" Padding="7,5"
                         ToolTip="Filter onderdelen|Filter parts" TextChanged="SearchParts"/>
-                    <Button DockPanel.Dock="Bottom" Margin="1,8,1,1" Content="Nieuw jetpack  ▾|New jetpack  ▾" Click="NewFromTemplate"/>
+                    <Button DockPanel.Dock="Bottom" Margin="1,8,1,1" Content="Nieuw model  ▾|New model  ▾" Click="NewFromTemplate"
+                            ToolTip="Leeg model (Ctrl+N) of Astra-voorbeeld|Blank model (Ctrl+N) or Astra example"/>
                     <ListBox x:Name="PartList" SelectionChanged="PartPicked" BorderThickness="0" Background="Transparent"
                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
                         <ListBox.ItemTemplate>
@@ -137,7 +138,7 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <DockPanel Margin="5,4">
-                        <Button Content="Focus" ToolTip="Model in beeld (F)|Frame model (F)" DockPanel.Dock="Right"
+                        <Button x:Name="FocusButton" Content="Focus" ToolTip="Model in beeld (F)|Frame model (F)" DockPanel.Dock="Right"
                                 VerticalAlignment="Center" Click="FocusScene" Style="{StaticResource BarAction}"/>
                         <CheckBox x:Name="GridToggle" Content="Raster|Grid" IsChecked="True" VerticalAlignment="Center"
                                   DockPanel.Dock="Right" Click="GridChanged" Margin="9,0,14,0"/>
@@ -212,9 +213,26 @@
                     <ScrollViewer x:Name="Inspector" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="2,0,5,5">
                             <StackPanel x:Name="ModelOptions">
+                                <Button x:Name="CompactTemplate" Content="Nieuw model  ▾|New model  ▾" Visibility="Collapsed" Click="NewFromTemplate"
+                                        ToolTip="Leeg model (Ctrl+N) of Astra-voorbeeld|Blank model (Ctrl+N) or Astra example" Margin="0,3,0,0"/>
                                 <TextBlock Style="{StaticResource Label}" Text="Geometrie|Geometry"/>
                                 <Button x:Name="EditParts" Style="{StaticResource Primary}" Click="EditGeometry" Content="Onderdelen bewerken…|Edit parts…"/>
                                 <TextBlock Style="{StaticResource Info}" x:Name="ModelHint"/>
+                                <StackPanel x:Name="EmptyTools" Visibility="Collapsed">
+                                    <TextBlock Style="{StaticResource Label}" Text="Basisvormen|Basic shapes"/>
+                                    <UniformGrid Columns="2" Margin="-2,0">
+                                        <Button x:Name="AddCube" Style="{StaticResource Tool}" Content="Kubus|Cube" Tag="Box" Click="StartShape"/>
+                                        <Button Style="{StaticResource Tool}" Content="Cilinder|Cylinder" Tag="Cylinder" Click="StartShape"/>
+                                        <Button Style="{StaticResource Tool}" Content="Vlak|Plane" Tag="Plane" Click="StartShape"/>
+                                        <Button Style="{StaticResource Tool}" Content="Wig|Wedge" Tag="Wedge" Click="StartShape"/>
+                                    </UniformGrid>
+                                    <TextBlock Style="{StaticResource Label}" Text="Voorbeelden|Examples"/>
+                                    <UniformGrid Columns="2" Margin="-2,0">
+                                        <Button x:Name="DemoPro" Style="{StaticResource Tool}" Content="Astra Pro" Click="OpenExample"/>
+                                        <Button Style="{StaticResource Tool}" Content="Astra Classic" Click="OpenExample"/>
+                                    </UniformGrid>
+                                </StackPanel>
+                                <StackPanel x:Name="BlenderTools">
                                 <TextBlock Style="{StaticResource Label}" Text="Blender-gereedschap|Blender tools"/>
                                 <UniformGrid Columns="2" Margin="-2,0">
                                     <Button Style="{StaticResource Tool}" Content="Randen afronden|Bevel edges" Click="Command" Tag="Bevel"/>
@@ -226,11 +244,15 @@
                                 <Slider x:Name="Bevel" Minimum="1" Maximum="60" Value="14" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SettingsChanged"/>
                                 <TextBlock x:Name="RatioValue" Style="{StaticResource Info}"/>
                                 <Slider x:Name="Ratio" Minimum="10" Maximum="99" Value="65" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SettingsChanged"/>
+                                </StackPanel>
+                                <StackPanel x:Name="MountOptions">
+                                <Button Content="Jetpackmodel vervangen…|Replace jetpack model…" Click="ReplaceJetpackBody" Margin="0,9,0,0"
+                                        ToolTip="Gebruik een eigen GLB in dit jetpackproject.|Use a custom GLB in this jetpack project."/>
                                 <TextBlock Style="{StaticResource Label}" Text="Bevestiging|Mount"/>
                                 <TextBlock Style="{StaticResource Info}" Text="Afstand en hoek van het model op de rug.|Placement and angle of the model on the back."/>
                                 <StackPanel x:Name="MountControls"/>
                                 <Button Content="Herstel bevestiging|Reset mount" Click="ResetMount" Margin="0,7,0,0"/>
-                                <Button x:Name="CompactTemplate" Content="Nieuw jetpack  ▾|New jetpack  ▾" Visibility="Collapsed" Click="NewFromTemplate" Margin="0,9,0,0"/>
+                                </StackPanel>
                             </StackPanel>
                             <StackPanel x:Name="UvOptions" Visibility="Collapsed">
                                 <TextBlock Style="{StaticResource Label}" Text="Materiaal|Material"/>
@@ -260,14 +282,14 @@
                             </StackPanel>
                             <StackPanel x:Name="MotionOptions" Visibility="Collapsed">
                                 <TextBlock Text="Animatie koppelen|Bind animation" Style="{StaticResource Label}"/>
-                                <TextBlock Text="Kies onderaan een clip en bekijk de beweging direct op het model. De gekozen clip speelt tijdens het vliegen.|Choose a clip below to see it on the model. The selected clip plays during flight." Style="{StaticResource Info}"/>
+                                <TextBlock x:Name="MotionHint" Style="{StaticResource Info}"/>
                                 <Button Content="Tijdlijn bewerken…|Edit timeline…" Click="EditMotion" Style="{StaticResource Primary}" Margin="0,6"/>
                                 <Button x:Name="PulseButton" Content="Boost toevoegen via Blender|Add boost with Blender" Click="Command" Tag="Pulse" Margin="0,3"/>
                                 <TextBlock x:Name="MotionSummary" Style="{StaticResource Info}"/>
                                 <TextBlock Text="Afspeelsnelheid|Playback rate" Style="{StaticResource Label}"/>
                                 <Slider x:Name="Rate" Minimum=".1" Maximum="4" TickFrequency=".1" IsSnapToTickEnabled="True" Value="1" ValueChanged="SettingsChanged"/>
                                 <TextBlock x:Name="RateLabel" Style="{StaticResource Info}"/>
-                                <TextBlock Text="Voor de jetpack kun je maximaal 32 bewegende onderdelen roteren en verplaatsen. Gebruik de GLB-export voor andere animaties.|Rotate and move up to 32 moving jetpack parts. Export other animations as GLB." Style="{StaticResource Info}"/>
+                                <TextBlock x:Name="JetpackMotionHint" Text="Voor de jetpack kun je maximaal 32 bewegende onderdelen roteren en verplaatsen. Gebruik de GLB-export voor andere animaties.|Rotate and move up to 32 moving jetpack parts. Export other animations as GLB." Style="{StaticResource Info}"/>
                             </StackPanel>
                             <StackPanel x:Name="FxOptions" Visibility="Collapsed">
                                 <TextBlock Text="Uitlaat|Exhaust" Style="{StaticResource Label}"/>
@@ -309,7 +331,7 @@
                 <Button Content="Testwereld  F5|Test world  F5" Style="{StaticResource Primary}" x:Name="Launch" Click="StartWorld" MinHeight="35" Foreground="#A1F4C4" Background="#14352E" BorderBrush="#3B806A"/>
             </StackPanel>
             <TextBox x:Name="ModelName" Width="164" Margin="0,0,9,0" DockPanel.Dock="Left" FontWeight="SemiBold" VerticalContentAlignment="Center"
-                     MaxLength="48" ToolTip="Naam van je jetpack|Your jetpack name" TextChanged="NameChanged"/>
+                     MaxLength="48" ToolTip="Modelnaam|Model name" TextChanged="NameChanged"/>
             <TextBlock x:Name="Message" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="2" VerticalAlignment="Center"/>
         </DockPanel>
     </Grid>

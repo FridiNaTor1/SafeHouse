@@ -74,12 +74,18 @@ std::vector<int> CEditor::EntriesOfGroup(int igrp) const
     const auto it = m_mpgroupRoots.find(igrp);
     if (it == m_mpgroupRoots.end() || it->second.empty()) return a;
     // (the first instance that is placed away from the origin, else the first)
-    int oidInst = it->second[0]->oidInstance;
+    LO* first = it->second.front();
     for (LO* r : it->second)
-        if (FHasMatrix(r) && glm::length(PosWorld(r)) > 1.0f) { oidInst = r->oidInstance; break; }
+        if (FHasMatrix(r) && glm::length(PosWorld(r)) > 1.0f) { first = r; break; }
     std::set<const LO*> setRoot;
+#if EDGAME_SLY3
+    const auto matrix = PaletteMatrix(first);
     for (LO* r : it->second)
-        if (r->oidInstance == oidInst) setRoot.insert(r);
+        if (matrix ? PaletteMatrix(r)==matrix : r==first) setRoot.insert(r);
+#else
+    for (LO* r : it->second)
+        if (r->oidInstance == first->oidInstance) setRoot.insert(r);
+#endif
     for (std::size_t k = 0; k < m_scene.aglobset.size() && k < m_apalo.size(); ++k)
     {
         const LO* p = m_apalo[k];
@@ -192,13 +198,13 @@ bool CEditor::FRenderThumb(const std::vector<int>& aentry, unsigned& tex, std::v
             const GLOB& g = sgs.pglobset->aglob[i];
             if (i < sgs.afVisible.size() && !sgs.afVisible[i]) continue;
 #if EDGAME_SLY3
-            if (m_fLibraryRun && InventoryModelBounds(sgs,i,fitMin,fitMax)) exact=true;
+            if ((m_fLibraryRun || m_eo.fHidden) && InventoryModelBounds(sgs,i,fitMin,fitMax)) exact=true;
 #endif
             if (g.sRadius<=0) continue;
             const glm::mat4 m = i < sgs.amatGlob.size() ? sgs.amatGlob[i] : glm::mat4(1.0f);
             float radius=g.sRadius;
 #if EDGAME_SLY3
-            if (m_fLibraryRun)
+            if (m_fLibraryRun || m_eo.fHidden)
                 radius*=std::max({glm::length(glm::vec3(m[0])),glm::length(glm::vec3(m[1])),glm::length(glm::vec3(m[2]))});
 #endif
             if (radius>0 && std::isfinite(radius))
@@ -282,7 +288,7 @@ bool CEditor::FRenderThumb(const std::vector<int>& aentry, unsigned& tex, std::v
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
         glReadPixels(0, 0, 128, 128, GL_RGBA, GL_UNSIGNED_BYTE, ab.data());
 #if EDGAME_SLY3
-        if (m_fLibraryRun)
+        if (m_fLibraryRun || m_eo.fHidden)
         {
             // Some native bounds include invisible effects. Re-sample the actual
             // silhouette from the full-size framebuffer, retaining its aspect ratio.
@@ -322,6 +328,7 @@ bool CEditor::FRenderThumb(const std::vector<int>& aentry, unsigned& tex, std::v
 void CEditor::ForgetAssets()
 {
 #if EDGAME_SLY3
+    ClearInventoryPreviews();
     for (auto& image : m_paletteImages)
         if (image.tex) glDeleteTextures(1,&image.tex);
     m_paletteImages.clear();
@@ -352,9 +359,17 @@ void CEditor::BuildAssets()
         for (LO* r : aroot)
         {
             a.atype.insert(TypeOfLo(r));
+#if EDGAME_SLY3
+            if (const auto proxy=m_placementRecord.find(r); proxy!=m_placementRecord.end()) setInst.insert(proxy->second);
+#else
             if (r->oidInstance >= 0 && m_mpoidProxy.count(r->oidInstance)) setInst.insert(r->oidInstance);
+#endif
         }
-        a.aoidProxy.assign(setInst.begin(), setInst.end());
+#if EDGAME_SLY3
+        a.proxyRecords.assign(setInst.begin(),setInst.end());
+#else
+        for (int id : setInst) a.proxyRecords.push_back(m_mpoidProxy.at(id));
+#endif
         a.fModel = std::any_of(aroot.begin(), aroot.end(), [](LO* r) { return FIsLoDerivedFrom(r, EDCID(0x30)) && static_cast<ALO*>(r)->pglobset; });
         if (!a.fModel) continue;   // (a group without a model to show: logic, paths)
         m_aasset.push_back(a);
@@ -370,12 +385,12 @@ void CEditor::IndexPalettePreviews()
     m_paletteMaxOid = m_index.maxOid();
     m_paletteImages.resize(m_palette.size());
     std::unordered_map<const LO*,std::vector<int>> roots;
-    std::map<std::pair<int,int>,std::vector<int>> instances;
+    std::unordered_map<std::size_t,std::vector<int>> instances;
     for (int i=0; i<int(m_palette.size()); ++i)
     {
         const auto* source = ScenePaletteSource(m_palette[i]);
         if (!source || m_palette[i].points || FHidden(source)) continue;
-        if (source->oidInstance > 0) instances[{source->oidInstance,source->igrp}].push_back(i);
+        if (const auto matrix=PaletteMatrix(source)) instances[matrix].push_back(i);
         else roots[source].push_back(i);
     }
     std::map<std::pair<const BMP*,const CLUT*>,int> bitmaps;
@@ -404,16 +419,22 @@ void CEditor::IndexPalettePreviews()
                 if (!b || !b->pab || !b->dx || !b->dy || b->dx>4096 || b->dy>4096) continue;
                 const auto [it, fresh] = bitmaps.emplace(std::make_pair(b,tex.pclut),int(m_paletteImages.size()));
                 const auto name = NameOfObject(m_apalo[k]);
-                auto add = [&](int id, bool material) {
+                auto add = [&](int id, bool material, int image) {
                     const auto query = Lower(name+" "+GroupNameOf(m_apalo[k])+" "+std::to_string(id));
-                    m_paletteSurfaces.push_back({it->second,k,id,material,name,query});
+                    m_paletteSurfaces.push_back({image,k,id,material,name,query});
                 };
                 if (fresh)
                 {
                     m_paletteImages.emplace_back().texture = tex;
-                    add(b->id,false);
+                    add(b->id,false,it->second);
                 }
-                add(shader->id,true);
+                // Keep the material's real owner distinct even if a dozen
+                // shaders all use the same one-colour base bitmap.
+                const int image=int(m_paletteImages.size());
+                auto& swatch=m_paletteImages.emplace_back();
+                swatch.texture=tex;
+                swatch.materialOwner=k;
+                add(shader->id,true,image);
             }
         }
         if (!geometry) continue;
@@ -421,7 +442,7 @@ void CEditor::IndexPalettePreviews()
             if (const auto it=lookup.find(key); it!=lookup.end())
                 for (int i : it->second) m_paletteImages[i].entries.push_back(k);
         };
-        if (root->oidInstance>0) append(instances,std::make_pair(int(root->oidInstance),int(root->igrp)));
+        if (const auto matrix=PaletteMatrix(root)) append(instances,matrix);
         else append(roots,root);
     }
     // Prefer the actor itself. A few actor roots are only controllers and
@@ -447,7 +468,7 @@ void CEditor::IndexPalettePreviews()
 
 // Only visible tiles request work. Render at most one model or four native
 // texture swatches per frame. The main viewport is redrawn immediately after.
-void CEditor::RenderPalettePreview()
+void CEditor::RenderPalettePreview(std::vector<uint8_t>* renderedPixels)
 {
     if (m_paletteWanted.empty()) return;
     int budget = 4;
@@ -466,6 +487,7 @@ void CEditor::RenderPalettePreview()
             if (FDecodeTexture(b,image.texture.pclut,rgba,issue) && rgba.size()==std::size_t(b->dx)*b->dy*4)
             {
                 pixels.resize(128*128*4);
+                bool uniform=true;
                 for (int y=0;y<128;++y) for (int x=0;x<128;++x)
                 {
                     // FDecodeTexture supplies native rows bottom-first, like
@@ -474,6 +496,29 @@ void CEditor::RenderPalettePreview()
                     auto* target = pixels.data()+(y*128+x)*4;
                     std::memcpy(target,rgba.data()+at,3);
                     target[3] = uint8_t(std::min(255,int(rgba[at+3])*255/128));
+                    if (uniform && std::memcmp(target,pixels.data(),4)!=0) uniform=false;
+                }
+                // A flat pass is a colour chip, not a shaded sphere. Where the
+                // game can draw the real owner, show it and retain a sample.
+                if (uniform && b->dx==b->dy && image.materialOwner>=0 &&
+                    image.materialOwner<int(m_scene.aglobset.size()))
+                {
+                    budget=0;
+                    std::vector<uint8_t> owner;
+                    if (FRenderThumb({image.materialOwner},image.tex,&owner) && owner.size()==pixels.size())
+                    {
+                        int changed=0;
+                        for (size_t i=0;i<owner.size();i+=4)
+                            if (std::abs(int(owner[i])-owner[0])+std::abs(int(owner[i+1])-owner[1])+
+                                std::abs(int(owner[i+2])-owner[2])>4) ++changed;
+                            else owner[i+3]=0;
+                        if (changed>40)
+                        {
+                            for (int y=96;y<126;++y) for (int x=96;x<126;++x)
+                                std::memcpy(owner.data()+(y*128+x)*4,pixels.data(),4);
+                            pixels.swap(owner);
+                        }
+                    }
                 }
             }
         }
@@ -521,6 +566,7 @@ void CEditor::RenderPalettePreview()
                     m_palette[key].oid,image.entries.size(),changed,edge);
             }
         }
+        if (renderedPixels) *renderedPixels=pixels;
         if (!pixels.empty())
         {
             if (!image.tex) glGenTextures(1,&image.tex);
@@ -583,7 +629,7 @@ void CEditor::WriteThumbs(const std::string& dir)
     {
         std::vector<uint8_t> rgba;
         unsigned tex = 0;
-        nlohmann::json e = {{"group", a.group}, {"name", a.name}, {"instances", a.aoidProxy.size()}};
+        nlohmann::json e = {{"group", a.group}, {"name", a.name}, {"instances", a.proxyRecords.size()}};
         nlohmann::json at = nlohmann::json::array();
         for (OBJTYPE ot : a.atype) at.push_back(InfoOfType(ot).name);
         e["types"] = at;
@@ -611,16 +657,17 @@ void CEditor::WriteThumbs(const std::string& dir)
 void CEditor::PlaceAsset(const ASSET& a)
 {
 #if EDFEAT_STRUCT
-    if (a.aoidProxy.empty()) { Status(T("this asset has no placed instance to copy (made at run time)")); return; }
-    const auto it = m_mpoidProxy.find(a.aoidProxy[0]);
-    if (it == m_mpoidProxy.end()) return;
+    if (a.proxyRecords.empty()) { Status(T("this asset has no placed instance to copy (made at run time)")); return; }
+    const int record=a.proxyRecords.front();
+    if (record<0 || record>=int(m_rec.aobj.size())) return;
+    const auto name=a.name; // CopyRecord may reload the world and invalidate a.
     glm::vec3 p = m_cam.pos + DirPlace() * 600.0f, hit;
     if (FSnapDown(p, hit)) p = hit;
     p.x = SnapMove(p.x);
     p.y = SnapMove(p.y);
     std::string error;
-    if (!CopyRecord(it->second, CopyGroup(), &p, true, error)) Status(std::string(T("place")) + ": " + error);
-    else Status(std::string(T("placed")) + " " + a.name);
+    if (!CopyRecord(record, CopyGroup(), &p, true, error)) Status(std::string(T("place")) + ": " + error);
+    else Status(std::string(T("placed")) + " " + name);
 #else
     (void)a;
     Status("place: not for " EDGAME_NAME " yet");
@@ -783,14 +830,23 @@ void CEditor::DrawAssets()
             ASSET& a = m_aasset[std::size_t(m_iasset)];
             ImGui::TextColored(st::vec(st::cta), "%s", a.name.c_str());
             ImGui::SameLine();
-            if (ImGui::SmallButton(T("Place in front of the camera"))) PlaceAsset(a);
+            if (ImGui::SmallButton(T("Place in front of the camera"))) { PlaceAsset(a); return; }
             ImGui::SameLine();
             char label[96];
-            std::snprintf(label, sizeof(label), "%s (%zu)", T("Select its instances in the map"), a.aoidProxy.size());
+            std::snprintf(label, sizeof(label), "%s (%zu)", T("Select its instances in the map"), a.proxyRecords.size());
             if (ImGui::SmallButton(label))
             {
-                const std::set<int> set(a.aoidProxy.begin(), a.aoidProxy.end());
-                SelectWhere([&](LO* p) { return !p->paloParent && set.count(p->oidInstance) && FHasMatrix(p); }, false);
+                const std::set<int> set(a.proxyRecords.begin(), a.proxyRecords.end());
+                SelectWhere([&](LO* p) {
+                    if (p->paloParent || !FHasMatrix(p)) return false;
+#if EDGAME_SLY3
+                    const auto proxy=m_placementRecord.find(p);
+                    return p->igrp==a.igrp && proxy!=m_placementRecord.end() && set.count(proxy->second)!=0;
+#else
+                    const auto proxy=m_mpoidProxy.find(p->oidInstance);
+                    return proxy!=m_mpoidProxy.end() && set.count(proxy->second)!=0;
+#endif
+                }, false);
                 FrameSelected();
             }
         }
@@ -811,15 +867,16 @@ void CEditor::DrawAssets()
             if (a.tex) ImGui::Image(ImTextureID(intptr_t(a.tex)), ImVec2(tile, tile), ImVec2(0, 1), ImVec2(1, 0));
             else ImGui::Dummy(ImVec2(tile, tile));
             if (ImGui::IsItemClicked()) m_iasset = int(i);
-            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) PlaceAsset(a);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s\n%s: %zu\n%s", a.name.c_str(), tags.c_str(), T("Used in map"), a.aoidProxy.size(), T("Double-click: place one in front of the camera"));
+            const bool place=ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s\n%s: %zu\n%s", a.name.c_str(), tags.c_str(), T("Used in map"), a.proxyRecords.size(), T("Double-click: place one in front of the camera"));
             ImGui::GetWindowDrawList()->AddRect(p0, ImVec2(p0.x + tile, p0.y + tile), st::u32(fSel ? st::cta : st::border), 4.0f, 0, fSel ? 2.5f : 1.0f);
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + tile);
             ImGui::TextUnformatted(a.name.c_str());
             ImGui::PopTextWrapPos();
-            ImGui::TextColored(st::vec(st::muted), "x%zu", a.aoidProxy.size());
+            ImGui::TextColored(st::vec(st::muted), "x%zu", a.proxyRecords.size());
             ImGui::EndGroup();
             ImGui::PopID();
+            if (place) { PlaceAsset(a); break; }
         }
         ImGui::EndChild();
     }

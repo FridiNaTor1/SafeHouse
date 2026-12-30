@@ -957,7 +957,7 @@ void SetWatchB(WATCHB* p, int n)
     {
         ctm.grfFilter = pw->U32Field3(0, 0x160, kWaterHitKind3);
         ctm.nState = static_cast<int>(pw->U32Field3(0, 0x164, kWaterHitAmount3));
-        ctm.fKill3 = static_cast<int>(pw->U32Field3(0, 0x168));
+        ctm.nKill3 = static_cast<int>(pw->U32Field3(0, 0x168));
     }
     else
     {

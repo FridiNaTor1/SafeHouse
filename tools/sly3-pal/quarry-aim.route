@@ -1,0 +1,7 @@
+after-warp 0
+# Wait for the end of the briefing before testing the four shooters.
+waittask 2918 1 5400 -
+# Hold the left stick for at least two salvos, then let go. The aim curve
+# starts near zero, rises after three seconds at rest, and caps near six.
+aim 405 -6040 1900 run CROSS@161+4,CROSS@188+5,CROSS@312+5,CROSS@342+5
+wait 525

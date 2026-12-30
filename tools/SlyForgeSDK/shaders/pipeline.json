@@ -1,0 +1,2573 @@
+{
+  "version": 2,
+  "section": "slyforge.shaders.2",
+  "file": "src/pipeline.json",
+  "techniques": [
+    {
+      "id": "raster",
+      "en": "Original raster",
+      "nl": "Origineel raster"
+    },
+    {
+      "id": "screen",
+      "en": "Enhanced screen space",
+      "nl": "Schermruimte met diepte"
+    },
+    {
+      "id": "hybrid",
+      "en": "Hybrid · world + screen",
+      "nl": "Hybride · wereld en scherm"
+    },
+    {
+      "id": "software",
+      "en": "Software tracing · BVH",
+      "nl": "Softwaretracering · BVH"
+    }
+  ],
+  "passes": [
+    {
+      "id": "look",
+      "en": "GLSL look",
+      "nl": "GLSL-stijl",
+      "requires": [
+        "scene.sdr"
+      ],
+      "help": {
+        "en": "Run the three project sources on the original image, before all other passes.",
+        "nl": "Voer de drie bronbestanden uit op het originele beeld, vóór de andere stappen."
+      },
+      "preview": "colour"
+    },
+    {
+      "id": "lights",
+      "en": "Local lights",
+      "nl": "Lokale lichten",
+      "requires": [
+        "depth",
+        "lightgrid.v2"
+      ],
+      "help": {
+        "en": "Add surface lighting from registered lights using depth and reconstructed normals. Requires Enhanced screen space.",
+        "nl": "Gebruik echte lichtbronnen met diepte en berekende normalen. Vereist schermruimte met diepte."
+      },
+      "preview": "native"
+    },
+    {
+      "id": "bloom",
+      "en": "Multiscale glow",
+      "nl": "Meerlagige gloed",
+      "requires": [
+        "rgba16f.render",
+        "rgba16f.linear"
+      ],
+      "help": {
+        "en": "Blur bright pixels at half and quarter resolution in linear light and blend them back.",
+        "nl": "Verzacht helder licht op halve en kwartresolutie in lineaire kleuren en meng het weer in het beeld."
+      },
+      "preview": "colour"
+    },
+    {
+      "id": "grade",
+      "en": "Colour grade",
+      "nl": "Kleurcorrectie",
+      "preview": "colour",
+      "requires": [
+        "scene.sdr"
+      ],
+      "help": {
+        "en": "Adjust the current SDR image in linear light. Defaults preserve the source. Clipped detail cannot be recovered.",
+        "nl": "Pas het SDR-beeld aan in lineair licht. De standaardwaarden behouden het bronbeeld. Uitgebeten detail blijft verloren."
+      }
+    },
+    {
+      "id": "lens",
+      "en": "Lens effects",
+      "nl": "Lenseffecten",
+      "preview": "colour",
+      "requires": [
+        "scene.sdr"
+      ],
+      "help": {
+        "en": "Add light spread, grain or lens distortion. For distortion, start at 100% overall strength to avoid double edges.",
+        "nl": "Voeg lichtspreiding, korrel of lensvervorming toe. Begin bij vervorming met 100% totale sterkte om dubbele randen te voorkomen."
+      }
+    },
+    {
+      "id": "material",
+      "en": "Surface materials",
+      "nl": "Oppervlaktematerialen",
+      "preview": "native",
+      "requires": [
+        "material.atlas"
+      ],
+      "help": {
+        "en": "Shade authored single-layer or paired palette atlases on geometry, before screen effects. Unmapped and luma-only surfaces keep their native response.",
+        "nl": "Bewerk enkelvoudige of gekoppelde materiaalatlassen op de geometrie vóór de schermeffecten. Vlakken zonder atlas of met alleen luminantie blijven ongewijzigd."
+      }
+    },
+    {
+      "id": "occlusion",
+      "en": "Ambient occlusion",
+      "nl": "Omgevingsschaduw",
+      "preview": "native",
+      "requires": [
+        "scene.sdr",
+        "depth"
+      ],
+      "help": {
+        "en": "Requires Enhanced screen space. Darken corners using visible depth and reconstructed normals. Use a low strength where shadows are already baked in.",
+        "nl": "Vereist schermruimte met diepte. Verduister hoeken met zichtbare diepte en berekende normalen. Kies een lage sterkte waar al schaduwen in de textures zitten."
+      }
+    },
+    {
+      "id": "reflection",
+      "en": "Screen reflections",
+      "nl": "Schermreflecties",
+      "preview": "native",
+      "requires": [
+        "scene.sdr",
+        "depth"
+      ],
+      "help": {
+        "en": "Reflect visible surfaces with depth and optionally add one diffuse bounce. Rays outside the image contribute nothing. With active world geometry these settings control the SSR buffers and the fallback if world tracing is unavailable.",
+        "nl": "Spiegel zichtbare oppervlakken met diepte en voeg desgewenst één diffuse kaatsing toe. Stralen buiten beeld dragen niets bij. Bij actieve wereldgeometrie gelden deze instellingen voor de SSR-buffers en voor terugval als wereldtracering uitvalt."
+      }
+    },
+    {
+      "id": "atmosphere",
+      "en": "Atmosphere",
+      "nl": "Atmosfeer",
+      "preview": "native",
+      "requires": [
+        "depth",
+        "camera"
+      ],
+      "help": {
+        "en": "Requires Enhanced screen space. Fog follows visible distance and height. Sky changes and clouds start off. Existing level atmospheres take priority.",
+        "nl": "Vereist schermruimte met diepte. Mist volgt de zichtbare afstand en hoogte. Luchtwijzigingen en wolken staan eerst uit. Bestaande levelsferen krijgen voorrang."
+      }
+    },
+    {
+      "id": "water",
+      "en": "Canal water",
+      "nl": "Kanaalwater",
+      "requires": [
+        "scene.sdr",
+        "depth",
+        "canal-mask"
+      ],
+      "help": {
+        "en": "Requires a depth-enabled technique. Venice uses the canal mask. Holland checks the upper and lower water contours separately. Other surfaces keep their original result.",
+        "nl": "Vereist diepte. Venetië gebruikt het kanaalmasker. Holland controleert beide waterniveaus apart. Andere oppervlakken behouden hun uiterlijk."
+      },
+      "preview": "native"
+    },
+    {
+      "id": "world",
+      "en": "World lighting",
+      "nl": "Wereldbelichting",
+      "preview": "native",
+      "requires": [
+        "scene.sdr",
+        "depth",
+        "world.bvh",
+        "rgba16f.render",
+        "rgba16f.linear"
+      ],
+      "help": {
+        "en": "Choose Hybrid or Software tracing. Rays can hit loaded geometry behind the camera. The local tree holds 16,384 opaque triangles. Cutouts, unloaded areas and some deformations are excluded.",
+        "nl": "Kies Hybride of Softwaretracering. Stralen kunnen geladen objecten achter de camera raken. De lokale boom bevat hoogstens 16.384 ondoorzichtige driehoeken. Uitgesneden vormen, ongeladen gebieden en sommige vervormingen vallen weg."
+      }
+    },
+    {
+      "id": "adapt",
+      "en": "Eye adaptation",
+      "nl": "Oogadaptatie",
+      "help": {
+        "en": "Meter the centre of the current SDR frame in 16 brightness ranges. Uses a filtered 1-pixel exposure history.",
+        "nl": "Meet de helderheid in 16 klassen en pas de belichting geleidelijk aan. Het bronbeeld is SDR."
+      },
+      "preview": "native",
+      "requires": [
+        "scene.sdr",
+        "rgba16f.render",
+        "history"
+      ]
+    },
+    {
+      "id": "focus",
+      "en": "Lens focus",
+      "nl": "Scherpstelling",
+      "help": {
+        "en": "Depth-guided defocus with a round aperture. Use a distance in metres or focus on the centre.",
+        "nl": "Gebruik diepte voor onscherpte rond het scherpstelvlak. Kies een afstand in meter of stel automatisch scherp in het midden."
+      },
+      "preview": "native",
+      "requires": [
+        "depth"
+      ]
+    },
+    {
+      "id": "resolve",
+      "en": "Edge treatment",
+      "nl": "Randverzachting",
+      "help": {
+        "en": "Choose native AA, spatial smoothing or temporal reprojection. TAA runs at the internal resolution. Turn off MSAA and FSR to use it.",
+        "nl": "Kies de ingebouwde AA, ruimtelijke verzachting of temporele herprojectie. TAA werkt op de interne resolutie. Zet MSAA en FSR uit om TAA te gebruiken."
+      },
+      "preview": "native",
+      "requires": [
+        "scene.sdr"
+      ]
+    }
+  ],
+  "debug": [
+    {
+      "id": "final",
+      "en": "Final image",
+      "nl": "Eindbeeld"
+    },
+    {
+      "id": "scene",
+      "en": "Original colour",
+      "nl": "Oorspronkelijke kleur"
+    },
+    {
+      "id": "depth",
+      "en": "View distance",
+      "nl": "Kijkafstand"
+    },
+    {
+      "id": "normals",
+      "en": "Reconstructed normals",
+      "nl": "Berekende normalen"
+    },
+    {
+      "id": "tiles",
+      "en": "Lights per tile",
+      "nl": "Lichten per tegel"
+    },
+    {
+      "id": "lights",
+      "en": "Local irradiance",
+      "nl": "Invallend licht"
+    },
+    {
+      "id": "diffuse",
+      "en": "Diffuse lighting",
+      "nl": "Diffuus licht"
+    },
+    {
+      "id": "specular",
+      "en": "Specular lighting",
+      "nl": "Glanslicht"
+    },
+    {
+      "id": "threshold",
+      "en": "Bright pixels",
+      "nl": "Heldere pixels"
+    },
+    {
+      "id": "blur",
+      "en": "Half-size blur",
+      "nl": "Halve resolutie"
+    },
+    {
+      "id": "wide",
+      "en": "Wide blur",
+      "nl": "Brede vervaging"
+    },
+    {
+      "id": "aoRaw",
+      "en": "Unfiltered visibility",
+      "nl": "Zichtbaarheid zonder filter"
+    },
+    {
+      "id": "aoFiltered",
+      "en": "Filtered visibility",
+      "nl": "Gefilterde zichtbaarheid"
+    },
+    {
+      "id": "ssrSpecular",
+      "en": "Reflected light",
+      "nl": "Gespiegeld licht"
+    },
+    {
+      "id": "ssrConfidence",
+      "en": "Reflection confidence",
+      "nl": "Betrouwbaarheid van reflecties"
+    },
+    {
+      "id": "ssrDiffuse",
+      "en": "Diffuse bounce",
+      "nl": "Diffuse lichtkaatsing"
+    },
+    {
+      "id": "airFog",
+      "en": "Fog opacity",
+      "nl": "Mistdekking"
+    },
+    {
+      "id": "airClouds",
+      "en": "Cloud opacity",
+      "nl": "Wolkendekking"
+    },
+    {
+      "id": "waterMask",
+      "en": "Canal mask",
+      "nl": "Kanaalmasker"
+    },
+    {
+      "id": "worldDiffuse",
+      "en": "World indirect light",
+      "nl": "Indirect wereldlicht"
+    },
+    {
+      "id": "worldSpecular",
+      "en": "World reflections",
+      "nl": "Wereldreflecties"
+    },
+    {
+      "id": "worldConfidence",
+      "en": "Hit confidence",
+      "nl": "Betrouwbaarheid van treffers"
+    },
+    {
+      "id": "worldBudget",
+      "en": "Incomplete rays",
+      "nl": "Onvolledige stralen"
+    },
+    {
+      "id": "blurSize",
+      "en": "Defocus radius",
+      "nl": "Onscherptestraal"
+    },
+    {
+      "id": "meter",
+      "en": "Adapted exposure",
+      "nl": "Aangepaste belichting"
+    },
+    {
+      "id": "motion",
+      "en": "Camera motion",
+      "nl": "Camerabeweging"
+    },
+    {
+      "id": "history",
+      "en": "History acceptance",
+      "nl": "Aanvaarde historiek"
+    },
+    {
+      "id": "edges",
+      "en": "Edges",
+      "nl": "Randen"
+    }
+  ],
+  "params": [
+    {
+      "id": "threshold",
+      "en": "Threshold",
+      "nl": "Drempel",
+      "min": 0,
+      "max": 1,
+      "default": 0.45,
+      "step": 0.01,
+      "unit": "linear",
+      "group": "bloom",
+      "help": {
+        "en": "Linear luminance to pick out.",
+        "nl": "Helderheid in lineair licht."
+      }
+    },
+    {
+      "id": "knee",
+      "en": "Transition",
+      "nl": "Overgang",
+      "min": 0.01,
+      "max": 0.3,
+      "default": 0.08,
+      "step": 0.01,
+      "unit": "linear",
+      "group": "bloom",
+      "help": {
+        "en": "Soften the threshold near light sources.",
+        "nl": "Maak de overgang bij lichtbronnen zachter."
+      }
+    },
+    {
+      "id": "radius",
+      "en": "Blur radius",
+      "nl": "Vervagingsstraal",
+      "min": 1,
+      "max": 12,
+      "default": 4,
+      "step": 0.5,
+      "unit": "px",
+      "group": "bloom",
+      "help": {
+        "en": "Blur radius at the narrower scale in source pixels.",
+        "nl": "Straal van de smalle gloed in bronpixels."
+      }
+    },
+    {
+      "id": "amount",
+      "en": "Amount",
+      "nl": "Hoeveelheid",
+      "min": 0,
+      "max": 2,
+      "default": 0.4,
+      "step": 0.05,
+      "unit": "×",
+      "group": "bloom",
+      "help": {
+        "en": "Intensity of both bloom scales.",
+        "nl": "Sterkte van de twee lagen gloed."
+      }
+    },
+    {
+      "id": "power",
+      "en": "Diffuse strength",
+      "nl": "Diffuse sterkte",
+      "min": 0,
+      "max": 2,
+      "default": 0.65,
+      "step": 0.05,
+      "unit": "×",
+      "group": "lights",
+      "help": {
+        "en": "Additional energy from local lights. Zero preserves the original diffuse result.",
+        "nl": "Extra licht uit lokale bronnen. Op nul blijft de diffuse kleur behouden."
+      }
+    },
+    {
+      "id": "specular",
+      "en": "Specular strength",
+      "nl": "Glanssterkte",
+      "min": 0,
+      "max": 1,
+      "default": 0.15,
+      "step": 0.01,
+      "unit": "×",
+      "group": "lights",
+      "help": {
+        "en": "Screen-space highlights from local light directions.",
+        "nl": "Glans op basis van lokale lichtrichting en schermdiepte."
+      }
+    },
+    {
+      "id": "scatter",
+      "en": "Scattering",
+      "nl": "Verstrooiing",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "lights",
+      "help": {
+        "en": "Approximate light scattering along the view ray inside a lamp radius.",
+        "nl": "Benader verstrooiing langs de kijklijn binnen het bereik van een lamp."
+      }
+    },
+    {
+      "id": "contact",
+      "en": "Contact shadow",
+      "nl": "Contactschaduw",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "lights",
+      "help": {
+        "en": "Trace short occluders in visible depth for selected nearby lights.",
+        "nl": "Zoek in de zichtbare diepte naar hindernissen voor de dichtstbijzijnde lichten."
+      }
+    },
+    {
+      "id": "gradeExposure",
+      "en": "Exposure (EV)",
+      "nl": "Belichting (EV)",
+      "min": -3,
+      "max": 3,
+      "default": 0,
+      "step": 0.05,
+      "unit": "EV",
+      "group": "grade",
+      "help": {
+        "en": "One extra stop doubles the light before tone mapping.",
+        "nl": "Eén stop extra verdubbelt het licht vóór de tooncurve."
+      }
+    },
+    {
+      "id": "gradeTemperature",
+      "en": "Warmth",
+      "nl": "Warmte",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Shift white balance from cool blue to warm amber.",
+        "nl": "Verschuif de witbalans van koel blauw naar warm amber."
+      }
+    },
+    {
+      "id": "gradeTint",
+      "en": "White tint",
+      "nl": "Wittint",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Balance a green cast against magenta.",
+        "nl": "Corrigeer een kleurzweem tussen groen en magenta."
+      }
+    },
+    {
+      "id": "gradeLift",
+      "en": "Black lift",
+      "nl": "Zwartniveau",
+      "min": -0.04,
+      "max": 0.04,
+      "default": 0,
+      "step": 0.001,
+      "unit": "linear",
+      "group": "grade",
+      "help": {
+        "en": "Set the black level. Small positive values lift darks.",
+        "nl": "Stel het zwartniveau in. Kleine positieve waarden maken donkere tinten lichter."
+      }
+    },
+    {
+      "id": "gradeGamma",
+      "en": "Midtone gamma",
+      "nl": "Gamma middentonen",
+      "min": 0.5,
+      "max": 2,
+      "default": 1,
+      "step": 0.01,
+      "unit": "×",
+      "group": "grade",
+      "help": {
+        "en": "Larger values brighten midtones while retaining black and white.",
+        "nl": "Hogere waarden verhelderen middentonen met behoud van zwart en wit."
+      }
+    },
+    {
+      "id": "gradeGain",
+      "en": "Gain",
+      "nl": "Versterking",
+      "min": 0,
+      "max": 2,
+      "default": 1,
+      "step": 0.01,
+      "unit": "×",
+      "group": "grade",
+      "help": {
+        "en": "Scale the linear RGB channels together after black lift.",
+        "nl": "Vermenigvuldig de lineaire kleurkanalen na de zwartcorrectie."
+      }
+    },
+    {
+      "id": "gradeRecover",
+      "en": "Shadow recovery",
+      "nl": "Schaduwherstel",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Open dark areas without lifting pure black.",
+        "nl": "Maak donkere delen beter leesbaar en houd zuiver zwart intact."
+      }
+    },
+    {
+      "id": "gradeShoulder",
+      "en": "Highlight roll-off",
+      "nl": "Lichtafvlakking",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Ease strong highlights into white while retaining their hue.",
+        "nl": "Verzacht felle lichtpunten richting wit met behoud van de tint."
+      }
+    },
+    {
+      "id": "gradeContrast",
+      "en": "Contrast",
+      "nl": "Contrast",
+      "min": 0.5,
+      "max": 1.5,
+      "default": 1,
+      "step": 0.01,
+      "unit": "×",
+      "group": "grade",
+      "help": {
+        "en": "Adjust brightness contrast around 18% linear grey.",
+        "nl": "Regel het contrast rond 18% lineair grijs."
+      }
+    },
+    {
+      "id": "gradeSaturation",
+      "en": "Saturation",
+      "nl": "Verzadiging",
+      "min": 0,
+      "max": 2,
+      "default": 1,
+      "step": 0.01,
+      "unit": "×",
+      "group": "grade",
+      "help": {
+        "en": "Scale colour relative to luminance. Zero produces greyscale.",
+        "nl": "Regel de kleursterkte rond de helderheid. Nul geeft grijstinten."
+      }
+    },
+    {
+      "id": "gradeVibrance",
+      "en": "Vibrance",
+      "nl": "Levendigheid",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Adjust muted colours more than vivid ones.",
+        "nl": "Pas zachte kleuren sterker aan dan felle."
+      }
+    },
+    {
+      "id": "gradeCurve",
+      "en": "Tone curve",
+      "nl": "Tooncurve",
+      "min": 0,
+      "max": 4,
+      "default": 0,
+      "step": 1,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Choose a display curve. ACES and AgX options are creative approximations for SDR.",
+        "nl": "Kies een tooncurve. De ACES- en AgX-stijlen zijn creatieve benaderingen voor SDR."
+      },
+      "choices": [
+        {
+          "id": 0,
+          "en": "Off",
+          "nl": "Uit"
+        },
+        {
+          "id": 1,
+          "en": "Reinhard",
+          "nl": "Reinhard"
+        },
+        {
+          "id": 2,
+          "en": "Filmic",
+          "nl": "Filmisch"
+        },
+        {
+          "id": 3,
+          "en": "ACES-inspired",
+          "nl": "ACES-stijl"
+        },
+        {
+          "id": 4,
+          "en": "AgX-inspired",
+          "nl": "AgX-stijl"
+        }
+      ]
+    },
+    {
+      "id": "gradeShadows",
+      "en": "Shadow tint",
+      "nl": "Schaduwtint",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Tint only the shadows from cool teal to warm amber.",
+        "nl": "Geef alleen schaduwen een tint van koel blauwgroen tot warm amber."
+      }
+    },
+    {
+      "id": "gradeHighlights",
+      "en": "Light tint",
+      "nl": "Lichttint",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Tint only highlights from cool teal to warm amber.",
+        "nl": "Kleur alleen lichte delen van koel blauwgroen tot warm amber."
+      }
+    },
+    {
+      "id": "gradeLocal",
+      "en": "Local contrast",
+      "nl": "Lokaal contrast",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Soften or reinforce nearby tone changes. Strong contours are protected.",
+        "nl": "Verzacht of versterk lokale toonverschillen. Sterke contouren blijven beschermd."
+      }
+    },
+    {
+      "id": "gradeSharpen",
+      "en": "Adaptive sharpness",
+      "nl": "Adaptieve scherpte",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Enhance fine detail within the local range to limit halos.",
+        "nl": "Versterk fijne details binnen het lokale toonbereik om randen te beschermen."
+      }
+    },
+    {
+      "id": "gradeDeband",
+      "en": "Smooth gradients",
+      "nl": "Egale verlopen",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Blend neighbouring pixels only across shallow gradients.",
+        "nl": "Meng naburige pixels alleen bij kleine kleurverschillen."
+      }
+    },
+    {
+      "id": "gradeDither",
+      "en": "Blue-noise dither",
+      "nl": "Blauwe ruis",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Apply a fixed blue-noise pattern near the final 8-bit quantisation step.",
+        "nl": "Gebruik een vast patroon van blauwe ruis bij de laatste stap naar 8-bit kleur."
+      }
+    },
+    {
+      "id": "gradeGamut",
+      "en": "Gamut compression",
+      "nl": "Kleurbereik",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "grade",
+      "help": {
+        "en": "Pull out-of-range colours toward equal luminance grey before clipping.",
+        "nl": "Trek kleuren buiten het bereik naar grijs met dezelfde helderheid vóór begrenzing."
+      }
+    },
+    {
+      "id": "lensDistortion",
+      "en": "Distortion",
+      "nl": "Vervorming",
+      "min": -0.2,
+      "max": 0.2,
+      "default": 0,
+      "step": 0.005,
+      "unit": "",
+      "group": "lens",
+      "help": {
+        "en": "Bend the image around the centre. Set overall strength to 100% and adjust distortion here. Lower strength blends the shifted edges with the original.",
+        "nl": "Buig het beeld rond het midden. Zet de totale sterkte op 100% en regel de vervorming hier. Lagere sterkte mengt de verschoven randen met het origineel."
+      }
+    },
+    {
+      "id": "lensDispersion",
+      "en": "Dispersion (px)",
+      "nl": "Kleurschifting (px)",
+      "min": 0,
+      "max": 4,
+      "default": 0,
+      "step": 0.05,
+      "unit": "px",
+      "group": "lens",
+      "help": {
+        "en": "Separate red and blue toward the corners by this many source pixels per side.",
+        "nl": "Verschuif rood en blauw bij de hoeken met dit aantal bronpixels per kant."
+      }
+    },
+    {
+      "id": "lensVignette",
+      "en": "Vignette",
+      "nl": "Vignet",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "lens",
+      "help": {
+        "en": "Darken the edges gradually, keeping the centre untouched.",
+        "nl": "Maak beeldranden geleidelijk donkerder en houd het midden ongewijzigd."
+      }
+    },
+    {
+      "id": "lensGrain",
+      "en": "Film grain",
+      "nl": "Filmkorrel",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "lens",
+      "help": {
+        "en": "Add fine monochrome grain to the midtones.",
+        "nl": "Voeg fijne monochrome korrel toe aan de middentonen."
+      }
+    },
+    {
+      "id": "lensHalation",
+      "en": "Warm halation",
+      "nl": "Warme lichtkrans",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "lens",
+      "help": {
+        "en": "Diffuse a warm fringe just outside highlights.",
+        "nl": "Verspreid warm licht net buiten felle delen."
+      }
+    },
+    {
+      "id": "lensDiffusion",
+      "en": "Light diffusion",
+      "nl": "Lichtspreiding",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "lens",
+      "help": {
+        "en": "Spread the original colour of nearby highlights.",
+        "nl": "Verspreid de eigen kleur van nabije lichtpunten."
+      }
+    },
+    {
+      "id": "lensStreak",
+      "en": "Horizontal streaks",
+      "nl": "Horizontale strepen",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "lens",
+      "help": {
+        "en": "Stretch bright reflections horizontally for an anamorphic effect.",
+        "nl": "Rek felle reflecties horizontaal uit voor een anamorf effect."
+      }
+    },
+    {
+      "id": "lensGhost",
+      "en": "Lens flare",
+      "nl": "Lensreflectie",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "",
+      "group": "lens",
+      "help": {
+        "en": "Mirror a faint, softened copy of highlights across the optical centre.",
+        "nl": "Spiegel een zachte, zwakke kopie van lichtpunten rond het optische midden."
+      }
+    },
+    {
+      "id": "lensGrainRate",
+      "en": "Grain rate (Hz)",
+      "nl": "Korreltempo (Hz)",
+      "min": 0,
+      "max": 30,
+      "default": 0,
+      "step": 1,
+      "unit": "Hz",
+      "group": "lens",
+      "help": {
+        "en": "With film grain enabled, change the seed at this rate. Zero freezes the pattern.",
+        "nl": "Laat de filmkorrel zo vaak per seconde veranderen. Nul zet het patroon vast."
+      }
+    },
+    {
+      "id": "lensRadius",
+      "en": "Spread radius (px)",
+      "nl": "Spreiding (px)",
+      "min": 1,
+      "max": 16,
+      "default": 4,
+      "step": 0.25,
+      "unit": "px",
+      "group": "lens",
+      "help": {
+        "en": "Set the reach of diffusion, halation and streaks in source pixels.",
+        "nl": "Stel het bereik van lichtspreiding, lichtkransen en strepen in bronpixels in."
+      }
+    },
+    {
+      "id": "lensThreshold",
+      "en": "Light threshold",
+      "nl": "Lichtdrempel",
+      "min": 0,
+      "max": 1,
+      "default": 0.55,
+      "step": 0.01,
+      "unit": "linear",
+      "group": "lens",
+      "help": {
+        "en": "Set the linear light threshold for diffusion, halation, streaks and flare.",
+        "nl": "Kies de lineaire lichtdrempel voor spreiding, kransen, strepen en lensreflectie."
+      }
+    },
+    {
+      "id": "materialGGX",
+      "en": "GGX energy balance",
+      "nl": "Energiebalans van GGX",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "material",
+      "help": {
+        "en": "Balance diffuse and reflected skylight with Smith visibility and Schlick Fresnel. Requires PBR.",
+        "nl": "Verdeel het hemellicht over diffuse en spiegelende reflectie met Smith en Schlick. Vereist PBR."
+      }
+    },
+    {
+      "id": "materialOren",
+      "en": "Rough diffuse",
+      "nl": "Ruwe diffuse reflectie",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "material",
+      "help": {
+        "en": "Blend in Oren–Nayar diffuse shading using the authored roughness. Requires PBR.",
+        "nl": "Meng diffuse reflectie volgens Oren–Nayar in op basis van de ingestelde ruwheid. Vereist PBR."
+      }
+    },
+    {
+      "id": "materialRelief",
+      "en": "Parallax refinement",
+      "nl": "Fijner reliëf",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "material",
+      "help": {
+        "en": "Refine the height intersection and soften displacement near tile edges. Requires a height map, height scale and parallax.",
+        "nl": "Verfijn het snijpunt met de hoogtekaart en verzacht de verschuiving aan tegelranden. Vereist een hoogtekaart, hoogteschaal en parallax."
+      }
+    },
+    {
+      "id": "materialShadow",
+      "en": "Relief shadow",
+      "nl": "Reliëfschaduw",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "material",
+      "help": {
+        "en": "Refine the horizon shadow in the height field. Requires height, parallax and PBR. Paired palettes follow their local light or the selected sky direction.",
+        "nl": "Verfijn de schaduw in het reliëf. Vereist hoogte, parallax en PBR. Gekoppelde paletten volgen de plaatselijke lamp of de ingestelde lichtrichting."
+      }
+    },
+    {
+      "id": "materialSpecular",
+      "en": "Specular mask",
+      "nl": "Glansmasker",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "material",
+      "help": {
+        "en": "Use the ORM tile's alpha to reduce dielectric reflectance. White retains the original response. Requires PBR.",
+        "nl": "Gebruik het alfakanaal van de ORM-tegel om glans op niet-metalen te verminderen. Wit behoudt de oorspronkelijke glans. Vereist PBR."
+      }
+    },
+    {
+      "id": "aoMethod",
+      "en": "Occlusion method",
+      "nl": "Schaduwmethode",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "step": 1,
+      "unit": "",
+      "group": "occlusion",
+      "choices": [
+        {
+          "id": 0,
+          "en": "SSAO · samples",
+          "nl": "SSAO · meetpunten"
+        },
+        {
+          "id": 1,
+          "en": "GTAO · horizons",
+          "nl": "GTAO · horizonten"
+        }
+      ],
+      "help": {
+        "en": "SSAO samples nearby geometry. GTAO integrates the visible angles between depth horizons.",
+        "nl": "SSAO meet nabije geometrie. GTAO integreert de zichtbare hoeken tussen dieptehorizonten."
+      }
+    },
+    {
+      "id": "aoRadius",
+      "en": "Occlusion radius",
+      "nl": "Schaduwstraal",
+      "min": 5,
+      "max": 240,
+      "default": 72,
+      "step": 1,
+      "unit": "cm",
+      "group": "occlusion",
+      "help": {
+        "en": "Maximum distance to geometry that can darken a corner.",
+        "nl": "Maximale afstand tot geometrie die een hoek kan verduisteren."
+      }
+    },
+    {
+      "id": "aoStrength",
+      "en": "Occlusion strength",
+      "nl": "Schaduwsterkte",
+      "min": 0,
+      "max": 1,
+      "default": 0.55,
+      "step": 0.01,
+      "unit": "×",
+      "group": "occlusion",
+      "help": {
+        "en": "Scale darkening once in linear light. Zero keeps the current colour.",
+        "nl": "Schaal de verduistering één keer in lineair licht. Nul behoudt de huidige kleur."
+      }
+    },
+    {
+      "id": "aoBias",
+      "en": "Surface bias",
+      "nl": "Oppervlaktedrempel",
+      "min": 0,
+      "max": 0.35,
+      "default": 0.06,
+      "step": 0.01,
+      "unit": "",
+      "group": "occlusion",
+      "help": {
+        "en": "Ignore shallow angles to prevent a nearly flat surface from shadowing itself.",
+        "nl": "Negeer kleine hoeken om te voorkomen dat een bijna vlak oppervlak zichzelf beschaduwt."
+      }
+    },
+    {
+      "id": "aoFilter",
+      "en": "Edge-aware filter",
+      "nl": "Randbewust filter",
+      "min": 0,
+      "max": 1,
+      "default": 0.8,
+      "step": 0.01,
+      "unit": "×",
+      "group": "occlusion",
+      "help": {
+        "en": "Smooth visibility only across neighbours with matching depth and normals.",
+        "nl": "Verzacht de zichtbaarheid alleen tussen naburige pixels met passende diepte en normalen."
+      }
+    },
+    {
+      "id": "ssrStrength",
+      "en": "Reflection strength",
+      "nl": "Reflectiesterkte",
+      "min": 0,
+      "max": 1,
+      "default": 0.45,
+      "step": 0.01,
+      "unit": "×",
+      "group": "reflection",
+      "help": {
+        "en": "Control the reflected contribution. A missed ray keeps the current colour.",
+        "nl": "Regel de bijdrage van reflecties. Een gemiste straal behoudt de huidige kleur."
+      }
+    },
+    {
+      "id": "ssrRoughness",
+      "en": "Reflection roughness",
+      "nl": "Ruwheid van reflecties",
+      "min": 0,
+      "max": 1,
+      "default": 0.32,
+      "step": 0.01,
+      "unit": "",
+      "group": "reflection",
+      "help": {
+        "en": "Soften and attenuate reflections globally. This pass has no per-pixel material map.",
+        "nl": "Verzacht en verzwak alle reflecties. Deze stap heeft geen materiaalkaart per pixel."
+      }
+    },
+    {
+      "id": "ssrThickness",
+      "en": "Hit thickness",
+      "nl": "Trefferdikte",
+      "min": 0.5,
+      "max": 60,
+      "default": 12,
+      "step": 0.5,
+      "unit": "cm",
+      "group": "reflection",
+      "help": {
+        "en": "Reject large gaps between a ray and the visible surface. Lower this to reduce reflection leaks.",
+        "nl": "Verwerp grote afstanden tussen een straal en het zichtbare oppervlak. Verlaag dit bij lekkende reflecties."
+      }
+    },
+    {
+      "id": "ssrReach",
+      "en": "Ray length",
+      "nl": "Straallengte",
+      "min": 50,
+      "max": 5000,
+      "default": 1800,
+      "step": 25,
+      "unit": "cm",
+      "group": "reflection",
+      "help": {
+        "en": "Maximum reflected ray distance. The screen boundary and a fixed step limit can shorten it.",
+        "nl": "Maximale afstand voor een gereflecteerde straal. De beeldrand en een vast aantal stappen kunnen die verkorten."
+      }
+    },
+    {
+      "id": "ssrEdge",
+      "en": "Edge fade",
+      "nl": "Vervaging aan de rand",
+      "min": 1,
+      "max": 25,
+      "default": 7,
+      "step": 1,
+      "unit": "%",
+      "group": "reflection",
+      "help": {
+        "en": "Fade hits near the screen edge to avoid stretching silhouettes.",
+        "nl": "Verzwak treffers aan de beeldrand om uitgerekte contouren te voorkomen."
+      }
+    },
+    {
+      "id": "ssrIndirect",
+      "en": "Diffuse bounce",
+      "nl": "Diffuse lichtkaatsing",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "reflection",
+      "help": {
+        "en": "Add one colour bounce from visible surfaces. When active this replaces the look’s legacy bounce for this graph.",
+        "nl": "Voeg één kleurkaatsing van zichtbare oppervlakken toe. Deze optie vervangt de bestaande lichtkaatsing van de stijl in dit schema."
+      }
+    },
+    {
+      "id": "airHaze",
+      "en": "Distance haze",
+      "nl": "Afstandsnevel",
+      "min": 0,
+      "max": 3,
+      "default": 0.18,
+      "step": 0.01,
+      "unit": "τ/100 m",
+      "group": "atmosphere",
+      "help": {
+        "en": "Add uniform optical depth per 100 m of visible terrain. Zero removes this contribution.",
+        "nl": "Voeg een uniforme optische dikte per 100 m zichtbare wereld toe. Nul schakelt deze bijdrage uit."
+      }
+    },
+    {
+      "id": "airFog",
+      "en": "Low fog",
+      "nl": "Lage mist",
+      "min": 0,
+      "max": 6,
+      "default": 0.42,
+      "step": 0.02,
+      "unit": "τ/100 m",
+      "group": "atmosphere",
+      "help": {
+        "en": "Set the fog optical depth at and below the reference height. Density falls exponentially above it.",
+        "nl": "Kies de optische dikte van de mist op en onder de basishoogte. De dichtheid neemt erboven exponentieel af."
+      }
+    },
+    {
+      "id": "airBase",
+      "en": "Fog base",
+      "nl": "Mistbasis",
+      "min": -300,
+      "max": 400,
+      "default": 0,
+      "step": 1,
+      "unit": "m",
+      "group": "atmosphere",
+      "help": {
+        "en": "World height of the dense fog layer. The level origin is zero.",
+        "nl": "Wereldhoogte van de dichte mistlaag. Het nulpunt van het level is de referentie."
+      }
+    },
+    {
+      "id": "airHeight",
+      "en": "Fog falloff height",
+      "nl": "Afnamehoogte",
+      "min": 1,
+      "max": 200,
+      "default": 14,
+      "step": 1,
+      "unit": "m",
+      "group": "atmosphere",
+      "help": {
+        "en": "Each rise by this distance above the base leaves 37% of the previous fog density.",
+        "nl": "Per stap van deze hoogte boven de mistbasis blijft 37% van de vorige dichtheid over."
+      }
+    },
+    {
+      "id": "airStart",
+      "en": "Clear foreground",
+      "nl": "Vrije voorgrond",
+      "min": 0,
+      "max": 200,
+      "default": 4,
+      "step": 0.5,
+      "unit": "m",
+      "group": "atmosphere",
+      "help": {
+        "en": "Keep this distance from the camera free of additional fog and haze.",
+        "nl": "Houd deze afstand vanaf de camera vrij van extra mist en nevel."
+      }
+    },
+    {
+      "id": "airSky",
+      "en": "Sky scattering",
+      "nl": "Luchtverstrooiing",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Blend scattering over pixels with clear depth. Zero preserves the sky. Clouds have their own switch.",
+        "nl": "Meng verstrooiing in pixels zonder geometrie. Nul behoudt de lucht. Wolken hebben een eigen instelling."
+      }
+    },
+    {
+      "id": "airRayleigh",
+      "en": "Rayleigh scattering",
+      "nl": "Rayleighverstrooiing",
+      "min": 0,
+      "max": 3,
+      "default": 1,
+      "step": 0.05,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Scale wavelength-dependent scattering of sky light. Affects the sky and the tint of the directional light.",
+        "nl": "Regel kleurafhankelijke verstrooiing van het hemellicht. Dit beïnvloedt de lucht en de tint van het gerichte licht."
+      }
+    },
+    {
+      "id": "airMie",
+      "en": "Aerosol scattering",
+      "nl": "Aerosolverstrooiing",
+      "min": 0,
+      "max": 3,
+      "default": 0.6,
+      "step": 0.05,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Scale the forward scattering lobe and attenuation from atmospheric particles.",
+        "nl": "Regel voorwaartse verstrooiing en verzwakking van licht door deeltjes in de lucht."
+      }
+    },
+    {
+      "id": "airAzimuth",
+      "en": "Light direction",
+      "nl": "Lichtrichting",
+      "min": -180,
+      "max": 180,
+      "default": -82,
+      "step": 1,
+      "unit": "°",
+      "group": "atmosphere",
+      "help": {
+        "en": "Set the sky light direction in world space. Zero points along +X and 90° along +Y.",
+        "nl": "Kies de richting van het hemellicht in de wereld. Nul wijst langs +X en 90° langs +Y."
+      }
+    },
+    {
+      "id": "airElevation",
+      "en": "Light elevation",
+      "nl": "Hoogtehoek",
+      "min": -12,
+      "max": 90,
+      "default": 25,
+      "step": 1,
+      "unit": "°",
+      "group": "atmosphere",
+      "help": {
+        "en": "Place the light relative to the horizon. Direct light fades below the horizon.",
+        "nl": "Stel de hoek met de horizon in. Onder de horizon neemt het directe licht af."
+      }
+    },
+    {
+      "id": "airLight",
+      "en": "Light source",
+      "nl": "Lichtbron",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 1,
+      "unit": "",
+      "group": "atmosphere",
+      "help": {
+        "en": "Choose daylight or moonlight for sky, shafts and eligible world and water lighting.",
+        "nl": "Kies zon of maan voor de lucht, lichtbundels en ondersteunde wereld- en waterbelichting."
+      },
+      "choices": [
+        {
+          "id": 0,
+          "en": "Sun",
+          "nl": "Zon"
+        },
+        {
+          "id": 1,
+          "en": "Moon",
+          "nl": "Maan"
+        }
+      ]
+    },
+    {
+      "id": "airDisc",
+      "en": "Disc radius",
+      "nl": "Schijfstraal",
+      "min": 0,
+      "max": 4,
+      "default": 0,
+      "step": 0.05,
+      "unit": "°",
+      "group": "atmosphere",
+      "help": {
+        "en": "Show a sun or moon on clear sky when Sky scattering is active. Zero hides the disc.",
+        "nl": "Toon de zon of maan op vrije lucht bij actieve luchtverstrooiing. Nul verbergt de schijf."
+      }
+    },
+    {
+      "id": "cloudCover",
+      "en": "Cloud cover",
+      "nl": "Bewolking",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Raise the fraction of the weather field that forms clouds. Zero disables clouds and their shadows.",
+        "nl": "Vergroot het aandeel van het weerveld waar wolken ontstaan. Nul schakelt wolken en hun schaduwen uit."
+      }
+    },
+    {
+      "id": "cloudDensity",
+      "en": "Cloud optical depth",
+      "nl": "Optische wolkendikte",
+      "min": 0,
+      "max": 8,
+      "default": 2,
+      "step": 0.1,
+      "unit": "τ",
+      "group": "atmosphere",
+      "help": {
+        "en": "Set the vertical optical depth through a completely filled cloud layer.",
+        "nl": "Kies de verticale optische dikte van een volledig gevulde wolkenlaag."
+      }
+    },
+    {
+      "id": "cloudBase",
+      "en": "Cloud base",
+      "nl": "Wolkenbasis",
+      "min": -100,
+      "max": 600,
+      "default": 90,
+      "step": 1,
+      "unit": "m",
+      "group": "atmosphere",
+      "help": {
+        "en": "Set the lower boundary of the moving cloud volume in world space.",
+        "nl": "Kies de ondergrens van het bewegende wolkenvolume in wereldcoördinaten."
+      }
+    },
+    {
+      "id": "cloudThickness",
+      "en": "Cloud layer height",
+      "nl": "Dikte wolkenlaag",
+      "min": 5,
+      "max": 300,
+      "default": 42,
+      "step": 1,
+      "unit": "m",
+      "group": "atmosphere",
+      "help": {
+        "en": "Set the distance from the cloud base to the highest tops. Also scales the cloud shapes.",
+        "nl": "Kies de afstand van de wolkenbasis tot de hoogste toppen. Dit verandert ook de grootte van de wolken."
+      }
+    },
+    {
+      "id": "cloudSpeed",
+      "en": "Wind speed",
+      "nl": "Windsnelheid",
+      "min": 0,
+      "max": 25,
+      "default": 2,
+      "step": 0.25,
+      "unit": "m/s",
+      "group": "atmosphere",
+      "help": {
+        "en": "Move the field in world space. Zero freezes clouds and their projected shadows.",
+        "nl": "Verplaats de wolken in de wereld. Nul zet de wolken en hun schaduwen stil."
+      }
+    },
+    {
+      "id": "cloudHeading",
+      "en": "Wind direction",
+      "nl": "Windrichting",
+      "min": -180,
+      "max": 180,
+      "default": 25,
+      "step": 1,
+      "unit": "°",
+      "group": "atmosphere",
+      "help": {
+        "en": "Wind travels along this direction from +X towards +Y. Cirrus aligns with the wind.",
+        "nl": "De wind waait in deze richting vanaf +X naar +Y. Cirrus volgt de windrichting."
+      }
+    },
+    {
+      "id": "cloudShape",
+      "en": "Cloud type",
+      "nl": "Wolkentype",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 1,
+      "unit": "",
+      "group": "atmosphere",
+      "help": {
+        "en": "Choose billowing cumulus or thin wind-stretched cirrus within the same volume.",
+        "nl": "Kies stapelwolken of dunne, langgerekte sluierwolken in hetzelfde volume."
+      },
+      "choices": [
+        {
+          "id": 0,
+          "en": "Cumulus",
+          "nl": "Stapelwolken"
+        },
+        {
+          "id": 1,
+          "en": "Cirrus",
+          "nl": "Sluierwolken"
+        }
+      ]
+    },
+    {
+      "id": "cloudShadow",
+      "en": "Cloud shadows",
+      "nl": "Wolkenschaduw",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Estimate shadows on visible sun-facing surfaces from the same cloud field. Interior roofs are unknown.",
+        "nl": "Benader schaduw aan de lichtzijde van zichtbare oppervlakken met hetzelfde wolkenveld. Binnenruimtes zijn onbekend."
+      }
+    },
+    {
+      "id": "airLayer",
+      "en": "Existing atmosphere",
+      "nl": "Bestaande sfeer",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 1,
+      "unit": "",
+      "group": "atmosphere",
+      "help": {
+        "en": "Preserve skips this pass when a level atmosphere is active or unknown. Combine explicitly layers both.",
+        "nl": "Behoud slaat deze bewerking over bij een actieve of onbekende levelsfeer. Combineren past beide toe."
+      },
+      "choices": [
+        {
+          "id": 0,
+          "en": "Preserve",
+          "nl": "Behoud"
+        },
+        {
+          "id": 1,
+          "en": "Combine",
+          "nl": "Combineren"
+        }
+      ]
+    },
+    {
+      "id": "airShafts",
+      "en": "Light shafts",
+      "nl": "Lichtbundels",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Scatter light through visible gaps toward an on-screen light. Requires fog or haze and clear sky pixels.",
+        "nl": "Verstrooi licht via zichtbare openingen naar een lichtbron in beeld. Vereist mist of nevel en vrije luchtpixels."
+      }
+    },
+    {
+      "id": "waterReflection",
+      "en": "Reflections",
+      "nl": "Reflecties",
+      "min": 0,
+      "max": 1,
+      "default": 0.8,
+      "step": 0.01,
+      "unit": "×",
+      "group": "water",
+      "help": {
+        "en": "Reflect visible geometry. World reflections may fill gaps left by rays outside the screen.",
+        "nl": "Spiegel zichtbare geometrie. Wereldreflecties kunnen stralen buiten het scherm aanvullen."
+      }
+    },
+    {
+      "id": "waterWaves",
+      "en": "Swell",
+      "nl": "Deining",
+      "min": 0,
+      "max": 2,
+      "default": 0.75,
+      "step": 0.05,
+      "unit": "×",
+      "group": "water",
+      "help": {
+        "en": "Tilt the surface normals with two long waves. Water geometry and collision stay unchanged.",
+        "nl": "Kantel de oppervlaktenormalen met twee lange golven. Geometrie en botsingen blijven gelijk."
+      }
+    },
+    {
+      "id": "waterRipples",
+      "en": "Fine ripples",
+      "nl": "Fijne rimpels",
+      "min": 0,
+      "max": 1,
+      "default": 0.35,
+      "step": 0.01,
+      "unit": "×",
+      "group": "water",
+      "help": {
+        "en": "Add short waves fixed in world space. Fine detail fades before it becomes smaller than a pixel.",
+        "nl": "Voeg korte golven toe op vaste wereldcoördinaten. Details vervagen voordat ze kleiner worden dan één pixel."
+      }
+    },
+    {
+      "id": "waterRain",
+      "en": "Rain rings",
+      "nl": "Regenkringen",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "water",
+      "help": {
+        "en": "Create expanding raindrop rings only on the canal. Dry surfaces and the sky stay unchanged.",
+        "nl": "Laat regendruppels kringen vormen op het kanaal. Droge oppervlakken en de lucht blijven gelijk."
+      }
+    },
+    {
+      "id": "waterRefraction",
+      "en": "Surface distortion",
+      "nl": "Vervorming",
+      "min": 0,
+      "max": 8,
+      "default": 1.5,
+      "step": 0.25,
+      "unit": "px",
+      "group": "water",
+      "help": {
+        "en": "Limit displacement of existing water colour in source pixels. Only wave and rain slopes move samples. No submerged depth is available.",
+        "nl": "Begrens de verschuiving van de waterkleur in bronpixels. Alleen golven en regen verschuiven die kleur. Onderwaterdiepte ontbreekt."
+      }
+    },
+    {
+      "id": "waterFoam",
+      "en": "Edge foam",
+      "nl": "Schuimrand",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "water",
+      "help": {
+        "en": "Brighten water beside visible geometry close to the surface. Hidden shores produce no foam.",
+        "nl": "Maak het water lichter naast zichtbare geometrie vlak boven het oppervlak. Verborgen oevers geven geen schuim."
+      }
+    },
+    {
+      "id": "waterRoughness",
+      "en": "Reflection softness",
+      "nl": "Zachtere reflecties",
+      "min": 0,
+      "max": 1,
+      "default": 0.25,
+      "step": 0.01,
+      "unit": "×",
+      "group": "water",
+      "help": {
+        "en": "Soften valid reflections using nearby samples on the same visible surface. Requires Reflections.",
+        "nl": "Verzacht geldige reflecties met nabije pixels van hetzelfde zichtbare oppervlak. Vereist reflecties."
+      }
+    },
+    {
+      "id": "waterSpeed",
+      "en": "Animation speed",
+      "nl": "Animatiesnelheid",
+      "min": 0,
+      "max": 2,
+      "default": 1,
+      "step": 0.05,
+      "unit": "×",
+      "group": "water",
+      "help": {
+        "en": "Scale wave and rain time. Zero fixes the procedural pattern at its initial phase.",
+        "nl": "Verander de snelheid van golven en regen. Nul zet het patroon vast in de beginstand."
+      }
+    },
+    {
+      "id": "worldDiffuse",
+      "en": "Indirect light",
+      "nl": "Indirect licht",
+      "min": 0,
+      "max": 1,
+      "default": 0.22,
+      "step": 0.01,
+      "unit": "×",
+      "group": "world",
+      "help": {
+        "en": "Add one diffuse bounce and sample emissive surfaces. Keep the gain low where lighting is already baked into the scene.",
+        "nl": "Voeg één diffuse weerkaatsing toe en bemonster lichtgevende vlakken. Houd deze waarde laag als het licht al in de scène is verwerkt."
+      }
+    },
+    {
+      "id": "worldSpecular",
+      "en": "Reflections",
+      "nl": "Reflecties",
+      "min": 0,
+      "max": 1,
+      "default": 0.2,
+      "step": 0.01,
+      "unit": "×",
+      "group": "world",
+      "help": {
+        "en": "Trace reflected rays up to 30 m. Behind the camera, colour is estimated from source textures and vertex lighting.",
+        "nl": "Volg spiegelstralen tot 30 m. Achter de camera wordt de kleur geschat uit de oorspronkelijke texturen en de belichting op de hoekpunten."
+      }
+    },
+    {
+      "id": "worldRoughness",
+      "en": "Reflection roughness",
+      "nl": "Ruwheid van reflecties",
+      "min": 0,
+      "max": 1,
+      "default": 0.32,
+      "step": 0.01,
+      "unit": "×",
+      "group": "world",
+      "help": {
+        "en": "Spread reflected rays using GGX. This value applies to all receivers. Rough reflections may look grainy.",
+        "nl": "Spreid spiegelstralen met GGX. Deze waarde geldt voor alle ontvangende vlakken. Ruwe reflecties kunnen korrelig ogen."
+      }
+    },
+    {
+      "id": "adaptKey",
+      "en": "Target grey",
+      "nl": "Doelgrijs",
+      "min": 0.04,
+      "max": 0.5,
+      "default": 0.18,
+      "step": 0.01,
+      "unit": "linear",
+      "group": "adapt",
+      "help": {
+        "en": "Desired linear luminance for the middle range.",
+        "nl": "Gewenste lineaire helderheid van de middentonen."
+      }
+    },
+    {
+      "id": "adaptLimit",
+      "en": "Maximum change",
+      "nl": "Maximumverschil",
+      "min": 0,
+      "max": 4,
+      "default": 1.5,
+      "step": 0.1,
+      "unit": "EV",
+      "group": "adapt",
+      "help": {
+        "en": "Bound the exposure change either side of the original.",
+        "nl": "Beperk de stijging en daling tegenover het originele beeld."
+      }
+    },
+    {
+      "id": "adaptUp",
+      "en": "Brighten",
+      "nl": "Lichter maken",
+      "min": 0.1,
+      "max": 8,
+      "default": 1.2,
+      "step": 0.1,
+      "unit": "/s",
+      "group": "adapt",
+      "help": {
+        "en": "Rate when entering a darker space.",
+        "nl": "Snelheid bij de overgang naar een donkere ruimte."
+      }
+    },
+    {
+      "id": "adaptDown",
+      "en": "Darken",
+      "nl": "Donkerder maken",
+      "min": 0.1,
+      "max": 8,
+      "default": 3,
+      "step": 0.1,
+      "unit": "/s",
+      "group": "adapt",
+      "help": {
+        "en": "Rate when leaving a dark space.",
+        "nl": "Snelheid bij het verlaten van een donkere ruimte."
+      }
+    },
+    {
+      "id": "focusDistance",
+      "en": "Focus distance",
+      "nl": "Scherpstelafstand",
+      "min": 0.5,
+      "max": 100,
+      "default": 10,
+      "step": 0.5,
+      "unit": "m",
+      "group": "focus",
+      "help": {
+        "en": "Distance from the camera to the sharp plane.",
+        "nl": "Afstand van de camera tot het scherpe vlak."
+      }
+    },
+    {
+      "id": "focusAuto",
+      "en": "Centre focus",
+      "nl": "Automatisch midden",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 1,
+      "unit": "",
+      "group": "focus",
+      "help": {
+        "en": "Prefer the centre depth if valid.",
+        "nl": "Gebruik de diepte in het midden, indien beschikbaar."
+      },
+      "choices": [
+        {
+          "id": 0,
+          "en": "Off",
+          "nl": "Uit"
+        },
+        {
+          "id": 1,
+          "en": "On",
+          "nl": "Aan"
+        }
+      ]
+    },
+    {
+      "id": "focusRange",
+      "en": "In focus",
+      "nl": "Scherp bereik",
+      "min": 0.05,
+      "max": 1,
+      "default": 0.25,
+      "step": 0.05,
+      "unit": "×",
+      "group": "focus",
+      "help": {
+        "en": "Relative depth range that stays sharp.",
+        "nl": "Relatief dieptebereik dat scherp blijft."
+      }
+    },
+    {
+      "id": "focusRadius",
+      "en": "Aperture blur",
+      "nl": "Lensonscherpte",
+      "min": 0,
+      "max": 10,
+      "default": 3,
+      "step": 0.25,
+      "unit": "px",
+      "group": "focus",
+      "help": {
+        "en": "Limit the defocus radius and reject foreground leaks.",
+        "nl": "Beperk de straal en vermijd kleurlekken langs de voorgrond."
+      }
+    },
+    {
+      "id": "aaMode",
+      "en": "Method",
+      "nl": "Methode",
+      "min": 0,
+      "max": 3,
+      "default": 1,
+      "step": 1,
+      "unit": "",
+      "group": "resolve",
+      "help": {
+        "en": "Subpixel AA estimates edge coverage. Temporal AA follows the camera and matched rigid triangles. Unreliable moving regions reject history.",
+        "nl": "Subpixel-AA schat de dekking langs randen. Temporele AA volgt de camera en herkende vaste driehoeken. Onzekere beweging wist de plaatselijke beeldhistoriek."
+      },
+      "choices": [
+        {
+          "id": 0,
+          "en": "Native",
+          "nl": "Origineel"
+        },
+        {
+          "id": 1,
+          "en": "FXAA-inspired",
+          "nl": "FXAA-stijl"
+        },
+        {
+          "id": 2,
+          "en": "Subpixel morphological",
+          "nl": "Morfologisch op subpixelniveau"
+        },
+        {
+          "id": 3,
+          "en": "Temporal",
+          "nl": "Temporeel"
+        }
+      ]
+    },
+    {
+      "id": "aaEdge",
+      "en": "Edge threshold",
+      "nl": "Randdrempel",
+      "min": 0.02,
+      "max": 0.3,
+      "default": 0.1,
+      "step": 0.01,
+      "unit": "sRGB",
+      "group": "resolve",
+      "help": {
+        "en": "Ignore low-contrast detail.",
+        "nl": "Laat details met weinig contrast intact."
+      }
+    },
+    {
+      "id": "aaWeight",
+      "en": "History weight",
+      "nl": "Vorige beelden",
+      "min": 0,
+      "max": 0.95,
+      "default": 0.75,
+      "step": 0.05,
+      "unit": "×",
+      "group": "resolve",
+      "help": {
+        "en": "Trusted previous-frame contribution before disocclusion checks.",
+        "nl": "Gewicht van het vorige beeld vóór de zichtbaarheidscontrole."
+      }
+    },
+    {
+      "id": "aaJitter",
+      "en": "Projection jitter",
+      "nl": "Subpixelvariatie",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 1,
+      "unit": "",
+      "group": "resolve",
+      "help": {
+        "en": "Vary projection at subpixel scale in compatible temporal views.",
+        "nl": "Varieer de projectie met minder dan een pixel bij ondersteunde tijdsfiltering."
+      },
+      "choices": [
+        {
+          "id": 0,
+          "en": "Off",
+          "nl": "Uit"
+        },
+        {
+          "id": 1,
+          "en": "On",
+          "nl": "Aan"
+        }
+      ]
+    },
+    {
+      "id": "aaMotion",
+      "en": "Camera motion blur",
+      "nl": "Cameravervaging",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.05,
+      "unit": "×",
+      "group": "resolve",
+      "help": {
+        "en": "Short depth-checked blur from camera motion only.",
+        "nl": "Korte vervaging op basis van camerabeweging en diepte."
+      }
+    },
+    {
+      "id": "aaDenoise",
+      "en": "Light history",
+      "nl": "Lichthistoriek",
+      "min": 0,
+      "max": 0.9,
+      "default": 0,
+      "step": 0.05,
+      "unit": "×",
+      "group": "resolve",
+      "help": {
+        "en": "Separate histories for traced diffuse, specular and atmosphere.",
+        "nl": "Filter getraceerd diffuus licht, spiegelingen en sfeer met afzonderlijke beelden."
+      }
+    },
+    {
+      "id": "airDrift",
+      "en": "Drifting mist",
+      "nl": "Mistflarden",
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "default": 0,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Vary existing haze or fog in world space, up to the nearest visible surface. Zero keeps the original density.",
+        "nl": "Varieer de bestaande nevel of mist in de wereld, tot aan het eerste zichtbare oppervlak. Nul behoudt de oorspronkelijke dichtheid."
+      }
+    },
+    {
+      "id": "airWind",
+      "en": "Mist speed",
+      "nl": "Mistsnelheid",
+      "min": 0,
+      "max": 3,
+      "step": 0.05,
+      "default": 0.35,
+      "unit": "m/s",
+      "group": "atmosphere",
+      "help": {
+        "en": "Move mist along Wind direction independently of cloud speed. Zero freezes the pattern. Requires Drifting mist.",
+        "nl": "Verplaats de mist volgens de windrichting, onafhankelijk van de wolkensnelheid. Nul zet de mist stil. Vereist mistflarden."
+      }
+    },
+    {
+      "id": "airScale",
+      "en": "Mist scale",
+      "nl": "Grootte mistflarden",
+      "min": 1.5,
+      "max": 18,
+      "step": 0.5,
+      "default": 6,
+      "unit": "m",
+      "group": "atmosphere",
+      "help": {
+        "en": "Set the width of the broad mist pattern in metres. Smaller values make finer patches near the camera.",
+        "nl": "Kies de breedte van het mistpatroon in meter. Een lagere waarde geeft fijnere flarden dicht bij de camera."
+      }
+    },
+    {
+      "id": "airLamp",
+      "en": "Lamp light in mist",
+      "nl": "Lamplicht in mist",
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "default": 0,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Scatter active local lights in existing fog or haze. Requires Local lights. Set its Scattering to zero because that control takes priority.",
+        "nl": "Verstrooi licht van actieve lampen in bestaande mist of nevel. Vereist Lokale lichten. Zet Verstrooiing daar op nul, want die instelling krijgt voorrang."
+      }
+    },
+    {
+      "id": "worldRays",
+      "en": "Samples per lobe",
+      "nl": "Monsters per lichtsoort",
+      "min": 0,
+      "max": 2,
+      "default": 0,
+      "step": 1,
+      "unit": "",
+      "group": "world",
+      "help": {
+        "en": "Trace one, two or four diffuse and specular directions per pixel of the indirect buffer.",
+        "nl": "Traceer per pixel van het lichtbeeld één, twee of vier richtingen voor diffuus en spiegelend licht."
+      },
+      "choices": [
+        {
+          "id": 0,
+          "en": "1 ray",
+          "nl": "1 straal"
+        },
+        {
+          "id": 1,
+          "en": "2 rays",
+          "nl": "2 stralen"
+        },
+        {
+          "id": 2,
+          "en": "4 rays",
+          "nl": "4 stralen"
+        }
+      ]
+    },
+    {
+      "id": "worldResolution",
+      "en": "Ray resolution",
+      "nl": "Resolutie van stralen",
+      "min": 0,
+      "max": 2,
+      "default": 0,
+      "step": 1,
+      "unit": "",
+      "group": "world",
+      "help": {
+        "en": "Choose the dimensions of the indirect buffers relative to the rendered scene. The debug output remains full size.",
+        "nl": "Kies de afmetingen van de lichtbeelden ten opzichte van het spelbeeld. De inspectieweergave blijft op volledige grootte."
+      },
+      "choices": [
+        {
+          "id": 0,
+          "en": "Quarter",
+          "nl": "Kwart"
+        },
+        {
+          "id": 1,
+          "en": "Half",
+          "nl": "Half"
+        },
+        {
+          "id": 2,
+          "en": "Two thirds",
+          "nl": "Twee derde"
+        }
+      ]
+    },
+    {
+      "id": "worldSecond",
+      "en": "Second bounce",
+      "nl": "Tweede lichtkaatsing",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "world",
+      "help": {
+        "en": "From the first opaque diffuse hit, trace one more cosine-weighted ray through loaded geometry. Zero disables the extra bounce.",
+        "nl": "Traceer bij een eerste diffuus raakpunt één extra straal door geladen geometrie. Nul schakelt de tweede lichtkaatsing uit."
+      }
+    },
+    {
+      "id": "worldSky",
+      "en": "Sky illumination",
+      "nl": "Licht uit de lucht",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "world",
+      "help": {
+        "en": "Use the selected atmosphere on upward misses. Requires the atmosphere pass, sky strength and an available sky profile.",
+        "nl": "Gebruik de ingestelde lucht voor opwaartse stralen zonder treffer. Vereist een actieve atmosfeer met luchtsterkte."
+      }
+    },
+    {
+      "id": "waterWorld",
+      "en": "Reflections beyond the frame",
+      "nl": "Reflecties buiten beeld",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "water",
+      "help": {
+        "en": "Use the active world tree when a reflection leaves the image. No artificial sky or surface is added when no hit or sky is available.",
+        "nl": "Gebruik de actieve wereldgeometrie voor stralen buiten beeld. Zonder treffer of ingestelde lucht blijft de waterkleur behouden."
+      }
+    },
+    {
+      "id": "waterMedium",
+      "en": "Optical water depth",
+      "nl": "Optische waterdiepte",
+      "min": 0,
+      "max": 8,
+      "default": 0,
+      "step": 0.05,
+      "unit": "m",
+      "group": "water",
+      "help": {
+        "en": "Set an artistic depth for absorption and scattering. The scene only supplies the surface, not the bed.",
+        "nl": "Stel een optische diepte voor absorptie en verstrooiing in. Het spelbeeld toont alleen het wateroppervlak."
+      }
+    },
+    {
+      "id": "waterClarity",
+      "en": "Water scattering",
+      "nl": "Verstrooiing in water",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "water",
+      "help": {
+        "en": "Diffuse some of the absorbed light through the water. Requires an optical water depth.",
+        "nl": "Laat een deel van het geabsorbeerde licht in het water verstrooien. Vereist optische waterdiepte."
+      }
+    },
+    {
+      "id": "waterCaustics",
+      "en": "Underwater glints",
+      "nl": "Lichtpatronen in water",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "water",
+      "help": {
+        "en": "Animate a stylised caustic pattern within the confirmed water mask. No projection onto objects or the ground.",
+        "nl": "Beweeg een lichtpatroon binnen het bevestigde watermasker. Het wordt alleen in het water getekend."
+      }
+    },
+    {
+      "id": "airLocal",
+      "en": "Fog lighting",
+      "nl": "Mistbelichting",
+      "group": "atmosphere",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "choices": [
+        {
+          "id": 0,
+          "en": "Standard",
+          "nl": "Standaard"
+        },
+        {
+          "id": 1,
+          "en": "Local",
+          "nl": "Lokaal"
+        }
+      ],
+      "help": {
+        "en": "Local protects dark colours and the first four metres. Light shafts need visible sky, fog or haze and a light direction on screen. Set Scattering under Local lights to zero to avoid a separate glow.",
+        "nl": "Lokaal beschermt donkere kleuren en de eerste vier meter. Lichtbundels vereisen zichtbare hemel, mist of nevel en een lichtbron in beeld. Zet Verstrooiing bij Lokale lichten op nul om een aparte gloed te vermijden."
+      }
+    },
+    {
+      "id": "materialScale",
+      "en": "Relief scale",
+      "nl": "Reliëfschaal",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "step": 0.01,
+      "unit": "×",
+      "group": "material",
+      "help": {
+        "en": "Retain a fraction of the material's declared height. Both palette draws use the same displaced UV. The game parallax limit still applies.",
+        "nl": "Gebruik een deel van de opgegeven reliëfhoogte. Beide kleurlagen verschuiven gelijk. De parallaxlimiet van het spel blijft gelden."
+      }
+    },
+    {
+      "id": "materialWet",
+      "en": "Wet stone",
+      "nl": "Natte steen",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "material",
+      "help": {
+        "en": "Darken exposed, upward-facing paired materials and narrow their highlights. Requires PBR. This is an explicit wet-surface override.",
+        "nl": "Maak naar boven gerichte vlakken met gekoppelde materialen donkerder en hun lichtreflectie scherper. Vereist PBR. Deze knop maakt het oppervlak bewust nat."
+      }
+    },
+    {
+      "id": "airKey",
+      "en": "Directional light",
+      "nl": "Gericht licht",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Relight opaque surfaces from the sun or moon. World lighting tests loaded triangles for shadow. A visible sky and a supported world pass are required.",
+        "nl": "Belicht dekkende vlakken vanuit de zon of maan. Wereldbelichting toetst geladen driehoeken op schaduw. Vereist een herkende hemel en actieve wereldbelichting."
+      }
+    },
+    {
+      "id": "airPenumbra",
+      "en": "Shadow softness",
+      "nl": "Zachtheid van schaduw",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Widen the light source for softer shadow edges. Nearby blockers cast sharper shadows. Requires directional light.",
+        "nl": "Vergroot de lichtbron voor zachtere schaduwen. Een voorwerp vlak boven de grond geeft een scherpere rand. Vereist gericht licht."
+      }
+    },
+    {
+      "id": "waterGlints",
+      "en": "Light on ripples",
+      "nl": "Licht op rimpels",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "water",
+      "help": {
+        "en": "Reflect local lights and a visible sun or moon in validated water. Enable Local lights for lamp glints. Roughness spreads highlights across ripples.",
+        "nl": "Weerkaats lokale lampen en een zichtbare zon of maan op herkend water. Schakel Lokale lichten in voor lampreflecties. Ruwheid spreidt de glans over golfjes."
+      }
+    },
+    {
+      "id": "gradeLut",
+      "en": "3D LUT mix",
+      "nl": "3D-LUT mengen",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "step": 0.01,
+      "unit": "×",
+      "group": "grade",
+      "help": {
+        "en": "Blend the project’s 9 × 9 × 9 colour table into graded SDR before dithering. Import a .cube in the grade pass. Zero or no table leaves colours unchanged.",
+        "nl": "Meng de kleurentabel van het project (9 × 9 × 9) met het SDR-beeld vóór dithering. Importeer een .cube bij kleurcorrectie. Nul of een ontbrekende tabel laat de kleuren intact."
+      }
+    },
+    {
+      "id": "airCorona",
+      "en": "Sun and moon glare",
+      "nl": "Gloed van zon en maan",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Local glare around the visible disc. Native sky coverage, roofs and cloud transmission control the source. Zero disables the optics pass.",
+        "nl": "Plaatselijke gloed rond de zichtbare schijf. De originele hemel, daken en bewolking bepalen hoeveel licht doorvalt. Nul schakelt de gloed uit."
+      }
+    },
+    {
+      "id": "cloudRim",
+      "en": "Cloud backlight",
+      "nl": "Tegenlicht op wolken",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Warm rims from forward scattering in sunlit cloud cells. Requires visible volumetric clouds.",
+        "nl": "Warm tegenlicht valt door de randen van verlichte wolken. Vereist zichtbare volumetrische wolken."
+      }
+    },
+    {
+      "id": "airRain",
+      "en": "Rain streaks",
+      "nl": "Regenstrepen",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 0.01,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Windblown drops near the camera. Requires exterior sky and scene triangles in Hybrid or Software mode. Set surface wetness and water rings separately.",
+        "nl": "Wind blaast regendruppels langs de camera. Vereist een buitenlucht en scènegeometrie in de hybride of softwaremodus. Stel natte oppervlakken en waterkringen apart in."
+      }
+    },
+    {
+      "id": "airRainSpeed",
+      "en": "Rain fall speed",
+      "nl": "Valsnelheid regen",
+      "min": 1,
+      "max": 16,
+      "default": 9,
+      "step": 0.1,
+      "unit": "m/s",
+      "group": "atmosphere",
+      "help": {
+        "en": "Fall speed and streak length in metres per second. Cloud speed and heading set the wind.",
+        "nl": "De valsnelheid in meter per seconde bepaalt de lengte van de strepen. De snelheid en richting van de wolken bepalen de wind."
+      }
+    },
+    {
+      "id": "lightOcclusion",
+      "en": "Geometry shadows",
+      "nl": "Geometrieschaduwen",
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "default": 0,
+      "unit": "×",
+      "group": "lights",
+      "help": {
+        "en": "Trace shadows for up to four local lights against the World geometry. Hybrid or Software required. Contact shadow handles unavailable rays and custom sfIrradiance looks.",
+        "nl": "Volg schaduwstralen voor maximaal vier lokale lampen in de wereldgeometrie. Vereist Hybride of Software. Contactschaduw vangt ontbrekende stralen en eigen stijlen met sfIrradiance op."
+      }
+    },
+    {
+      "id": "lightSource",
+      "en": "Source radius",
+      "nl": "Straal lichtbron",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "unit": "cm",
+      "group": "lights",
+      "help": {
+        "en": "Zero casts one sharp shadow ray. Larger sources use four samples on a disc for softer geometry shadows. The range of the light stays the same.",
+        "nl": "Nul geeft één scherpe schaduwstraal. Grotere bronnen gebruiken vier monsters op een schijf voor zachtere geometrieschaduwen. Het lichtbereik blijft gelijk."
+      }
+    },
+    {
+      "id": "airRayRed",
+      "en": "Light shafts · red",
+      "nl": "Lichtbundels · rood",
+      "min": 0,
+      "max": 2,
+      "step": 0.01,
+      "default": 1,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Scale red in sun and moon shafts only. 1 keeps the light source colour.",
+        "nl": "Regel rood in zon- en maanstralen. 1 bewaart de kleur van de lichtbron."
+      }
+    },
+    {
+      "id": "airRayGreen",
+      "en": "Light shafts · green",
+      "nl": "Lichtbundels · groen",
+      "min": 0,
+      "max": 2,
+      "step": 0.01,
+      "default": 1,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Scale green in sun and moon shafts only. 1 keeps the light source colour.",
+        "nl": "Regel groen in zon- en maanstralen. 1 bewaart de kleur van de lichtbron."
+      }
+    },
+    {
+      "id": "airRayBlue",
+      "en": "Light shafts · blue",
+      "nl": "Lichtbundels · blauw",
+      "min": 0,
+      "max": 2,
+      "step": 0.01,
+      "default": 1,
+      "unit": "×",
+      "group": "atmosphere",
+      "help": {
+        "en": "Scale blue in sun and moon shafts only. 1 keeps the light source colour.",
+        "nl": "Regel blauw in zon- en maanstralen. 1 bewaart de kleur van de lichtbron."
+      }
+    }
+  ],
+  "defaults": {
+    "version": 2,
+    "technique": "screen",
+    "passes": [
+      "look",
+      "lights",
+      "bloom"
+    ],
+    "params": {
+      "amount": 0.4,
+      "radius": 4,
+      "power": 0.65,
+      "specular": 0.15
+    },
+    "debug": "final"
+  },
+  "debugPasses": {
+    "tiles": "lights",
+    "lights": "lights",
+    "diffuse": "lights",
+    "specular": "lights",
+    "threshold": "bloom",
+    "blur": "bloom",
+    "wide": "bloom",
+    "aoRaw": "occlusion",
+    "aoFiltered": "occlusion",
+    "ssrSpecular": "reflection",
+    "ssrConfidence": "reflection",
+    "ssrDiffuse": "reflection",
+    "airFog": "atmosphere",
+    "airClouds": "atmosphere",
+    "worldDiffuse": "world",
+    "worldSpecular": "world",
+    "worldConfidence": "world",
+    "worldBudget": "world",
+    "waterMask": "water",
+    "blurSize": "focus",
+    "meter": "adapt",
+    "motion": "resolve",
+    "history": "resolve",
+    "edges": "resolve"
+  },
+  "examples": [
+    {
+      "id": "glow",
+      "en": "Soft glow",
+      "nl": "Zachte gloed",
+      "passes": [
+        "look",
+        "bloom"
+      ],
+      "params": {
+        "threshold": 0.52,
+        "amount": 0.28
+      }
+    },
+    {
+      "id": "lanterns",
+      "en": "Lantern walk",
+      "nl": "Lantaarnwandeling",
+      "passes": [
+        "look",
+        "lights",
+        "bloom"
+      ],
+      "params": {
+        "amount": 0.36,
+        "contact": 0.45,
+        "scatter": 0.12
+      }
+    },
+    {
+      "id": "lagoon",
+      "en": "Lagoon",
+      "nl": "Lagune",
+      "passes": [
+        "look",
+        "water",
+        "lights",
+        "bloom"
+      ],
+      "params": {
+        "waterRain": 0.25,
+        "waterWaves": 0.95,
+        "amount": 0.35
+      }
+    },
+    {
+      "id": "bounce",
+      "en": "World light",
+      "nl": "Wereldlicht",
+      "passes": [
+        "look",
+        "world",
+        "bloom"
+      ],
+      "params": {
+        "worldDiffuse": 0.28,
+        "worldSpecular": 0.22,
+        "amount": 0.25
+      }
+    }
+  ]
+}

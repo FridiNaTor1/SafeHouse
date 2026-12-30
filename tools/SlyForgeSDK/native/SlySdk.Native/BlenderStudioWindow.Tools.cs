@@ -16,17 +16,36 @@ public partial class BlenderStudioWindow
         file.ReadExactly(data);
         return data;
     }
-    private void OpenGlb(object sender,RoutedEventArgs e) => Protect(() =>
+    private void OpenGlb(object sender,RoutedEventArgs e) => ChooseGlb(false);
+    private void ReplaceJetpackBody(object sender,RoutedEventArgs e) => ChooseGlb(true);
+    private void ChooseGlb(bool replaceBody) => Protect(() =>
     {
+        if (replaceBody && !IsJetpack) return;
         var picker = new OpenFileDialog { Filter = "GLB|*.glb",CheckFileExists = true };
         if (picker.ShowDialog(this) != true) return;
-        var bytes = PlayerGlbBuffer.Pack(ReadBounded(picker.FileName,BlenderBackend.MaxGlb));
-        var name = Path.GetFileNameWithoutExtension(picker.FileName);
-        var r = current.Recipe with { Name = name[..Math.Min(name.Length,48)],Clip = -1,Flames = false };
-        Replace(new(bytes,r),true);
+        ImportGlb(picker.FileName,replaceBody);
+    });
+
+    private void ImportGlb(string path, bool replaceBody = false)
+    {
+        var bytes = ReadBounded(path,BlenderBackend.MaxGlb);
+        var next = replaceBody && IsJetpack
+            ? new Draft(bytes,current.Recipe with { Clip = -1, Flames = false },Jetpack:true)
+            : Draft.Model(Path.GetFileNameWithoutExtension(path),bytes);
+        Replace(next,true);
         ViewModel.IsChecked = true;
         TabModel.IsChecked = true;
-        ShowMessage(T("GLB geopend in een bewerkbare kopie.","Opened an editable copy of the GLB."));
+        ShowMessage(next.Jetpack ? T("Jetpackmodel vervangen. Controleer de bevestiging.","Jetpack model replaced. Check the mount.")
+            : T("GLB geopend in een bewerkbare kopie.","Opened an editable copy of the GLB."));
+    }
+
+    private void OpenExample(object sender,RoutedEventArgs e) => SelectTemplate(sender == DemoPro);
+    private void StartShape(object sender,RoutedEventArgs e) => Protect(() =>
+    {
+        if (HasModel || sender is not Button { Tag:string tag, Content:string label } ||
+            !Enum.TryParse<ModelBuilderShape>(tag,out var shape)) return;
+        var model = new ModelBuilderDocument(label,[ModelBuilderDocument.Primitive(shape,label,0)],PreservePartPivots:true);
+        ApplyGeometry(model,null);
     });
 
     private string? Output(string extension)
@@ -56,11 +75,17 @@ public partial class BlenderStudioWindow
     }
     private void SaveGlb(object sender,RoutedEventArgs e) => Protect(() =>
     {
-        if (Output("glb") is { } path) Export(path,current.Glb);
+        if (HasModel && Output("glb") is { } path) ExportGlb(path);
     });
+    private void ExportGlb(string path)
+    {
+        if (!HasModel) return;
+        Export(path,current.Glb);
+        if (!IsJetpack) { saved = current; Buttons(); }
+    }
     private void SaveBlend(object sender,RoutedEventArgs e) => Protect(() =>
     {
-        if (Output("blend") is { } path) _ = Transform(BlenderBackend.Tool.Blend,path);
+        if (HasModel && blender != null && Output("blend") is { } path) _ = Transform(BlenderBackend.Tool.Blend,path);
     });
     private void Command(object sender,RoutedEventArgs e)
     {
@@ -70,7 +95,7 @@ public partial class BlenderStudioWindow
     private void CancelWork(object sender,RoutedEventArgs e) => job?.Cancel();
     private async Task Transform(BlenderBackend.Tool action,string? destination = null)
     {
-        if (job != null || !ready) return;
+        if (job != null || !ready || !HasModel || (action == BlenderBackend.Tool.Pulse && !IsJetpack)) return;
         using var token = new CancellationTokenSource();
         job = token;
         double amount = action switch
@@ -94,15 +119,9 @@ public partial class BlenderStudioWindow
             if (destination != null) { Export(destination,result); return; }
             int index = current.Recipe.Clip;
             if (action == BlenderBackend.Tool.Pulse) index = 0;
-            else if (motion != null)
-            {
-                var animations = GltfModels.ReadAnimation(result);
-                int found = Array.FindIndex(animations.Clips,c => c.Name == motion.Name);
-                if (found >= 0) index = found;
-                else if (animations.Clips.Length > 1)
-                    throw new InvalidDataException(T("Blender heeft een clip hernoemd. Je model blijft ongewijzigd.",
-                        "Blender renamed a clip. The existing model has been preserved."));
-            }
+            else if (animation != null && !KeepsAnimations(current.Glb,animation,result))
+                throw new InvalidDataException(T("Blender heeft een clip, koppeling of sleutel gewijzigd.",
+                    "Blender changed a clip, binding or keyframe."));
             Replace(current with { Glb = result, Recipe = current.Recipe with { Clip = index } });
             if (action is BlenderBackend.Tool.Cube or BlenderBackend.Tool.Pack or BlenderBackend.Tool.Unwrap)
                 ViewUV.IsChecked = true;
@@ -114,7 +133,10 @@ public partial class BlenderStudioWindow
         {
             ShowMessage(T("Geannuleerd. Het model is ongewijzigd.","Cancelled. The model is unchanged."));
         }
-        catch (Exception issue) { ShowMessage(issue.Message,true); }
+        catch (Exception issue)
+        {
+            ShowMessage(T("Model ongewijzigd. ","Model unchanged. ") + issue.Message,true);
+        }
         finally
         {
             Busy.Visibility = Visibility.Collapsed;
@@ -125,23 +147,67 @@ public partial class BlenderStudioWindow
         }
     }
 
+    // Validate every clip even in the rest pose. Keep its ordinal so two clips
+    // with the same display name cannot silently exchange their bindings.
+    internal static bool KeepsAnimations(byte[] source,GltfAnimation before,byte[] result)
+    {
+        var oldNodes = GltfMaterialEdit.ReadDocument(source,out _)["nodes"]?.AsArray();
+        var output = GltfMaterialEdit.ReadDocument(result,out _);
+        var newNodes = output["nodes"]?.AsArray();
+        if (oldNodes == null || newNodes == null || oldNodes.Count != newNodes.Count ||
+            output["animations"]?.AsArray().Count != before.Clips.Length) return false;
+        var after = GltfModels.ReadAnimation(result);
+        for (int i = 0; i < oldNodes.Count; i++)
+            if (oldNodes[i]?["name"]?.GetValue<string>() != newNodes[i]?["name"]?.GetValue<string>() ||
+                before.ParentOf(i) != after.ParentOf(i)) return false;
+        for (int i = 0; i < before.Clips.Length; i++)
+        {
+            var old = before.Clips[i];
+            var next = after.Clips[i];
+            if (old.Error != null || next.Error != null || old.Name != next.Name || old.Duration != next.Duration ||
+                old.Channels.Length != next.Channels.Length) return false;
+            for (int j = 0; j < old.Channels.Length; j++)
+            {
+                var a = old.Channels[j];
+                var b = next.Channels[j];
+                if (a.Node != b.Node || a.Path != b.Path || a.Step != b.Step ||
+                    !a.Times.SequenceEqual(b.Times) || !a.Values.SequenceEqual(b.Values) ||
+                    (a.OriginalValues == null) != (b.OriginalValues == null) ||
+                    a.OriginalValues != null && !a.OriginalValues.SequenceEqual(b.OriginalValues!)) return false;
+            }
+        }
+        return true;
+    }
+
     private void EditGeometry(object sender,RoutedEventArgs e) => Protect(() =>
     {
-        var before = StudioGeometry.Read(current.Glb, current.Recipe.Name,current.Builder);
-        var after = ModelBuilderWindow.EditJetpack(this,before,english);
-        if (after == null || after.Encode().AsSpan().SequenceEqual(before.Encode())) return;
-        var data = StudioGeometry.Apply(current.Glb,before,after);
-        Replace(current with { Glb = data, Builder = after.Encode() },true);
-        ShowMessage(T("Onderdelen toegepast in het ontwerp.","Updated the parts in your design."));
+        var authored = HasModel ? current.EditableSource() : ModelBuilderDocument.Blank(english) with { PreservePartPivots = true };
+        if (authored != null && !string.IsNullOrWhiteSpace(current.Recipe.Name))
+            authored = authored with { Name = current.Recipe.Name };
+        var before = authored ?? StudioGeometry.Read(current.Glb,current.Recipe.Name,current.Builder);
+        var after = ModelBuilderWindow.EditJetpack(this,before,english,jetpack:IsJetpack);
+        if (after == null || after.Parts.Length == 0 || after.Encode().AsSpan().SequenceEqual(before.Encode())) return;
+        ApplyGeometry(after,authored == null ? before : null);
     });
+
+    private void ApplyGeometry(ModelBuilderDocument after, ModelBuilderDocument? imported)
+    {
+        var data = imported == null ? after.BuildGlb() : StudioGeometry.Apply(current.Glb,imported,after);
+        var recipe = IsJetpack ? current.Recipe : current.Recipe with { Name = after.Name[..Math.Min(after.Name.Length,48)] };
+        Replace(current with { Glb = data, Builder = after.Encode(), Recipe = recipe },true);
+        ShowMessage(T("Onderdelen toegepast in het ontwerp.","Updated the parts in your design."));
+    }
+
     private void EditMotion(object sender,RoutedEventArgs e) => Protect(() =>
     {
+        if (!HasModel) return;
         var edited = RigWorkshop.EditAnimation(this,current.Glb,current.Recipe.Name,english,
             brush,current.Recipe.Clip,parts[selected].NodeOrdinal);
         if (edited is not { } change) return;
         Replace(current with { Glb = change.Data, Recipe = current.Recipe with { Clip = change.Clip } });
         TabMotion.IsChecked = true;
         Resume(true);
-        ShowMessage(T("Clip gekoppeld aan de vliegactie.","Animation bound to flight."));
+        ShowMessage(IsJetpack ? T("Clip gekoppeld aan de vliegactie.","Animation bound to flight.")
+            : T("Animatie bijgewerkt.","Animation updated."));
     });
 }

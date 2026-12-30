@@ -34,6 +34,7 @@
 #include <stdexcept>
 #include <cstdio>
 #include <cstdlib>
+#include "inventory_model3.inc"
 void PrintRef(const CRef& ref, std::string* ps);  // bif.cpp (debug)
 
 namespace
@@ -237,6 +238,8 @@ void LoadAloFromBrx(LO* plo, CBinaryInputStream* pbis)
     palo->pglobset = std::make_shared<GLOBSET>();
     const std::size_t ibGlobset = pbis->m_ib;   // (PC: the map editor)
     LoadGlobsetFromBrx(palo->pglobset.get(), palo, pbis);  // the renderer's (glob.cpp), orig LoadGlob(alo+0x80)
+    if (palo->pglobset->fNoDraw && !palo->pglobset->aids.empty())
+        sly3::inventory::Attach(*palo);
     if (g_peditrec) g_peditrec->afield.push_back({palo, EDITFK_Globset, 0, -1, -1, ibGlobset, pbis->m_ib});
     const std::size_t ibSoes = pbis->m_ib;
     // (vt slot 63: extra entries the class adds after the loaded ones; no reads)
@@ -662,6 +665,20 @@ struct INITALOSETTERS
                 r.SetVector(pfn ? pfn(palo) : VelAloPos(palo));
             }
             else r.SetVector(glm::vec3(0.0f));
+            return r;
+        });
+        // Sly 3 EOPID 31, option 65 (slot 39, mapped slot 34). The quarry truck
+        // tests angular speed before anchoring a bomb to its bed.
+        RegisterObjectGetter3(31, [](LO* plo) {
+            CRef r;
+            glm::vec3 spin(0.0f);
+            if (FCidDerivedFrom(plo->Cid(), S3CID(0x30)))
+            {
+                ALO* palo = static_cast<ALO*>(plo);
+                const auto pfn = PfnVt<glm::vec3 (*)(ALO*)>(palo, 34);
+                spin = pfn ? pfn(palo) : AngVelAlo(palo);
+            }
+            r.SetVector(spin);
             return r;
         });
         RegisterObjectSetter(30, [](LO* plo, const CRef& r) {
