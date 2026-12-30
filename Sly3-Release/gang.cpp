@@ -2987,32 +2987,35 @@ void GetMurrayCpdefi(MURRAY& a, const ACTORPOSE& pose, const ACTORCMCTX& ctx, CP
     }
 }
 
+void InitGangMember3(LO* plo)
+{
+    ALO* palo = static_cast<ALO*>(plo);
+    StepPhysOf(palo);  // (made with 0x203948's defaults when the physics' post-load did not)
+    if (std::getenv("SLY2N_GANGDEBUG"))
+        for (size_t i = 0; i < palo->axf.size() && i < 5; ++i)
+            std::printf("gang: %d record %zu kind %d local %.2f %.2f %.2f world %.2f %.2f %.2f; vecBase z %.3f\n", plo->oid, i,
+                        palo->axf[i]->kind, palo->axf[i]->mat[3].x, palo->axf[i]->mat[3].y, palo->axf[i]->mat[3].z,
+                        palo->axf[i]->matWorld[3].x, palo->axf[i]->matWorld[3].y, palo->axf[i]->matWorld[3].z,
+                        StepPhysOf(palo).vecBase.z);
+    if (BENTLEY* p = PbentleyFromLo(plo))
+    {
+        InitBentley(p);
+        PostLoadBentley(p);
+    }
+    else if (MURRAY* p = PmurrayFromLo(plo))
+    {
+        InitMurray(p);
+        PostLoadMurray(p);
+    }
+}
+
 void InitWorldGang(SW* psw)
 {
     s_psw = psw;
     // (Sly 3: Bentley 0x36 / Murray 0x35; the raw Sly 2 ids missed Murray: he stayed in state -1, never controllable)
     for (CID cid : {CID(S3CID(0x37)), CID(S3CID(0x36))})
         for (LO* plo : psw->mpcidaplo[cid])
-        {
-            ALO* palo = static_cast<ALO*>(plo);
-            StepPhysOf(palo);  // (made with 0x203948's defaults when the physics' post-load did not)
-            if (std::getenv("SLY2N_GANGDEBUG"))
-                for (size_t i = 0; i < palo->axf.size() && i < 5; ++i)
-                    std::printf("gang: %d record %zu kind %d local %.2f %.2f %.2f world %.2f %.2f %.2f; vecBase z %.3f\n", plo->oid, i,
-                                palo->axf[i]->kind, palo->axf[i]->mat[3].x, palo->axf[i]->mat[3].y, palo->axf[i]->mat[3].z,
-                                palo->axf[i]->matWorld[3].x, palo->axf[i]->matWorld[3].y, palo->axf[i]->matWorld[3].z,
-                                StepPhysOf(palo).vecBase.z);
-            if (BENTLEY* p = PbentleyFromLo(plo))
-            {
-                InitBentley(p);
-                PostLoadBentley(p);
-            }
-            else if (MURRAY* p = PmurrayFromLo(plo))
-            {
-                InitMurray(p);
-                PostLoadMurray(p);
-            }
-        }
+            InitGangMember3(plo);
     sly3::InitWorldGuru3(psw);   // (the Guru 0x37: game/guru3.cpp)
 }
 

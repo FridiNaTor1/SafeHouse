@@ -10,6 +10,8 @@
 #include "duel3.h"
 #include "galleon3.h"
 #include "runtime/crew.h"
+#include "debug_cast.h"
+#include "debug_ride.h"
 #include "game/task3.h"
 #include "game/items3.h"
 #include "worldparts.h"
@@ -466,6 +468,15 @@ void LoadOptionSetsFromBrx3(SW* psw, CBinaryInputStream* pbis)
         for (WE& we : psw->awe)
             if (we.x10 == slyforge::crew::murray && we.cinst == 0 && we.StrName() == "FK$Xmurray")
                 we.cinst = 1;
+    if (debugcast::detail::sourceBeingRead == psw)
+        for (WE& we : psw->awe)
+        {
+            if (we.cinst != 0) continue;
+            const auto group = we.StrName();
+            if (sly3::debugprops::needsGroup(psw->filter, group)) we.cinst = 1;
+            for (const auto& role : debugcast::detail::roles)
+                if (we.x10 == role.oid && group == role.group) we.cinst = 1;
+        }
     if (value != -1 && !FConditionMatches3(value)) g_condset3.acond.push_back(value);  // 0x1694D8
     // (debug: SLY3_CMOPTPRINT=1: the keys, the blocks and the chosen block's options with their descriptors, orig3 0x32CA80)
     if (std::getenv("SLY3_CMOPTPRINT"))

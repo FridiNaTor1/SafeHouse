@@ -384,33 +384,40 @@ void OnLoUnregisterPhys(LO* plo)
     if (FAlo(plo)) OnAloLeaveWorldPhys(static_cast<ALO*>(plo));
 }
 
+static void PostLoadSinglePhys(LO* plo, bool debugCopy)
+{
+    if (!FAloStep(plo)) return;
+    ALO* palo = static_cast<ALO*>(plo);
+    // CloneStepPhys may have installed the floor probe already. A second
+    // PostLoadStepPhys on that copy would append the collision hull twice.
+    const bool ready = debugCopy && StepPhysOf(palo).isoeCustom >= 0;
+    if (!ready) LoadStepPhysBase(palo);      // 0x2039C0 (slot 14)
+    const bool fNewRegent = !Pregent(palo);
+    PregentEnsure(palo);         // 0x2039C0's 0x1F8300
+    if (fNewRegent && palo->fInWorld) PlaceAloRegion(palo);
+    if (!ready) PostLoadStepPhys(palo);  // 0x203A38 (slot 15)
+    // the player actors (0x34..): their state code (0x18BCE0 / 0x134DA8 / 0x1B50B0, the actors code) holds them;
+    // until it runs natively (g_pfnFActorDrivesPhys) they keep the load's fixed constraints (with the options'
+    // free ones and no state code they slide off at the world's start)
+    if (FCidDerivedFrom(palo->Cid(), S3CID(0x34)) && !(g_pfnFActorDrivesPhys && g_pfnFActorDrivesPhys(palo)))
+    {
+        SetAloCnstrLin(palo, 3);
+        SetAloCnstrAng(palo, 3);
+    }
+    if (FCidDerivedFrom(palo->Cid(), S3CID(0x38)))
+    {
+        // the guards' post-load 0x2061D8 after 0x203A38: the size again (0x204DA8 with +0x260), the records in mode 2
+        SetStepPhysSize(palo, StepPhysOf(palo).sSize);
+        if (PxfPos(palo)) SetXfMode(palo, PxfPos(palo), 2);
+        if (PxfRot(palo)) SetXfMode(palo, PxfRot(palo), 2);
+    }
+}
+
+void PostLoadDebugClonePhys(LO* plo) { PostLoadSinglePhys(plo, true); }
+
 void PostLoadSwPhys(SW* psw)
 {
-    for (const auto& plo : psw->aploAll)
-    {
-        if (!FAloStep(plo.get())) continue;
-        ALO* palo = static_cast<ALO*>(plo.get());
-        LoadStepPhysBase(palo);      // 0x2039C0 (slot 14)
-        const bool fNewRegent = !Pregent(palo);
-        PregentEnsure(palo);         // 0x2039C0's 0x1F8300
-        if (fNewRegent && palo->fInWorld) PlaceAloRegion(palo);
-        PostLoadStepPhys(palo);  // 0x203A38 (slot 15)
-        // the player actors (0x34..): their state code (0x18BCE0 / 0x134DA8 / 0x1B50B0, the actors code) holds them;
-        // until it runs natively (g_pfnFActorDrivesPhys) they keep the load's fixed constraints (with the options'
-        // free ones and no state code they slide off at the world's start)
-        if (FCidDerivedFrom(palo->Cid(), S3CID(0x34)) && !(g_pfnFActorDrivesPhys && g_pfnFActorDrivesPhys(palo)))
-        {
-            SetAloCnstrLin(palo, 3);
-            SetAloCnstrAng(palo, 3);
-        }
-        if (FCidDerivedFrom(palo->Cid(), S3CID(0x38)))
-        {
-            // the guards' post-load 0x2061D8 after 0x203A38: the size again (0x204DA8 with +0x260), the records in mode 2
-            SetStepPhysSize(palo, StepPhysOf(palo).sSize);
-            if (PxfPos(palo)) SetXfMode(palo, PxfPos(palo), 2);
-            if (PxfRot(palo)) SetXfMode(palo, PxfRot(palo), 2);
-        }
-    }
+    for (const auto& plo : psw->aploAll) PostLoadSinglePhys(plo.get(), false);
 }
 
 void OnLoMovePhys(LO* plo, ALO* paloNew, ALO* paloOld)

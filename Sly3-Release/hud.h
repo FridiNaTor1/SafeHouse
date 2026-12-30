@@ -115,6 +115,10 @@ public:
     void FillScreenRect(float x0, float y0, float x1, float y1, glm::vec4 rgba, float z = 1.0f);
     // Triangles (every three points one) in PS2 frame pixels, in one colour (GS units), drawn over what is queued so far
     // (hackmouse.cpp's crosshair).
+    // A solid, depth-tested model in canvas coordinates. Uses the normal HUD batch
+    // on every renderer, including consoles without custom shader support.
+    struct ModelPoint { glm::vec2 pos; glm::vec4 color; float z; };
+    void DrawModel(const std::vector<ModelPoint>& triangles);
     void FillScreenTris(const glm::vec2* apos, int cpos, glm::vec4 rgba, float z = 1.0f);
     // (QoL, controlspage.cpp) a sprite's polygons as DrawSprite would place them: PS2 frame pixels, colours in GS
     // units after the state's scale / offset, depth 0..1

@@ -69,6 +69,7 @@ bool FPkMovedNow3(LO* plo);             // its part before the base: the last mo
 bool FGuruCanDo3(LO* plo, int n);        // orig3 0x22D1F8 (vt slot 113: may the action n start)
 GURU* PguruFromLo(LO* plo);
 STEP* PstepNewGuru3(ALO* palo);          // (gang.cpp's PstepNewGang)
+void InitGuruMember3(LO* plo);   // one newly cloned Guru, Penelope or Panda King
 void InitWorldGuru3(SW* psw);            // the init 0x22C188 and the post-load 0x22C2B0 of each Guru (gang.cpp's InitWorldGang)
 void SetGuruState3(GURU* p, int n);      // orig3 0x22CA70
 void GuruJumpOff3(LO* plo);              // orig3 0x22D318 (SCPT 0x6D)

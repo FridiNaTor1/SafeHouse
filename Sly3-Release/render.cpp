@@ -5,6 +5,7 @@
 #include "graphics_quality.h"
 #include "texmod.h"
 #include "render.h"
+#include "debugmenu.h"
 #include "simdmat.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/command_rights.h"
@@ -6523,7 +6524,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             one(s_pu->texDate, 1);
             one(s_pu->texArr, 2);
             one(s_pu->fDate, 0);
-            const glm::vec4 fog = Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f);
+            glm::vec4 fog = Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f);
+            fog.w = g_debugWorldBrightness;
             vec(s_pu->fogColor, glm::value_ptr(fog), 16);
             afFrameUniforms[iprog] = true;
         }
@@ -6536,7 +6538,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             glUniform1i(s_pu->texDate, 1);
             if (s_pu->texArr >= 0) glUniform1i(s_pu->texArr, 2);
             glUniform1i(s_pu->fDate, 0);
-            glUniform4fv(s_pu->fogColor, 1, glm::value_ptr(Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f)));
+            glm::vec4 fog = Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f);
+            fog.w = g_debugWorldBrightness;
+            glUniform4fv(s_pu->fogColor, 1, glm::value_ptr(fog));
             afFrameUniforms[iprog] = true;
         }
         SyncGlobInherited(sc, ppkBind);
@@ -6939,7 +6943,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             // (no alpha test, no DATE: the program without discards)
             useGlob(1);
             if (glGlobShaderVol.ID)
+            {
                 s_volframe = {matWorldToClip, cam.pos, cam.Dir(), Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f)};
+                s_volframe.fogColor.w = g_debugWorldBrightness;
+            }
             // A textured beam must not inherit the previous material's fog. Its alpha blend
             // fades to the scene fog, while an additive beam fades to zero contribution.
             {

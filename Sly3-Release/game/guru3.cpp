@@ -1232,27 +1232,28 @@ GURU* PguruFromLo(LO* plo)
 
 STEP* PstepNewGuru3(ALO* palo) { return FIsGuru3(palo) || FIsPenelope3(palo) || FIsPandaKing3(palo) ? new GURU() : nullptr; }
 
-void InitWorldGuru3(SW* psw)
+void InitGuruMember3(LO* plo)
 {
-    for (CID cid : {CID(CID_GURU), CID(CID_PENELOPE)})
-    for (LO* plo : psw->mpcidaplo[cid])
+    StepPhysOf(static_cast<ALO*>(plo));
+    if (GURU* p = PguruFromLo(plo))
     {
-        StepPhysOf(static_cast<ALO*>(plo));
-        if (GURU* p = PguruFromLo(plo))
+        if (plo->Cid() == CID_PANDA_KING)
+        {
+            InitPandaKing(p);
+            PostLoadPandaKing(p);
+        }
+        else
         {
             InitGuru(p);
             PostLoadGuru(p);
         }
     }
-    for (LO* plo : psw->mpcidaplo[CID_PANDA_KING])
-    {
-        StepPhysOf(static_cast<ALO*>(plo));
-        if (GURU* p = PguruFromLo(plo))
-        {
-            InitPandaKing(p);
-            PostLoadPandaKing(p);
-        }
-    }
+}
+
+void InitWorldGuru3(SW* psw)
+{
+    for (CID cid : {CID(CID_GURU), CID(CID_PENELOPE), CID(CID_PANDA_KING)})
+        for (LO* plo : psw->mpcidaplo[cid]) InitGuruMember3(plo);
 }
 
 // orig3 0x22D080 (vt slot 101, Sly 2's 90: the step's second mesh by the state)

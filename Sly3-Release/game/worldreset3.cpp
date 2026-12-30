@@ -50,6 +50,7 @@
 #include "../binoc.h"
 #include "../cls.h"
 #include "../damage.h"
+#include "../debug_encounters.h"
 #include "../actor.h"
 #include "../guard.h"
 #include "../jobend3.h"
@@ -203,6 +204,7 @@ void ResetSwInPlace3(SW* psw)
     for (const auto& pl : psw->aploAll)
         if (pl && IPlayerCarm3(pl.get()) >= 0) SetCarmPlayer3(pl.get(), -1);
     SetPoCurrent(psw, nullptr);
+    debug_encounters::onRetry(psw);
     // Option 846 can temporarily override the selected character. Clear it after the
     // real player so the failed attempt cannot keep camera focus on a scripted object.
     SetPoForced(psw, nullptr);

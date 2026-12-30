@@ -3,6 +3,7 @@
 // and the actor's 0x13FF70..0x144E20.
 #include "gauge3.h"
 #include "sly.h"
+#include "debug_cast.h"
 #include "splitscreen3.h"
 #include "jt.h"
 #include "game/sly3.h"
@@ -805,6 +806,8 @@ void InitSlyCopy3(LO* plo)
     // (his own health: the world's Sly's is the save's (damage.cpp), a copy keeps its own, full, and the template's
     // capacity; the gadget power is the actor's in Sly 3 already)
     static std::unordered_map<const LO*, int> s_mpnHealth;   // (stable references: one per copy, never freed)
+    // An inert donor in another world has no live player state to borrow.
+    if (debugcast::detail::startingPlayer == plo) return;
     SLY* const ptmpl = palo->ploCloneOf ? PslyFromLo(palo->ploCloneOf) : nullptr;
     if (ptmpl) SetDmgCapacity(p, DmgCapacityOf(ptmpl));
     int& nHealth = s_mpnHealth[plo];
@@ -853,6 +856,12 @@ void StartPlayerCounters(ACTOR* pa, bool fReset)
     const char* psz = FIsLoDerivedFrom(pa->palo, S3CID(0x35)) ? "sly" : FIsLoDerivedFrom(pa->palo, S3CID(0x37)) ? "bentley"
                     : FIsLoDerivedFrom(pa->palo, S3CID(0x36)) ? "murray" : nullptr;
     if (!psz) return;
+    if (debugcast::detail::startingPlayer == pa->palo)
+    {
+        SetDmgCounter(pa, &pa->dmg.cLocalHealth);
+        RefillPlayerCounters(pa);
+        return;
+    }
     if (int32_t* pn = PnProgressSlot({psz, "hpCur"})) SetDmgCounter(pa, pn);
     int* pc = DmgCounterOf(pa);
     if (std::getenv("SLY2N_HITDEBUG"))

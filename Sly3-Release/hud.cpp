@@ -902,6 +902,19 @@ void CHud::FillScreenLine(glm::vec2 a, glm::vec2 b, float w, glm::vec4 rgba, flo
     FillScreenTris(apos, 6, rgba, z);
 }
 
+void CHud::DrawModel(const std::vector<ModelPoint>& triangles)
+{
+    if (triangles.empty() || triangles.size() % 3) return;
+    if (m_abatch.empty() || m_abatch.back().mode != m_mode || m_fBreakBatch)
+    {
+        m_abatch.push_back({m_mode, m_atri.size(), 0, m_aline.size(), 0});
+        m_fBreakBatch = false;
+    }
+    m_atri.reserve(m_atri.size() + triangles.size());
+    for (const auto& v : triangles) m_atri.push_back({v.pos, v.color, v.z});
+    ctri += int(triangles.size()/3);
+}
+
 void CHud::FillScreenTris(const glm::vec2* apos, int cpos, glm::vec4 rgba, float z)
 {
     if (m_abatch.empty() || m_abatch.back().mode != m_mode || m_fBreakBatch)

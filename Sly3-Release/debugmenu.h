@@ -62,6 +62,8 @@ void ApplyDebugFreezeCam(CAMERA& cam);
 bool FDebugTimeFrozen();
 
 // game.cpp: the F1 free camera's flag (the menu's Display page toggles it too) and F7's infinite health.
+// Session only. The existing vec4 fog uniform carries this in its unused fourth lane.
+inline float g_debugWorldBrightness = 1.0f;
 extern bool g_fDebugFreeCam;
 extern bool g_fDebugInfinite;
 

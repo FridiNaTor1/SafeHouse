@@ -11,7 +11,7 @@ uniform int  ate;            // TEST: alpha test enable
 uniform int  atst;           //       0 never 1 always 2 less 3 lequal 4 equal 5 gequal 6 greater 7 notequal
 uniform float aref;          //       reference (GS units)
 uniform int  afailMode;      // 0: no test, 1: keep fragments that pass, 2: keep fragments that fail
-uniform vec4 fogColor;       // 0..1
+uniform vec4 fogColor;       // RGB fog, W scene brightness (unity by default)
 uniform int  fFogBlack;      // the pass's FOGCOL is 0 (0x1EB960: kinds 1 / 7's additive passes), not fogColor
 uniform int  fDate;          // TEST DATE, DATM 0 (the shadow hulls): only where the frame's alpha before the marking
 uniform sampler2D texDate;   //   (texDate, 0x16DA48's copy) is below 0x80
@@ -708,6 +708,8 @@ void main()
     // The GS blends with As / 128 (0x80 = 1.0).
     FragColor = vec4(rgb, min(c.a / 128.0, 1.0));
 #endif
+    // Apply to world RGB only, after fog. Keep HUD and PS2 alpha tests unchanged.
+    FragColor.rgb *= fogColor.w;
 #ifdef CANE_BLEND1
     if (caneBlend1 != 0) FragColor.rgb *= FragColor.a;
     FragColor1 = vec4(0.0, 0.0, 0.0, caneBlend1 == 1 ? FragColor.a : 0.0);

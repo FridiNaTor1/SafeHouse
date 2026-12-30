@@ -153,6 +153,7 @@ void PcCharOnWorldLoaded(SW* psw);
 // player under a puppet), 1 drawn (the puppet)). game.cpp: the scene is built again (a mesh changed).
 void AppendPcCharSceneAlos(std::vector<ALO*>& apalo);
 int NPcCharDrawOverride(const ALO* palo);
+void RequestPcSceneRebuild();   // a live debug clone added meshes to the running world
 bool FPcCharTakeSceneRebuild();
 
 // The puppet, for pcguard.cpp (the guards' movesets drive it): its kept world, its root object, its animation by oid

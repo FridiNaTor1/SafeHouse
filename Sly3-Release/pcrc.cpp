@@ -4,6 +4,8 @@
 #include "pcrc.h"
 #include "game/sly3.h"
 #include "pcloader.h"
+#include "pccharacter.h"
+#include "regionids.h"
 
 #include "activate.h"
 #include "alo.h"
@@ -42,19 +44,11 @@ extern int g_iframeMain;   // game.cpp
 
 namespace
 {
-// ------------------------------------------------------------ the retail chopper (world 8's file; also in 14 / 29 / 30)
-constexpr int c_sfxRotor = 370;      // the chopper's ambient sound object 6390 (a looper; its record: one sound)
-// 6390's sound record (EOPID 99, world 8: SLY2N_SNDLOG's "ambient sound 370"): full volume within 200, silent beyond
-// 3000, volume 0.7 (R44: the hum had 600..4000 at 1.0, 7 dB over the authored level at the chase camera's 380 and 13 dB
-// over the RC jobs' own top-down view, its noise chops dominating the mix)
-constexpr float c_sRotorFull = 200.0f, c_sRotorSilent = 3000.0f, c_gRotor = 0.7f;
-constexpr int c_iwrecChopper = 8;    // Episode 2's palace grounds (RC Bombing Run)
-constexpr int c_oidProxyGun = 50747, c_oidProxyBomb = 50744;
-constexpr int c_oidShot = 50749, c_oidBomb = 50746;   // the projectiles (cid 0x4F) the proxies make
-
-// Tuning. Ep2's script (block 49605, mode 3615): the stick turns the heading toward its direction at option 1538's
-// rate and speeds it up to option 1537; here the stick is camera-relative (as the RC jobs' camera follows behind, the
-// same thing), R2 / L2 climb and sink.
+// The Sly 3 airframe lives under the controller's mount in h_ext. The
+// grappling hook is a job object. Fly with an independent pool of the same
+// world's native projectiles so mission proxies never enter this flight.
+constexpr int c_iwrecChopper = kDebugChopperWorld;
+constexpr int c_oidShot = 113950, c_oidBomb = 25099;
 constexpr float c_sMax = 1100.0f;        // units / s level
 constexpr float c_sClimb = 700.0f;       // units / s up / down
 constexpr float c_rAccel = 3.0f;         // the velocity's approach to the stick's (1 / s)
@@ -76,8 +70,6 @@ struct RC
     ALO* pchopper = nullptr;
     LO* ploPlayer = nullptr;        // the player that gave the pad
     glm::vec3 dvGravitySaved{0.0f};
-    bool fOwnChopper = false;       // the world's own (no copy), given back as it was
-    std::shared_ptr<CFrame> pframeSaved;   // its script (block 49605), detached while flown here
     glm::vec3 v{0.0f};              // its velocity (kept here: the contacts' impulses are not fed back)
     float rad = 0.0f;               // the heading
     float radPitch = 0.0f, radRoll = 0.0f;
@@ -93,8 +85,7 @@ struct RC
     float radTopPan = 0.0f;         // its pan (world-fixed, as the jobs': the heading when chosen; turned by the right stick / mouse)
     glm::vec3 dposLead{0.0f}, vLead{0.0f};   // its focus's lead ahead of the chopper (the camera's adjust spring)
     glm::vec3 posTopEye{0.0f}, posTopFocus{0.0f};
-    CSndRef sndRotor;               // the rotor's hum (world 8's ambient object 6390 under the chopper: sfx 370)
-    std::vector<ALO*> apaloShot, apaloBomb;   // (cross-world copies; unused while the world's own proxies serve)
+    std::vector<ALO*> apaloShot, apaloBomb;
 } s_rc;
 
 glm::mat3 MatHeading(float rad, float pitch, float roll)
@@ -106,13 +97,6 @@ glm::mat3 MatHeading(float rad, float pitch, float roll)
     const float cr = std::cos(roll), sr = std::sin(roll);
     const glm::mat3 mr(glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, cr, sr), glm::vec3(0.0f, -sr, cr));
     return mh * mp * mr;
-}
-
-LO* PloFindIn(SW* psw, int oid, CID cid)
-{
-    for (const auto& up : psw->aploAll)
-        if (up->oid == oid && up->iclone == 0 && FCidDerivedFrom(up->Cid(), cid)) return up.get();
-    return nullptr;
 }
 
 LO* PloChild(ALO* proot, int oid)
@@ -177,15 +161,11 @@ glm::vec3 VClipLevel(SW* psw, const glm::vec3& pos, glm::vec3 v, float dt)
     return v;
 }
 
-// A projectile from the gun's / bomb's source: a free copy, else the world's own proxy's instance.
-ALO* PaloTakeProjectile(SW* psw, bool fBomb)
+ALO* PaloTakeProjectile(bool fBomb)
 {
     for (ALO* p : fBomb ? s_rc.apaloBomb : s_rc.apaloShot)
         if (!p->fInWorld) return p;
-    LO* pproxy = PloChild(s_rc.pchopper, fBomb ? c_oidProxyBomb : c_oidProxyGun);
-    if (!pproxy) return nullptr;
-    LO* plo = PloAcquireProxyObject(psw, pproxy, true);
-    return plo && FCidDerivedFrom(plo->Cid(), S3CID(0x4F)) ? static_cast<ALO*>(plo) : nullptr;
+    return nullptr;
 }
 
 // ------------------------------------------------------------ the chase camera
@@ -285,7 +265,7 @@ void UpdateChaseCam(SW* psw, float dt)
     SetCmLookAt(&g_cm, s_rc.posCam + (s_rc.posTopEye - s_rc.posCam) * u, posTarget + (s_rc.posTopFocus - posTarget) * u, 0.0f, dradTilt);
 }
 
-// The gun's aim: the nearest guard (cid 0x38..0x43, in the world) within 3500 ahead, 30 degrees either side of the
+// The gun's aim: the nearest guard (cid 0x3A..0x43, in the world) within 3500 ahead, 30 degrees either side of the
 // heading and 50 degrees below to 20 above the level; else straight along the heading, tipped down with the body.
 constexpr float c_sAim = 3500.0f;
 glm::vec3 DirAim(SW* psw, const glm::vec3& posMuzzle, const glm::vec3& fwd)
@@ -293,10 +273,11 @@ glm::vec3 DirAim(SW* psw, const glm::vec3& posMuzzle, const glm::vec3& fwd)
     LO* ploBest = nullptr;
     float gBest = 1e30f;
     glm::vec3 dirBest = fwd;
-    for (CID cid = 0x38; cid <= 0x43; ++cid)
+    for (CID cid = sly3::CID_GUARD; cid <= 0x43; ++cid)
         for (LO* plo : psw->mpcidaplo[cid])
         {
-            if (!plo->fInWorld || plo->fRemoved || !FCidDerivedFrom(plo->Cid(), S3CID(0x30)) || !PguardFromLo(plo)) continue;
+            if (!plo->fInWorld || plo->fRemoved || plo == s_rc.ploPlayer ||
+                plo->Cid() == sly3::CID_CARMELITA || !PguardFromLo(plo)) continue;
             const glm::vec3 d = PosAloCenter(static_cast<ALO*>(plo)) - posMuzzle;
             const float s = glm::length(d);
             const float sLevel = glm::length(glm::vec2(d));
@@ -320,24 +301,22 @@ glm::vec3 DirAim(SW* psw, const glm::vec3& posMuzzle, const glm::vec3& fwd)
     return dirBest;
 }
 
-// Thrown as the script does it: placed at the proxy's point (the gun's muzzle under the nose, the bomb bay), its pool
-// reset (slot 26), out of its parent, the chopper its thrower (its blast spares the chopper), the velocity set.
+// Fire or drop from the independent pool. Keep the muzzle outside the hull.
 void Throw(SW* psw, bool fBomb)
 {
-    ALO* po = PaloTakeProjectile(psw, fBomb);
+    ALO* po = PaloTakeProjectile(fBomb);
     if (!po)
     {
         if (FPrint()) std::printf("pc rc: no %s free\n", fBomb ? "bomb" : "shot");
         return;
     }
     ALO* pc = s_rc.pchopper;
-    LO* pproxy = PloChild(pc, fBomb ? c_oidProxyBomb : c_oidProxyGun);
-    glm::vec3 pos = PosAloCenter(pc) + glm::vec3(0.0f, 0.0f, -60.0f);
-    if (pproxy) pos = PosLoWorld(pproxy);
+    glm::vec3 pos = PosAloCenter(pc) + glm::vec3(0.0f, 0.0f, -90.0f);
     glm::mat3 mat = MatHeading(s_rc.rad, s_rc.radPitch, 0.0f);
     glm::vec3 fwd = mat[0];
     if (!fBomb)
     {
+        pos += fwd * 110.0f;
         fwd = DirAim(psw, pos, glm::normalize(glm::vec3(std::cos(s_rc.rad), std::sin(s_rc.rad), 0.0f)));
         const glm::vec3 left = glm::length(glm::vec2(fwd)) > 1e-3f ? glm::normalize(glm::vec3(-fwd.y, fwd.x, 0.0f)) : glm::vec3(0, 1, 0);
         mat = glm::mat3(fwd, left, glm::cross(fwd, left));
@@ -367,69 +346,81 @@ void PlaceChopper(ALO* pc, const glm::vec3& pos)
     SetAloAngVelocityTo(pc, glm::vec3(0.0f));
 }
 
-// The copies in the running world (made once per world from the kept world 8's objects): the chopper (its script
-// detached: world 8 and the RC jobs' worlds would run it), its gun's shots and bombs (out of the world until thrown).
+// The kept SW is read-only. Reuse these copies until the active world changes.
 constexpr int c_cShot = 8, c_cBomb = 4;
-constexpr int c_nShotDepth = -10, c_nBombDepth = -40;
 ALO* s_pchopperCopy = nullptr;
 uint32_t s_serialCopies = 0;
-bool s_fFailed = false;   // the kept world could not be loaded: the world's own chopper only
+bool s_fFailed = false;
 
-void DetachScripts(SW* psw, ALO* proot)
+void DetachScripts(LO* part)
 {
-    for (const auto& up : psw->aploAll)
-        if (up.get() == proot || FLoInParentChain(up.get(), proot)) up->pframe.reset();
+    part->pframe.reset();
+    part->psidebag.reset();
+    part->iframe = -1;
+    if (!part->paloParent || part->oid == sly3::OidFromUsa(88877) || part->oid == kDebugChopperBody)
+        part->fRemoveAtStart = false;
 }
 
 bool FEnsureCopies(SW* psw)
 {
-    if (s_serialCopies == psw->serial && s_pchopperCopy) return true;
+    if (s_serialCopies != psw->serial)
+    {
+        s_serialCopies = psw->serial;
+        s_pchopperCopy = nullptr;
+        s_rc.apaloShot.clear();
+        s_rc.apaloBomb.clear();
+        s_fFailed = false;
+    }
+    if (s_pchopperCopy) return true;
+    if (s_fFailed) return false;
     const PCKWS k = PckwsKeptWorld(c_iwrecChopper);
     if (k == PCKWS_Failed) { s_fFailed = true; return false; }
-    if (k != PCKWS_Ready) { RequestPcKeptWorld(c_iwrecChopper); return false; }
-    LO* ptmpl = PloKeptFind(c_iwrecChopper, kRcChopperOid, 0x32);
-    LO* ptmplShot = PloKeptFind(c_iwrecChopper, c_oidShot, 0x4F);
-    LO* ptmplBomb = PloKeptFind(c_iwrecChopper, c_oidBomb, 0x4F);
-    if (!ptmpl) { s_fFailed = true; return false; }
-    LO* plo = PloPcCloneIntoWorld(psw, ptmpl, false);
-    if (!plo || !FCidDerivedFrom(plo->Cid(), S3CID(0x32))) { s_fFailed = true; return false; }
-    s_pchopperCopy = static_cast<ALO*>(plo);
-    DetachScripts(psw, s_pchopperCopy);
-    s_rc.apaloShot.clear();
-    s_rc.apaloBomb.clear();
+    if (k != PCKWS_Ready) { RequestPcCastWorld(c_iwrecChopper); return false; }
+
+    LO* ptmpl = PloKeptFind(c_iwrecChopper, sly3::OidFromUsa(kDebugChopperUsa), sly3::CID_SO);
+    LO* body = PloKeptFind(c_iwrecChopper, sly3::OidFromUsa(kDebugChopperBody), sly3::CID_ALO);
+    // A previous attempt must never leave a second registered controller.
+    s_fFailed = true;
+    if (!ptmpl || !body || ptmpl->Cid() != sly3::CID_SO || body->Cid() != sly3::CID_ALO) return false;
+    LO* plo = PloPcCloneIntoWorld(psw, ptmpl, false, nullptr, DetachScripts);
+    if (!plo) return false;
+    auto* pc = static_cast<ALO*>(plo);
+    LO* pivot = PloChild(pc, sly3::OidFromUsa(88877));
+    if (!pivot || pivot->Cid() != sly3::CID_ALO) return false;
+    // The donor's streaming proxy is not registered in the current world.
+    // Attach the actual model to its transform, without borrowing that proxy.
+    ALO* mount = static_cast<ALO*>(pivot);
+    LO* shell = PloChild(mount, body->oid);
+    if (!shell || shell->Cid() != sly3::CID_ALO)
+        shell = PloPcCloneIntoWorld(psw, body, true, mount, DetachScripts);
+    if (!shell) return false;
+    for (LO* part : {pivot, shell})
+    {
+        if (part->fRemoved) AddLo(psw, part);
+        SetLoVisible(psw, part, true);
+    }
+    if (LO* hook = PloChild(pc, sly3::OidFromUsa(88859))) RemoveLo(psw, hook);
+    s_pchopperCopy = pc;
+    s_fFailed = false;
     for (int i = 0; i < c_cShot + c_cBomb; ++i)
-        if (LO* ptmplP = i < c_cShot ? ptmplShot : ptmplBomb)
-            if (LO* pp = PloPcCloneIntoWorld(psw, ptmplP, false); pp && FCidDerivedFrom(pp->Cid(), S3CID(0x4F)))
-            {
-                // the hit's depth (+0x1F0, the contact's state: the hit points it takes; authored -5 / -10, the Ep6
-                // planes' and the Ep2 jeep's) deeper here, for the guards of any world: a bomb knocks out a 40-point
-                // guard (Paris' 11539), four shots do
-                pp->SetField(0, 0x1F0, static_cast<uint32_t>(i < c_cShot ? c_nShotDepth : c_nBombDepth));
-                (i < c_cShot ? s_rc.apaloShot : s_rc.apaloBomb).push_back(static_cast<ALO*>(pp));
-            }
-    s_serialCopies = psw->serial;
-    if (FPrint()) std::printf("pc rc: copies made: chopper %d, %zu shots, %zu bombs\n", plo->oid, s_rc.apaloShot.size(), s_rc.apaloBomb.size());
+    {
+        const int id = sly3::OidFromUsa(i < c_cShot ? c_oidShot : c_oidBomb);
+        LO* source = PloKeptFind(c_iwrecChopper, id, S3CID(0x4F));
+        if (!source) continue;
+        if (LO* part = PloPcCloneIntoWorld(psw, source, false, nullptr, DetachScripts))
+            (i < c_cShot ? s_rc.apaloShot : s_rc.apaloBomb).push_back(static_cast<ALO*>(part));
+    }
+    RequestPcSceneRebuild();
     return true;
 }
 
 bool FBegin(SW* psw)
 {
     LO* plo = PloPoCurrent(psw);
-    if (!plo || !FIsLoDerivedFrom(plo, S3CID(0x30)) || FIsLoDerivedFrom(plo, S3CID(0x46)) || plo->fRemoved) return false;
-    ALO* pc = nullptr;
-    s_rc.fOwnChopper = false;
-    if (FEnsureCopies(psw)) pc = s_pchopperCopy;
-    else if (s_fFailed)
-    {
-        // (no copy: the world's own chopper where it has one, its script detached meanwhile)
-        pc = static_cast<ALO*>(PloFindIn(psw, kRcChopperOid, 0x32));
-        if (!pc) return false;
-        if (pc->fInWorld && !pc->fRemoved) return false;   // (its job flies it now)
-        s_rc.fOwnChopper = true;
-        s_rc.apaloShot.clear();
-        s_rc.apaloBomb.clear();
-    }
-    if (!pc) return false;
+    if (!FCanDebugHandoff3() || !plo || !FIsLoDerivedFrom(plo, sly3::CID_PLAYER) ||
+        plo->fRemoved || !plo->fInWorld || !FEnsureCopies(psw)) return false;
+    ALO* pc = s_pchopperCopy;
+    if (NPoEnabled(pc) < 0 && CpoRegistered() >= 16) { s_fFailed = true; return false; }
     ALO* palo = static_cast<ALO*>(plo);
     const glm::mat4 m = MatWorldOfAlo(palo);
     STEP* pstep = PstepFromLo(plo);
@@ -445,8 +436,8 @@ bool FBegin(SW* psw)
         s_rc.dvGravitySaved = ps->dvGravity;
         ps->dvGravity = glm::vec3(0.0f);
     }
-    s_rc.pframeSaved = pc->pframe;
-    pc->pframe.reset();
+    SetAloCnstrLin(pc, 0);
+    SetAloCnstrAng(pc, 0);
     PlaceChopper(pc, pos);
     s_rc.pchopper = pc;
     s_rc.ploPlayer = plo;
@@ -457,19 +448,21 @@ bool FBegin(SW* psw)
     s_rc.fCamCut = true;
     s_rc.radCamYaw = s_rc.radCamTilt = 0.0f;
     s_rc.radTopPan = s_rc.rad;   // (the top-down choice is kept from the last flight)
-    EnablePo(psw, pc, 1);
+    CheckLoRootNow(psw, PloRoot(pc));
+    if (!pc->fInWorld || !FDebugHandoff3(psw, pc))
+    {
+        if (PloPoCurrent(psw) == pc) FDebugHandoff3(psw, plo);
+        if (SOST* ps = Psost(pc)) ps->dvGravity = s_rc.dvGravitySaved;
+        RemoveLo(psw, pc);
+        s_rc.pchopper = nullptr;
+        s_rc.ploPlayer = nullptr;
+        s_fFailed = true;
+        return false;
+    }
+    WakeAlo(pc);
     CutCm(&g_cm);
     s_rc.fActive = true;
-    // the rotor's hum: the copy's ambient object (6390) is not registered in a world it was not loaded with
-    {
-        CSnd* psnd = PsndNewPlain(c_sfxRotor);
-        psnd->SetSource(pc);
-        psnd->SetFalloff(c_sRotorFull, c_sRotorSilent);
-        psnd->SetVolume(c_gRotor);
-        s_rc.sndRotor = CSndRef(psnd);
-    }
-    std::printf("pc rc: flying chopper %d%s from %.0f %.0f %.0f (player %d)\n", pc->oid, s_rc.fOwnChopper ? " (the world's own)" : "", pos.x, pos.y,
-                pos.z, plo->oid);
+    if (FPrint()) std::printf("pc rc: flying chopper %d from %.0f %.0f %.0f (player %d)\n", pc->oid, pos.x, pos.y, pos.z, plo->oid);
     if (FPrint()) PrintBreakablesNear(pos, 8000.0f);
     return true;
 }
@@ -479,26 +472,23 @@ bool FBegin(SW* psw)
 void End(SW* psw, bool fWorldGone, bool fGivePad = true)
 {
     if (!s_rc.fActive) return;
-    s_rc.fActive = false;
-    if (s_rc.sndRotor) s_rc.sndRotor->Stop(0.2f);
-    s_rc.sndRotor = CSndRef();
     if (!fWorldGone && psw && psw->serial == s_rc.serial)
     {
-        if (fGivePad && s_rc.ploPlayer && !s_rc.ploPlayer->fRemoved) EnablePo(psw, s_rc.ploPlayer, 1);
-        else if (PloPoCurrent(psw) == s_rc.pchopper) EnablePo(psw, s_rc.pchopper, 0);
+        if (PloPoCurrent(psw) == s_rc.pchopper && fGivePad &&
+            (!s_rc.ploPlayer || !s_rc.ploPlayer->fInWorld || !FDebugHandoff3(psw, s_rc.ploPlayer)))
+            return; // the current cutscene owns the pad, retry after its transition
         if (ALO* pc = s_rc.pchopper)
         {
             if (SOST* ps = Psost(pc)) ps->dvGravity = s_rc.dvGravitySaved;
-            pc->pframe = s_rc.pframeSaved;
             SetAloVelocityTo(pc, glm::vec3(0.0f));
             if (!pc->fRemoved) RemoveLo(psw, pc);
         }
         CutCm(&g_cm);
     }
+    s_rc.fActive = false;
     s_rc.pchopper = nullptr;
     s_rc.ploPlayer = nullptr;
-    s_rc.pframeSaved.reset();
-    std::printf("pc rc: back to the player\n");
+    if (FPrint()) std::printf("pc rc: back to the player\n");
 }
 
 void Step(SW* psw)
@@ -525,7 +515,7 @@ void Step(SW* psw)
     {
         s_rc.fTop = !s_rc.fTop;
         if (s_rc.fTop && s_rc.uTop <= 0.0f) s_rc.radTopPan = s_rc.rad + s_rc.radCamYaw;   // (up the screen: where the chase camera looked)
-        std::printf("pc rc: %s camera\n", s_rc.fTop ? "top-down (the RC jobs')" : "chase");
+        if (FPrint()) std::printf("pc rc: %s camera\n", s_rc.fTop ? "top-down (the RC jobs')" : "chase");
     }
     float dRad = -xStick * c_wTurnMax * dt;
     if (s_rc.fTop)
@@ -574,9 +564,6 @@ void Step(SW* psw)
     s_rc.radPitch += (pitchGoal - s_rc.radPitch) * std::min(1.0f, dt * 4.0f);
     s_rc.radRoll += (rollGoal - s_rc.radRoll) * std::min(1.0f, dt * 4.0f);
     SetAloRotation(pc, MatHeading(s_rc.rad, s_rc.radPitch, s_rc.radRoll));
-    // the player standing where it was is not hurt meanwhile (nobody controls it)
-    if (ACTOR* pa = PactorFromLo(s_rc.ploPlayer))
-        if (int* pn = DmgCounterOf(pa)) *pn = std::max(*pn, DmgCapacityOf(pa));
     // Square: the gun (held: repeats); Cross: a bomb
     const float t = g_clock.t;
     if (held(BTN_Square) && t >= s_rc.tShotNext)
@@ -610,7 +597,7 @@ const char* PchzPcRcStatus()
 }
 bool FPcRcObject(const LO* plo)
 {
-    if (!s_rc.fActive || !plo) return false;
+    if (!s_rc.fActive || !plo || !g_psw || s_rc.serial != g_psw->serial) return false;
     return plo == s_rc.pchopper || FLoInParentChain(plo, s_rc.pchopper);
 }
 
@@ -618,6 +605,10 @@ void RequestPcRc(SW* psw, bool fOn)
 {
     s_rc.fWant = fOn;
     if (!fOn) End(psw, false);
+    else if (!s_rc.fActive && psw) {
+        s_rc.serial = psw->serial;
+        s_rc.ploPlayer = PloPoCurrent(psw);
+    }
 }
 
 void UpdatePcRc(SW* psw, bool fDebugKeys)
@@ -629,8 +620,10 @@ void UpdatePcRc(SW* psw, bool fDebugKeys)
         s_iframeOn = -1;
         if (const char* sz = std::getenv("SLY2N_PCRC")) std::sscanf(sz, "%d,%d", &s_iframeOn, &s_iframeOff);
     }
-    if (fDebugKeys && s_iframeOn >= 0 && g_iframeMain == s_iframeOn) s_rc.fWant = true;
+    if (fDebugKeys && s_iframeOn >= 0 && g_iframeMain == s_iframeOn) RequestPcRc(psw, true);
     if (fDebugKeys && s_iframeOff >= 0 && g_iframeMain == s_iframeOff) RequestPcRc(psw, false);
+    if (s_rc.fWant && !s_rc.fActive && (!psw || psw->serial != s_rc.serial || PloPoCurrent(psw) != s_rc.ploPlayer || !FCanDebugHandoff3()))
+        s_rc.fWant = false;
     if (s_rc.fActive && (!psw || psw->serial != s_rc.serial))
     {
         End(psw, true);   // (its world is gone: the new world starts with the player)
@@ -646,16 +639,16 @@ void UpdatePcRc(SW* psw, bool fDebugKeys)
     if (s_rc.fActive)
     {
         // the player switched by other means (the safe house, a cutscene's own switch): the flight ends
-        if (PloPoCurrent(psw) != s_rc.pchopper || s_rc.pchopper->fRemoved)
+        if (PloPoCurrent(psw) != s_rc.pchopper || s_rc.pchopper->fRemoved || !s_rc.fWant)
         {
             s_rc.fWant = false;
-            End(psw, false, false);
+            End(psw, false, PloPoCurrent(psw) == s_rc.pchopper);
             return;
         }
         Step(psw);
         return;
     }
-    if (s_rc.fWant && !FBegin(psw) && FPrint() && g_iframeMain % 60 == 0) std::printf("pc rc: no chopper / player yet\n");
+    if (s_rc.fWant && !FBegin(psw) && s_fFailed) s_rc.fWant = false;
 }
 
 namespace

@@ -63,6 +63,7 @@ enum PCKWS
 };
 
 void RequestPcKeptWorld(int iwrec);
+void RequestPcCastWorld(int iwrec);   // isolated character library, include dormant players
 PCKWS PckwsKeptWorld(int iwrec);
 // Full local scenery for the atlas. Never add its inert actors to the live SW.
 PCKWS PcGeometrySource(int iwrec, SW*& source, bool request, bool canAttach);
@@ -84,7 +85,9 @@ CSnd* PsndNewPcKept(int iwrec, int sfxid);
 // A live copy of a kept object (and its children) in the running world, started as a loaded object; fAdd: left in
 // the world, else taken out (RemoveLo) like a proxy's spare. Null if the template is null.
 // (paloParent: the copy made under that object, as a loaded object's children are: its place relative to it)
+// Debug imports can detach donor scripts on every new node before any start event is queued.
 LO* PloPcCloneIntoWorld(SW* psw, LO* ptmpl, bool fAdd, ALO* paloParent = nullptr);
+LO* PloPcCloneIntoWorld(SW* psw, LO* ptmpl, bool fAdd, ALO* paloParent, void (*beforeStart)(LO*));
 // a copy's kept world (-1: not a copy). A copy's emitters draw with its kept world's shaders, and the objects their
 // options name are found among its own copies, then in its kept world near its template (emitter.h's hooks)
 int IwrecOfPcCopy(const LO* plo);

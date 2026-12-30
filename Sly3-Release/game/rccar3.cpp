@@ -14,6 +14,7 @@
 // Debug: SLY3_RCPRINT=1 (mode, drive, steering, position, shots).
 
 #include "vehicle.h"
+#include "../debug_ride.h"
 #include "xfmath.h"
 #include "mod_vehicle_feedback.h"
 #include "vehicle_host.h"
@@ -986,6 +987,7 @@ bool FAcceptRcCarContact(ALO* palo, CTMSG* pctm)
     }
     const bool fAlive = NSoHealth3(palo) > 0;
     if (!fAlive) v.rc.StopAudio();
+    if (sly3::debugprops::owns(palo)) return true;  // no job failure for a debug vehicle
     if (g_psw && PloPoCurrent(g_psw) == palo)   // 0x1F4350(p, -1)
     {
         TriggerJoyRumbleRumk(4, 0.75f);
@@ -1051,11 +1053,16 @@ NATIVEFN3(0x203EF8, DetachRcCar32);
 
 bool FIsRcCar3(const LO* plo) { return plo && plo->pcls && FIsLoDerivedFrom(plo, 0x55); }
 
+void sly3::debugprops::beginDriving(LO* plo)
+{
+    if (owns(plo)) ResetRcCarSlot31(plo, nullptr);
+}
+
 bool FDrivingMissionRcCar3(const LO* plo)
 {
     // Both editions use 38546. The robot cars and the garage share its class.
     return g_psw && plo && plo->oid == 38546 && PloPoCurrent(g_psw) == plo &&
-           FIsRcCar3(plo) && !sly3::SpawnSourceForVehicle(g_psw, plo);
+           FIsRcCar3(plo) && !sly3::debugprops::owns(plo) && !sly3::SpawnSourceForVehicle(g_psw, plo);
 }
 
 // orig3 0x00208030 (vt slot 88, a pickup collected, pickup.cpp GivePickupToCollector3): from a charm (0x69) its +0x1AC

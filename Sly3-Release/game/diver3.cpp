@@ -1269,6 +1269,9 @@ void OnDiverEnable3(LO* plo, int n)
         pd->stBeforeControl = -1;
     }
     SetDiverState(*pd, n == 1 ? 1 : 0);
+    // A temporary diver can be removed before its next update. Release its
+    // policy immediately when the controller has already moved elsewhere.
+    if (n != 1 && pd->fCam && g_psw && PloPoCurrent(g_psw) != plo) SyncDiverCamera(plo, *pd);
 }
 void ResetDivers3()
 {

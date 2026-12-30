@@ -17,6 +17,7 @@
 // Debug: SLY3_ROWPRINT=1 (states, strokes, every second the boat), SLY3_ROWTEST=t (h_ext: the boat given the pad after t seconds).
 
 #include "rowboat3.h"
+#include "../debug_ride.h"
 #include "../disc.h"
 
 #include "../activate.h"
@@ -263,7 +264,7 @@ void SetState(ROWBOAT3& b, int st)
         WakeAlo(palo);
         break;
     case 3:
-        Broadcast3(0xC, palo);   // (0x1854C8(GAME, 12): sunk: the mission's death)
+        if (!sly3::debugprops::owns(palo)) Broadcast3(0xC, palo);   // sunk in a mission
         break;
     default: break;
     }
@@ -473,7 +474,7 @@ bool FAcceptBoatContact(ALO* palo, CTMSG* pctm)
     if (hp <= 0) SetState(b, 3);
     else
     {
-        Broadcast3(10, palo);   // (0x1854C8(GAME, 10))
+        if (!sly3::debugprops::owns(palo)) Broadcast3(10, palo);   // (0x1854C8(GAME, 10))
         b.cooldown = b.restart;
     }
     return true;
@@ -1010,6 +1011,19 @@ void OnMurrayRowEvent3(MURRAY* p, int ev)
 }
 
 bool FRowboat3(const LO* plo) { return plo && plo->pcls && FIsLoDerivedFrom(plo, CID_ROWBOAT); }
+
+void sly3::debugprops::beginRowing(LO* plo)
+{
+    if (!owns(plo)) return;
+    if (ROWBOAT3* b = Pboat(plo))
+    {
+        // Neither the mission's rope nor its rower belongs to this copy.
+        b->anchor = b->follower = b->rower = b->ploWater = nullptr;
+        b->fForward = b->fBack = b->rowMode = 0;
+        b->active = 1;
+        ResetBoat(plo, nullptr);
+    }
+}
 
 // orig3 0x20F738 (vt slot 83): rowed while a pad has it (state 2), else idle (1); the SO's pad take is po.cpp's
 void OnRowboatEnable3(LO* plo, int n)
