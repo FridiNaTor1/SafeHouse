@@ -24,6 +24,7 @@ extern "C" {
 #include <pthread.h>
 #include <string>
 #include <sys/stat.h>
+#include <time.h>
 #include <vector>
 
 #if !defined(__SWITCH2__)
@@ -112,6 +113,19 @@ void SetLanguageFromSystem()
     default: break;
     }
     setenv("LANG", iso, 1);
+}
+
+// The console's time zone for localtime (newlib reads TZ and knows no other; without it every time is shown in UTC).
+void SetTimeZoneFromSystem()
+{
+    TimeCalendarTime calendar{};
+    TimeCalendarAdditionalInfo info{};
+    if (R_FAILED(timeToCalendarTimeWithMyRule(u64(std::time(nullptr)), &calendar, &info))) return;
+    char zone[32];
+    const int east = info.offset, apart = east < 0 ? -east : east;
+    std::snprintf(zone, sizeof(zone), "LOC%c%02d:%02d", east < 0 ? '+' : '-', apart / 3600, apart / 60 % 60);   // (POSIX counts westwards)
+    setenv("TZ", zone, 1);
+    tzset();
 }
 
 // Every pthread (std::thread, FFmpeg's, std::async) starts in ThreadEntry, on the worker cores in turn, leaving core 0
@@ -268,6 +282,7 @@ bool Startup(int& argc, char**& argv, const Game& game)
             g_allowedCores = cores & kUsableCores;
         PinGameThread();
         SetLanguageFromSystem();
+        SetTimeZoneFromSystem();
     }
     CaneDeko::SetShaderSet(game.key);
     g_started = true;
