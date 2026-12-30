@@ -397,6 +397,18 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     CTMSG m = *pctm;
     m.grfAccepted = grf2;
     m.nState = 0;
+    // Free Sly: trigger 15610 temporarily gives Carmelita a recovery command
+    // instead of her pad job. A lethal water hit during the jump must still
+    // reach JOBCARM3 (KO clip event 0x32B), not an NPC's permanent KO.
+    if (kind == 0x2000 && (grf2 & CTMSG_KO3) && palo->oid == 28 && IPlayerCarm3(palo) >= 0)
+    {
+        const TASK3* task = g_tasks3.ptaskActive;
+        if (task && task->oid == 4354 && task->pjob && task->pjob->oid == 4327)
+        {
+            auto* reaction = dynamic_cast<JOBREACT*>(PjobFind(pg, 0x9C));
+            if (reaction && reaction->msg.k == 5) reaction->NextReaction();
+        }
+    }
     OfferJobMessage(pg, 12, &m);
     return true;
 }
