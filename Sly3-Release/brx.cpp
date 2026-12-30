@@ -285,6 +285,9 @@ void FieldWordFromSly3(int cid, uint32_t pfnGet3, uint32_t ib3, uint32_t* ppfnGe
 {
     *ppfnGet = pfnGet3;
     *pib = ib3;
+    // Isolated objects (including the no-disc input tests) use native field
+    // offsets directly. Never cache an empty translation for a later disc.
+    if (!g_disc.FIsOpen()) return;
     if (const CLASSFIELDS* pcf = PclassFields(cid))
         if (auto it = pcf->mpword3.find({pfnGet3, ib3}); it != pcf->mpword3.end())
         {
