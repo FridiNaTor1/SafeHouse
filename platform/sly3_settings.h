@@ -86,6 +86,10 @@ inline const std::vector<Sly2Key>& sly3Schema() {
                                   return false;
                               } });
             }
+        k.push_back(detail::gameBoolKey("Controller", "Tunnel Left Stick Swims",
+                                        "The dive through the tunnel at Kaine Island. Off: as on the PS2 (the left stick aims, a button press is one stroke).\n"
+                                        "On: the left stick swims, the right stick aims, held buttons go on swimming",
+                                        &Sly2GameOptions::tunnelStick));
         k.push_back(detail::sly1PercentKey("Controller", "Dead Zone", "5 to 50 (%): how far a stick moves before it counts",
                                            &Sly1Options::deadZone, 5, 50));
         k.push_back(detail::sly1PercentKey("Graphics", "Brightness", "50 to 150 (%): the picture's gamma; 100 is the original's",

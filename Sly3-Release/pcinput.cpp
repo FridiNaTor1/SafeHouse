@@ -204,6 +204,7 @@ void ApplyPcInputEnv()
             else if (k.rfind("key", 0) == 0 && std::atoi(k.c_str() + 3) >= 0 && std::atoi(k.c_str() + 3) < PCA_Max)
                 g_pcinput.keyboard[size_t(std::atoi(k.c_str() + 3))] = n;
             else if (k == "mousecamera") g_pcinput.fMouseCamera = n != 0;
+            else if (k == "tunnelstick") g_saveopts.fTunnelStick = n != 0;
             else if (k == "hackmouse") g_pcinput.fHackMouseAim = n != 0;
             else if (k == "debugkeys") g_pcinput.fDebugKeys = n != 0;
             else if (k == "invcx") g_pcinput.fMouseInvertX = n != 0;

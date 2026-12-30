@@ -38,6 +38,7 @@
 #include "../alo.h"
 #include "../asega.h"
 #include "../aseg.h"
+#include "../display.h"
 #include "../animfind.h"
 #include "../brx.h"
 
@@ -366,11 +367,12 @@ void Shoot(DIVER3& d)
 void UpdateDiverInput(DIVER3& d, PADCTL* ppad)
 {
     if (!ppad) { d.stickStroke = false; return; }
+    // (PC option, display.h fTunnelStick; off: the PS2's sticks and strokes everywhere)
     // Both the tunnel and Dr. M can use mode 2. Only the tunnel (4403)
     // needs continuous dodging. The boss and the open dive keep their aim.
     // The camera task (4398) stays current until the tunnel exit. The
     // obstacle run itself is already live while Dimitri has the controls.
-    const TASK3* task = d.mode == 2 ? PtaskFind3(4403) : nullptr;
+    const TASK3* task = g_saveopts.fTunnelStick && d.mode == 2 ? PtaskFind3(4403) : nullptr;
     const bool tunnel = task && task->pjob == g_tasks3.pjobCur && task->nState == 1;
     const bool ready = d.stroke <= 0.0001f;
     const uint32_t face = GrfPadctlPressedWithin(ppad, 0xF0, 0.0f);

@@ -163,7 +163,7 @@ enum NATIVEID : int
     // binocucom / turrets (NID_InvertX / NID_InvertY: the mouse's camera)
     NID_Pc2 = NID_Base + 0x100,
     NID_LongShadows = NID_Pc2, NID_InvertPage, NID_PadInvertX, NID_PadInvertY, NID_BinocInvertX, NID_BinocInvertY,
-    NID_TurretInvertX, NID_TurretInvertY, NID_AutoCameraRotation,
+    NID_TurretInvertX, NID_TurretInvertY, NID_AutoCameraRotation, NID_TunnelStick,
     NID_RemapPage,   // Remap Controls...: the Remap page (remappage.h)
     NID_AudioPage, NID_AudioOutput, NID_AudioInput, NID_AudioHeadsetOutput, NID_ControllerSpeaker,
     // (settings v22, display.h monitor; platform/monitor_select.h) Monitor: after the window mode (desktop only)
@@ -748,6 +748,7 @@ std::string StrNative(int id)
     case NID_HackMouse: return onOff(PTX_MouseAimInHacking, g_pcinput.fHackMouseAim);
     case NID_KeyboardPage: return StrPort(PTX_KeyboardMapping);
     case NID_AutoCameraRotation: return onOff(PTX_AutoCameraRotation, g_pcinput.fAutoCameraRotation);
+    case NID_TunnelStick: return onOff(PTX_TunnelStick, g_saveopts.fTunnelStick);
     case NID_RemapPage: return StrPort(PTX_RemapPage);
     case NID_AudioPage: return StrPort(PTX_AudioDevicesPage);
     case NID_AudioOutput: return StrPortValue(PTX_OutputDevice, StrAudioDevice(g_saveopts.outputDevice, false, PTX_SystemDefault, PTX_OutputDevice));
@@ -812,6 +813,7 @@ void CycleControls(MENUENT& e)
     case NID_MouseMenus: o.fMouseMenus = !o.fMouseMenus; break;
     case NID_HackMouse: o.fHackMouseAim = !o.fHackMouseAim; break;
     case NID_AutoCameraRotation: o.fAutoCameraRotation = !o.fAutoCameraRotation; break;
+    case NID_TunnelStick: g_saveopts.fTunnelStick = !g_saveopts.fTunnelStick; break;
     case NID_ResetKeys:
     {
         const PCINPUTOPT d = PcInputDefaults();
@@ -1962,10 +1964,14 @@ std::vector<MENUENT> AentControls()
         a.push_back(e);
         if (id == NID_InstantSkip)
         {
-            MENUENT cam;   // (the follow camera's automatic rotation, pcinput.h)
-            cam.id = NID_AutoCameraRotation;
-            cam.pfnSelect = PFN_NativeControls;
-            a.push_back(cam);
+            // (the follow camera's automatic rotation, pcinput.h; the dive tunnel's sticks, display.h fTunnelStick)
+            for (int idMore : {int(NID_AutoCameraRotation), int(NID_TunnelStick)})
+            {
+                MENUENT more;
+                more.id = idMore;
+                more.pfnSelect = PFN_NativeControls;
+                a.push_back(more);
+            }
         }
     }
     return a;
@@ -2674,18 +2680,18 @@ std::string StrMenuScript(int id)
     return "";
 }
 
-// The menu's script strings (screen3.cpp): 815..824 the wheel (0x25F440), 917..929 Control Help (0x1F58E8),
-// 1692..1698 the data access pages (0x1D1B98 / 0x1D1BF0 / 0x1D1CC8 / 0x1D1E60 / 0x1D1EF8)
-bool FStrMenuScript3(int id, std::string* pstr)
-{
-    char ach[128];
-    auto text = [&](int idText) { return StrText3(s_psw, IdText(idText)); };
 int CMenuWheelEntries3()
 {
     const PAGE* pe = PpageCur();
     return pe ? int(pe->aent.size()) : 0;
 }
 
+// The menu's script strings (screen3.cpp): 815..824 the wheel (0x25F440), 917..929 Control Help (0x1F58E8),
+// 1692..1698 the data access pages (0x1D1B98 / 0x1D1BF0 / 0x1D1CC8 / 0x1D1E60 / 0x1D1EF8)
+bool FStrMenuScript3(int id, std::string* pstr)
+{
+    char ach[128];
+    auto text = [&](int idText) { return StrText3(s_psw, IdText(idText)); };
     auto strEntry = [&](int idText) -> std::string {
         if (idText >= NID_Base) return StrNative(idText);
         return text(idText);

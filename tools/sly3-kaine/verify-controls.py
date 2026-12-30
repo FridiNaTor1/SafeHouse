@@ -38,7 +38,8 @@ SCENARIOS = {
     "bump-charge": ("35:4418", 900, dict(SLY3_RCPRINT="1", SLY2N_ASEGATRACE="38566,38555"), BUMP),
     "shark-first": ("35:1842", 6890, dict(SLY2_LANGUAGE="dutch", SLY3_RIDEPRINT="1", SLY2N_MARKERPRINT="1"), SHARK_FIRST),
     "shark-marker": ("35:4381", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_RIDEPRINT="1", SLY2N_MARKERPRINT="1"), SHARK),
-    "tunnel-stick": kaine["SCENARIOS"]["tunnel"],
+    "tunnel-stick": (*kaine["SCENARIOS"]["tunnel"][:2],   # the option on (off: the PS2's sticks)
+                     {**kaine["SCENARIOS"]["tunnel"][2], "SLY2N_PCOPT": "tunnelstick=1"}, kaine["TUNNEL"]),
 }
 
 
