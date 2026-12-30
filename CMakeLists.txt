@@ -303,6 +303,12 @@ if(CANE_BUILD_BENTLEY AND NOT ANDROID AND NOT CANE_IOS)
  if(BUILD_TESTING)
   # the engine core on synthetic data (XMB runtime, name hash, tuning registry, level-def handlers): no game data
   add_test(NAME bentley-engine COMMAND Bentley-Release --engine-selftest)
+  # the render layer's helper threads: a helper that wakes late never runs the next job's work
+  add_executable(cane-agl-parallel-tests ape-common/agl/test_parallel.cpp ape-common/agl/agl_parallel.cpp)
+  target_compile_features(cane-agl-parallel-tests PRIVATE cxx_std_20)
+  target_link_libraries(cane-agl-parallel-tests PRIVATE Threads::Threads)
+  add_test(NAME agl-parallel COMMAND cane-agl-parallel-tests 5)
+  set_tests_properties(agl-parallel PROPERTIES TIMEOUT 60)
   # Spark Runner's tilt: the original's accelerometer formula against the RPCS3 traces, our input mappings
   add_test(NAME bentley-tilt COMMAND Bentley-Release --tilt-selftest)
   # the headless test mode (notes/ENGINE.md): GLFW's null platform + lavapipe, a frame drawn offscreen and read back,

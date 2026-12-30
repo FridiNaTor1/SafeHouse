@@ -54,10 +54,16 @@ public:
         }
         m_wake.notify_all();
         work();   // (the calling thread takes chunks too)
-        // (the last chunks: short, so a spin with yields rather than a sleep)
-        while (m_left.load(std::memory_order_acquire) > 0) std::this_thread::yield();
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_fn = nullptr;
+        // The job ends when its chunks are done and no helper is still in work(): one that woke late must not take the
+        // next job's chunks with this job's state, nor call fn after the return (it did: a crash).
+        for (;;) {
+            // (the last chunks: short, so a spin with yields rather than a sleep)
+            while (m_left.load(std::memory_order_acquire) > 0 || m_active.load(std::memory_order_acquire) > 0) std::this_thread::yield();
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (m_active.load(std::memory_order_acquire) > 0) continue;   // (one joined since: it finds no chunk left)
+            m_fn = nullptr;
+            return;
+        }
     }
 
 private:
@@ -78,8 +84,10 @@ private:
                 m_wake.wait(lock, [&] { return m_stop || (m_generation != seen && m_fn); });
                 if (m_stop) return;
                 seen = m_generation;
+                m_active.fetch_add(1, std::memory_order_acq_rel);   // (joined under the lock: run() waits for it)
             }
             work();
+            m_active.fetch_sub(1, std::memory_order_acq_rel);
         }
     }
     std::vector<std::thread> m_threads;
@@ -88,7 +96,7 @@ private:
     const std::function<void(int, size_t, size_t)>* m_fn = nullptr;
     size_t m_n = 0;
     int m_chunks = 0;
-    std::atomic<int> m_next{0}, m_left{0};
+    std::atomic<int> m_next{0}, m_left{0}, m_active{0};   // m_active: the helpers in work()
     unsigned m_generation = 0;
     bool m_stop = false;
 };
