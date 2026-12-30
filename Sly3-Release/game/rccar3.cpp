@@ -416,12 +416,14 @@ void StopEngine(VEHICLERC3& rc)   // orig3 0x205198
     StopSound(rc.engine);
     rc.load = 0.0f;
 }
-void PlaySound(CSndRef& ref, int id, ALO* palo)
+void PlaySound(CSndRef& ref, int id, ALO* palo, bool trackOneShot = false)
 {
     if (ref || id == -1) return;
-    if (CSnd* psnd = PsndNewPlain(id))
+    if (CSndPlain* psnd = PsndNewPlain(id))
     {
+        psnd->m_trackOneShot = trackOneShot;
         psnd->SetSource(palo);
+        psnd->SetFalloff(150.0f, 1000.0f);
         ref = CSndRef(psnd);
     }
 }
@@ -431,38 +433,46 @@ void PlaySound(CSndRef& ref, int id, ALO* palo)
 void UpdateEngine(VEHICLE& v)
 {
     VEHICLERC3& rc = v.rc;
-    bool fRev = false;
-    if (rc.mode != 4)
+    if (!v.owner->fInWorld || rc.mode < 1 || rc.mode > 3 ||
+        (NSoHealth3(v.owner) <= 0 && NSoHealthMax3(v.owner) > 0))
     {
-        const bool fAir = CwheelContact(v) == 0;
-        if (fAir && rc.air)
-        {
-            PADCTL* ppad = Ppad(v);
-            const bool fPress = ppad && GrfPadctlPressedWithin(ppad, 0xE0, 0.0f);
-            fRev = rc.rev || fPress;
-            if (fPress) StopSound(rc.rev);
-        }
-        else if (fAir) fRev = 350.0f < glm::length(VelAloPos(v.owner));
-        rc.air = fAir;
+        rc.StopAudio();
+        return;
     }
+    bool fRev = false;
+    const bool fAir = CwheelContact(v) == 0;
+    if (fAir && rc.air)
+    {
+        PADCTL* ppad = Ppad(v);
+        const bool fPress = ppad && GrfPadctlPressedWithin(ppad, 0xE0, 0.0f);
+        fRev = rc.rev || fPress;
+        if (fPress) StopSound(rc.rev);
+    }
+    else if (fAir) fRev = 350.0f < glm::length(VelAloPos(v.owner));
+    rc.air = fAir;
     if (rc.rev && !rc.rev->FPlaying()) fRev = false;
     if (!fRev) StopSound(rc.rev);
-    const uint32_t grf = GrfHeld(v);
-    const bool fDrive = rc.mode == 1 ? (grf & 0xE0) != 0 : (rc.mode == 2 || rc.mode == 3) && v.drive != 0.0f;
+    // Use the accepted drive request, including mod pedals and brake vetoes.
+    const bool fDrive = v.drive != 0.0f;
+    // 989snd squares this factor. Reserve about 6 dB for the rest of the
+    // effects mix, and a further 3 dB during the gun's shot interval.
+    const float gain = rc.resource && rc.nextShot > g_clock.t ? 0.60f : 0.71f;
     if (fRev || !fDrive) StopEngine(rc);
-    if (fRev) PlaySound(rc.rev, rc.revId, v.owner);
+    if (fRev)
+    {
+        // The airborne rev is a finite cue with an internal looping tone.
+        // Retain its handle so landing or parking can end it immediately.
+        PlaySound(rc.rev, rc.revId, v.owner, true);
+        if (rc.rev) rc.rev->SetVolume(gain);
+    }
     else if (fDrive)
     {
-        if (!rc.engine)
-        {
-            PlaySound(rc.engine, rc.engineId, v.owner);
-            if (rc.engine) rc.engine->SetFalloff(150.0f, 1000.0f);
-        }
+        PlaySound(rc.engine, rc.engineId, v.owner);
         if (!rc.engine) return;
         static const cmm::SMP s_smp{1.0f, 0.0f, 0.15f};   // D_00325728
         rc.load = Clamp(cmm::GSmooth(rc.load, std::fabs(v.drive * 0.00125f), g_clock.dt, &s_smp, nullptr), 0.0f, 1.0f);
-        rc.engine->SetVolume(rc.load);
-        const bool fForward = rc.mode == 2 || (rc.mode == 1 && (grf & 0x40));
+        rc.engine->SetVolume(rc.load * gain);
+        const bool fForward = rc.mode == 2 || (rc.mode == 1 && v.drive > 0);
         rc.engine->SetPitch(Poly({-0.2f, fForward ? 0.2f : 0.1f, 0.0f}, rc.load));   // D_00325740 / D_00325750
     }
 }
@@ -827,6 +837,7 @@ bool FAcceptRcCarContact(ALO* palo, CTMSG* pctm)
     }
     if (NSoHealth3(palo) > 0 && fHeavy && v.rc.mode == 1 && !FResetToTrail(v, true)) SetSoHealth3(palo, 0);
     const bool fAlive = NSoHealth3(palo) > 0;
+    if (!fAlive) v.rc.StopAudio();
     if (g_psw && PloPoCurrent(g_psw) == palo)   // 0x1F4350(p, -1)
     {
         TriggerJoyRumbleRumk(4, 0.75f);
@@ -867,11 +878,7 @@ NATIVEFN3(0x203EC8, ResetRcCarSlot31);
 void DetachRcCar32(LO* plo, LO* pproxy)
 {
     DetachSoBase32(plo, pproxy);
-    if (VEHICLE* v = Pvehicle(plo))
-    {
-        StopEngine(v->rc);
-        StopSound(v->rc.rev);
-    }
+    if (VEHICLE* v = Pvehicle(plo)) v->rc.StopAudio();
 }
 NATIVEFN3(0x203EF8, DetachRcCar32);
 }  // namespace
@@ -1023,10 +1030,18 @@ void PostLoadRcCar3(VEHICLE& v)
     }
 }
 
+void VEHICLERC3::StopAudio()
+{
+    StopEngine(*this);
+    StopSound(rev);
+    air = false;
+}
+
 // orig3 0x2075E8
 void SetRcCarMode3(VEHICLE& v, int mode)
 {
     VEHICLERC3& rc = v.rc;
+    if (mode < 1 || mode > 3) rc.StopAudio();
     if (mode == rc.mode) return;
     if (rc.mode == 4)
     {

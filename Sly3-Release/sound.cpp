@@ -510,7 +510,7 @@ void CSndPlain::StartIop()
         m.mask |= SNDPPM_PitchMod;
         m.pm = static_cast<int16_t>(CvtW(m_pitch * 1524.0f));
     }
-    if ((fPc ? kindPc : g_sound.aflagsSound[isound]) == 2)
+    if (m_trackOneShot || (fPc ? kindPc : g_sound.aflagsSound[isound]) == 2)
     {
         m_cbusy = 1;
         CSndRef keep(this);
@@ -519,6 +519,7 @@ void CSndPlain::StartIop()
         // orig: 0x1FBAF8 (the callback: the handle, not busy)
         m_h = h;
         m_cbusy = 0;
+        if (m_trackOneShot && h) SetDirty(0x400, 0x400);
         return;
     }
     snd_PlaySoundEx(m);

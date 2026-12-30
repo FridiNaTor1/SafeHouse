@@ -118,16 +118,16 @@ std::shared_ptr<const MODGADGETSOUND> ReadGadgetSound(const std::filesystem::pat
     return clip;
 }
 
-bool FPlayGadgetSound(const std::shared_ptr<const MODGADGETSOUND>& clip, const glm::vec3& position)
+CSndRef PlayGadgetClip(const std::shared_ptr<const MODGADGETSOUND>& clip, ALO* owner)
 {
-    if (!clip) return false;
+    if (!clip || !owner) return {};
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
     const auto voices = std::count_if(g_sound.apsndActive.begin(), g_sound.apsndActive.end(),
         [](CSnd* sound) { return dynamic_cast<CModGadgetSound*>(sound) != nullptr; });
-    if (voices >= kMaximumVoices) return false;
+    if (voices >= kMaximumVoices) return {};
     CSndRef sound(new CModGadgetSound(clip));
-    sound->SetPosition(position);
+    sound->SetSource(owner);
     sound->Start();
-    return true;
+    return sound;
 }
 }

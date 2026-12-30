@@ -71,6 +71,7 @@ struct VEHICLERC3
     LO* dust[4]{};                                        // the wheels' +0x50 (options 1810..1813; the truck's 1618..1621)
     int engineId = -1, revId = -1;                        // +0x3EC / +0x3F8 (options 1836 / 1837)
     CSndRef engine, rev; float load = 0; bool air = false;   // +0x3E8 / +0x3F4, +0x3F0, +0x3FC
+    void StopAudio();
     float jumpDuration = 0; glm::mat3 jumpStart{1.0f};   // +0xCB0; the basis at the jump's start (orig: +0xCB4 / +0xCC0 its angle / axis)
 };
 // Sly 3 class 0x51, the Ep2 dump truck (orig3 0x279DD8..0x27CBE0, game/dumptruck3.cpp): the RC car's sibling (the

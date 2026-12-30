@@ -176,6 +176,8 @@ public:
     void Requests() override;                      // 0x1FBFB0
     void OnAudible(int fInaudible) override;       // 0x1FC018
     int m_sfxid = 0;                               // +0x60
+    // A held control can release a finite sound before the bank's own STOP.
+    bool m_trackOneShot = false;
     // (PC addition, pcloader.h: a kept world's sound, from its own bank: set by PsndNewPlainBank, or found by its
     // source's world through g_pfnPcSndBank)
     uint32_t m_hbankPc = 0;

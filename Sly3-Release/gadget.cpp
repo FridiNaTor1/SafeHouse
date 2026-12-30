@@ -118,6 +118,13 @@ struct ABILITIES
     int lastGadget = -1;
     bool followAirborne = false;
     std::unordered_map<int, GadgetState> gadgetStates;
+    CSndRef gadgetSound;
+    void StopGadgetAudio()
+    {
+        // A loop beyond its falloff can still be active without a mixer voice.
+        if (gadgetSound) gadgetSound->Stop();
+        gadgetSound = CSndRef();
+    }
     CSndRef snd2044;  // Sly's +0x2044 (the time gadgets' loop)
     bool fShadow2 = false;   // (Sly 3) Shadow Power Level 2 held: Sly's +0x1F1C
     SMA* psmaShield = nullptr;   // (Sly 3) the shield's SMA (+0x1F2C)
@@ -128,7 +135,11 @@ WORLD_TABLE(s_mpab);   // (PC: moved aside while a kept world loads, worldglobal
 }  // namespace
 // (at a world's load: the old world's objects are freed, and a new object at a freed one's address must not
 // inherit its record; the SW check below misses a new SW at the old one's address)
-void ResetAbilities() { s_mpab.clear(); }
+void ResetAbilities()
+{
+    for (auto& [actor, ab] : s_mpab) ab.StopGadgetAudio();
+    s_mpab.clear();
+}
 
 // PLAYER option 882 (PAL) / 880 (USA), EOPID 818. Read the script's field,
 // independent of the current level or outfit. The menu and the action gate
@@ -160,6 +171,7 @@ void ReplaceSlot(ACTOR* live, ABILITIES& ab, ABSLOT& slot, int id)
 {
     if (slot.id == id) return;
     if (live) SetAbilityState(live, slot, 0);
+    if (slot.id >= 0 && (slot.id == ab.activeGadget || slot.id == ab.lastGadget)) ab.StopGadgetAudio();
     if (slot.id == ab.activeGadget) ab.activeGadget = -1;
     if (slot.id == ab.lastGadget)
     {
@@ -191,6 +203,7 @@ ABILITIES& AbOf(ACTOR* pa)
     ABILITIES& ab = s_mpab[pa];
     if (ab.psw != g_psw)
     {
+        ab.StopGadgetAudio();
         ab = ABILITIES{};
         ab.psw = g_psw;
         static const bool s_fGrant = std::getenv("SLY3_GADGETS") != nullptr;   // debug: every power-up owned
@@ -368,9 +381,20 @@ bool FCanGadget(ACTOR* actor, int id)
 
 void PlayGadgetSound(ACTOR* actor, int id, const std::shared_ptr<const sly3::MODGADGETSOUND>& clip)
 {
-    const auto position = PosAloCenter(actor->palo);
-    if (!sly3::FPlayGadgetSound(clip, position) && id >= 0)
-        PsndStartSound(id, 1.0f, 0, nullptr, &position);
+    ABILITIES& ab = AbOf(actor);
+    ab.gadgetSound = sly3::PlayGadgetClip(clip, actor->palo);
+    if (ab.gadgetSound || id < 0) return;
+    auto* cue = PsndNewPlain(id);
+    ab.gadgetSound = CSndRef(cue);
+    cue->SetSource(actor->palo);
+    cue->m_trackOneShot = true;
+    // A looping bank effect needs a held owner to stop it. A release or
+    // overheat notification can only be a finite cue.
+    if (ab.activeGadget < 0 && cue->Kind() == 2)
+    {
+        WarnOnce("ignoring looping gadget release sound " + std::to_string(id));
+        ab.StopGadgetAudio();
+    }
 }
 
 template<class Style>
@@ -461,6 +485,7 @@ void StartGadget(ACTOR* actor, int id, const sly3::MODGADGET& def)
         if (!behavior::run(def.key, 0.f, input, reply)) return;
     }
 #endif
+    ab.StopGadgetAudio(); // rapid retrigger ends the previous release or overheat clip
     ab.activeGadget = id;
 #ifdef SLY_RUNTIME_BEHAVIOR
     ab.heldAbility = {};
@@ -477,6 +502,7 @@ void StopGadget(ACTOR* actor, int id, const sly3::MODGADGET& def)
 {
     ABILITIES& ab = AbOf(actor);
     if (ab.activeGadget != id) return;
+    ab.StopGadgetAudio();
     ab.activeGadget = -1;
     const GadgetState& state = ab.gadgetStates.at(id);
 #ifdef SLY_RUNTIME_BEHAVIOR

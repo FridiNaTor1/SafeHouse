@@ -22,6 +22,7 @@
 #include "projectile.h"
 #include "so.h"
 #include "sound.h"
+#include "vehiclehooks.h"
 #include "vtnative.h"
 
 #include "bis.h"
@@ -364,6 +365,7 @@ void RegisterLoTree(SW* psw, LO* plo)
 void UnregisterLoTree(SW* psw, LO* plo)
 {
     OnLoUnregisterPhys(plo);  // the ALO's 0x1F3E00 physics part (physworld.cpp)
+    if (plo->pcls && FIsLoDerivedFrom(plo, 0x55)) OnVehicleUnregistered(plo);
     if (plo->pcls && plo->pcls->PfnOrig(22) == 0x12EDE8) OnAmbientUnregistered(plo);  // (sound.h)
     RemoveLoFromUpdateTable(psw, plo);
     if (FAlo(plo))

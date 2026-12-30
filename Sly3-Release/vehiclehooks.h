@@ -3,6 +3,7 @@
 struct LO;
 struct ALO;
 void ResetVehicles();
+void OnVehicleUnregistered(const LO*);
 void CloneVehicle(const LO*, LO*);
 void PostLoadVehicle(LO*);
 void PostLoadVehiclePickup(LO*);
