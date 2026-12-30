@@ -1,7 +1,8 @@
-"""Replay PAL China missions, or either edition of Webcam, ThiefNet and the dragon."""
+"""Replay PAL China missions and selected PAL/USA missions, including the RC car."""
 
 import argparse
 import hashlib
+import math
 import os
 from pathlib import Path
 import re
@@ -307,16 +308,17 @@ BATTERY = (
 BURST = (
     "flow: world 23 c_ext loaded ",
     "task3: state 3680 -> 1 (state 0)",
-    "route: step 2's player 38546 current ",
+    "route: player 38546 current ",
     "route: step 4 at frame 880 ",
     *(f"rccar3: 38546 shot 38587 (root 38587 in world 1 active 1) from {muzzle} "
       for muzzle in (35487, 35489) * 4),
+    "markers: L3 at ",  # Common marker-reveal path, requested here with R3.
 )
 
 RACE = (
     "flow: world 23 c_ext loaded ",
     "task3: state 3680 -> 1 (state 0)",
-    "route: step 2's player 38546 current ",
+    "route: player 38546 current ",
     "racer3: 69428 start at s 0 of 108616 ",
     "route: step 4 at frame 880 ",
     "exec 3681 [65] 15 vcall15",
@@ -326,6 +328,7 @@ RACE = (
     "exec 3681 [115] 15 vcall15",
     "racer3: 69428 stop at s ",
     "racer3: 69428 in its shape 89076: message 6",
+    "player 0's character -> 26",
     "exec 3681 [171] 1E chkptasks",
     "task3: state 3680 -> 2 (state 1)",
     "task3: state 3683 -> 1 (state 0)",
@@ -335,6 +338,22 @@ RACE = (
     "task3: state 3683 -> 3 (state 2)",
     "jobend3: job 3672 state 2 ",
     "jobend3: job 3672 state 0 ",
+    "route: player 26 current ",
+)
+
+RACE_RETRY = (
+    *RACE[:8],
+    "exec 3681 [97] 0F alarmF",
+    "exec 3681 [188] 15 vcall15",
+    "jobend3: job 3672 state 9 ",
+    "jobend3: job 3672 state 5 ",
+    "jobend3: job 3672 state 7 ",
+    "flow: transition to world 23 requested ",
+    "jobend3: job 3672 state 8 ",
+    "flow: world 23 c_ext reset in place ",
+    "jobend3: job 3672 state 0 ",
+    "racer3: 69428 start at s 0 of 108616 ",
+    "route: player 38546 current ",
 )
 
 MAZE = (
@@ -526,6 +545,7 @@ SCENARIOS = {
     "dragon": ("23:3788", 17090, DRAGON),
     "battery": ("23:3697", 8450, BATTERY),
     "race": ("23:3680", 11400, RACE),
+    "race-retry": ("23:3680", 13300, RACE_RETRY),
     "burst": ("23:3680", 1010, BURST),
     "alarms": ("30:3721", 10700, ALARMS),
     "maze": ("30:3716", 8300, MAZE),
@@ -557,17 +577,68 @@ def dragon_route(tape, usa):
     return re.sub(r"(?m)^([ \t]*chase[ \t]+0x2F[ \t]+)(\d+)(?=[ \t])", target, tape)
 
 
+def race_route(tape, usa, retry=False):
+    """Translate only the steering curve. The car, checkpoints and inputs are shared."""
+    steering = "drivepath 69430 915 160 "
+    if tape.count("\n" + steering) != 1:
+        raise ValueError("Expected the powder-cart steering curve")
+    if retry:
+        # Brake on the final approach to lose the race, then confirm the
+        # restart with Cross. Let the new cart run before checking the pad.
+        tape = tape.split("\nwaittask 3680 3 ", 1)[0] + """
+input 80 SQUARE@1+40
+waitcmd 3681 188 2300 ever
+input 320 CROSS@50+3,CROSS@110+3,CROSS@170+3,CROSS@230+3,CROSS@290+3
+waitpo 38546 450
+wait 360
+"""
+    # drivepath is our only extra command. It steers with the stick and Cross.
+    check_inputs(tape.replace("\n" + steering, "\n# " + steering))
+    radius = 3500 if retry else 160
+    return tape.replace(steering, f"drivepath {object_id(69430, usa)} 915 {radius} ")
+
+
+def race_event(line, usa):
+    # The length (108616), shot numbers, current player and task IDs do
+    # not change. Only the runner, its end shape and the curve do.
+    return re.sub(r"\b(69428|69430|89076)\b", lambda m: str(object_id(int(m[1]), usa)), line)
+
+
+def check_murray(path, start):
+    """The job stamp and a current player alone do not prove the pad is working."""
+    samples = {}
+    frame = -1
+    with path.open(encoding="ascii") as stream:
+        for line in stream:
+            fields = line.split()
+            if fields and fields[0] == "F":
+                frame = int(fields[1])
+            elif start <= frame <= start + 75 and len(fields) == 6 and fields[1] == "26":
+                position = tuple(map(float, fields[3:]))
+                if not all(map(math.isfinite, position)):
+                    raise ValueError("Invalid Murray position")
+                samples[frame] = position[:2]
+    if len(samples) < 70 or math.dist(samples[min(samples)], samples[max(samples)]) < 40:
+        raise ValueError("Murray did not move horizontally after the job stamp")
+
+
 def verify(lines, expected, *, usa=False):
     # Compute this before translating the tuple. The health callbacks themselves
     # use common option numbers and the same task and HUD ids in both editions.
     hits = 40 if expected is DRAGON else 9 if expected is DRAGON_BOARD else 0
+    race = expected in (RACE, RACE_RETRY)
+    counters = set() if expected is ALARMS else None
+    handoff = None
     receiver = f"task3: broadcast 0x1D object {object_id(74254, usa)} "
     if usa:
-        if not hits and expected not in (THIEFNET, WEBCAM):
+        if not hits and not race and expected not in (THIEFNET, WEBCAM, BURST, ALARMS, MAZE):
             raise ValueError("This mission requires the PAL recording")
         if expected is DRAGON:
             expected = DRAGON_USA
-        expected = tuple(board_event(e, True) for e in expected)
+        if race:
+            expected = tuple(race_event(e, True) for e in expected)
+        elif expected not in (BURST, MAZE, ALARMS):
+            expected = tuple(board_event(e, True) for e in expected)
     # For the dragon, input ends during the job handoff. Require the subsequent movie and menu load.
     complete = "route: completed at frame "
     trailer = () if complete in expected else (complete,)
@@ -585,12 +656,23 @@ def verify(lines, expected, *, usa=False):
             raise ValueError(f"Unexpected disc: {line.strip()}")
         if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid|bad line", line):
             raise ValueError(line.strip())
-        # Only the expected post-commit transition may reset the world in place.
+        # Only the recorded transition or deliberate powder-cart retry may reset in place.
         if ("reset in place" in line or re.match(r"jobend3: job \d+ state [5-9] ", line)) and not (
                 goal and line.startswith(goal)):
             raise ValueError(line.strip())
         event = re.sub(r"^scpt3: frame \d+ ", "", line)
         event = re.sub(r"^route: step \d+'s player (\d+) current ", r"route: player \1 current ", event)
+        if race and goal == "route: player 26 current " and event.startswith(goal):
+            handoff = int(re.search(r"\(frame (\d+) ", event)[1])
+        if counters is not None and event.startswith("taskcounter ") and "(first 3723)" in event:
+            counter = re.search(r"lists \d+ / (\d+) .*\(shown list (\d+)\), open (\d+)", event)
+            if not counter or int(counter[1]) != 30:
+                raise ValueError(f"Truncated alarm counter: {event.strip()}")
+            shown, remaining = map(int, counter.group(2, 3))
+            if remaining or shown:
+                if shown + remaining != 30:
+                    raise ValueError(f"Alarm tasks out of sync: {event.strip()}")
+                counters.add(shown)
         if health is not None and event.startswith(DRAGON_HIT):
             callback = next(health, None)
             if not callback or not event.startswith(callback):
@@ -619,6 +701,9 @@ def verify(lines, expected, *, usa=False):
         raise ValueError(f"Missing event: {goal}")
     if health is not None and next(health, None):
         raise ValueError(f"Expected the initial health display and {hits} dragon hit/update pairs")
+    if counters is not None and not {0, 15, 16, 29, 30}.issubset(counters):
+        raise ValueError(f"Incomplete alarm counter progression: {sorted(counters)}")
+    return handoff
 
 
 def main():
@@ -631,8 +716,9 @@ def main():
     data = args.data.resolve(strict=True)
     usa = (data / "SCUS_974.64").is_file()
     if usa:
-        if args.scenario not in ("thiefnet", "webcam", "dragon", "dragon-board") or (data / "SCES_534.09").is_file():
-            parser.error("Use a separate USA installation for ThiefNet, Webcam or the dragon")
+        if args.scenario not in ("thiefnet", "webcam", "dragon", "dragon-board", "race",
+                                 "race-retry", "burst", "maze", "alarms") or (data / "SCES_534.09").is_file():
+            parser.error("Use a separate USA installation for a supported route")
         if hashlib.sha1((data / "SCUS_974.64").read_bytes()).hexdigest() != "5941b7877e6bf5dfb8acb2d04a3c5059367f385b":
             parser.error("Expected the retail Sly 3 USA boot file")
     elif not (data / "SCES_534.09").is_file():
@@ -648,10 +734,16 @@ def main():
             # the same post-route margin, with the local fireball timing.
             frames += 197
             route = HERE / f"{args.scenario}-usa.route"
-        if usa or args.scenario in ("dragon", "dragon-board"):
+        if args.scenario == "race-retry":
+            route = HERE / "race.route"
+        if usa or args.scenario in ("dragon", "dragon-board", "race", "race-retry"):
             tape = route.read_text(encoding="ascii")
-            targets = (dragon_route(tape, usa) if args.scenario in ("dragon", "dragon-board")
-                       else fire_targets(tape, usa))
+            if args.scenario in ("race", "race-retry"):
+                targets = race_route(tape, usa, retry=args.scenario == "race-retry")
+            elif args.scenario in ("dragon", "dragon-board"):
+                targets = dragon_route(tape, usa)
+            else:
+                targets = fire_targets(tape, usa)
             route = root / route.name
             route.write_text(targets, encoding="ascii")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("SLY", "SAFEHOUSE_"))}
@@ -670,8 +762,10 @@ def main():
         elif args.scenario == "grapple":
             # The isolated checkpoint lacks the player's slot assignments.
             env.update(SLY3_GADGETSLOTS="13", SLY3_GRAPPLEPRINT="1", SLY3_BCASTPRINT="1")
-        elif args.scenario == "race":
-            env.update(SLY2N_DRIVECOAST="1.25", SLY3_RACERPRINT="1", SLY3_RCPRINT="1")
+        elif args.scenario in ("race", "race-retry"):
+            env.update(SLY2N_DRIVECOAST="1.25", SLY3_RACERPRINT="1", SLY3_RCPRINT="1", SLY3_DUMPOIDS=",26,")
+        elif args.scenario == "alarms":
+            env["SLY3_COUNTERPRINT"] = "1"
         elif args.scenario == "battery":
             env.update(SLY3_BCASTPRINT="1", SLY2N_BOOTYPRINT="1")
         elif args.scenario in ("dragon", "dragon-board"):
@@ -681,6 +775,8 @@ def main():
                        SLY2_LANGUAGE="english" if usa else "dutch")
         elif args.scenario in ("door", "heist", "maze", "burst"):
             env.update(SLY3_PATHPRINT="1", SLY3_RCPRINT="1")
+            if args.scenario == "burst":
+                env["SLY2N_MARKERPRINT"] = "1"
         elif args.scenario == "vases":
             env["SLY2N_INTERPRINT"] = "1"
         elif args.scenario in ("tsao", "treetops"):
@@ -689,15 +785,19 @@ def main():
             env["SLY2N_PHOTOPRINT"] = "1"
         command = [exe, "--data-dir", data, "--user-dir", root, "--frames", str(frames),
                    "--headless", "--fixed-dt", "--no-mod-packages", "--world", checkpoint]
+        if args.scenario == "race":
+            command.extend(["--frame-dump", "murray.txt"])
         with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, errors="replace") as game:
             try:
-                verify(game.stdout, expected, usa=usa)
+                handoff = verify(game.stdout, expected, usa=usa)
             except BaseException:
                 game.kill()
                 raise
             if game.wait():
                 raise SystemExit(f"Game exited with code {game.returncode}")
+        if args.scenario == "race":
+            check_murray(root / "murray.txt", handoff)
     print(f"Passed {region} {args.scenario} from {checkpoint}")
 
 
