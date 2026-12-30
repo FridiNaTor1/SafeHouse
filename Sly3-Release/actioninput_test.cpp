@@ -392,7 +392,8 @@ int sly2actions::SelfTest() {
         auto world = std::make_unique<SW>();
         g_psw = world.get();
         const int carry = S3CID(0x64), bomb = S3CID(0x65);
-        for (int c : {carry, bomb}) {
+        const auto oldAlo = g_acls[S3CID(0x30)];
+        for (int c : {S3CID(0x30), carry, bomb}) {
             g_acls[c].cid = c;
             g_acls[c].cidLast = sly3::gen::aclass[c].cidLast;
         }
@@ -405,6 +406,16 @@ int sly2actions::SelfTest() {
         auto& socket = *pocket.axf.emplace_back(std::make_unique<XF>());
         socket.tag = 0x255;
         socket.kind = 0xD;
+        socket.palo = &pocket;
+        socket.mat[0] = {0, 1, 0, 0};
+        socket.mat[1] = {-1, 0, 0, 0};
+        socket.mat[3] = {400, 250, 85, 1};
+        socket.matWorld = socket.mat;
+        auto& carried = *mine.axf.emplace_back(std::make_unique<XF>());
+        carried.palo = &mine;
+        carried.mat[3] = {125, -80, 20, 1};
+        carried.matWorld = carried.mat;
+        mine.apxfRef[0] = mine.apxfRef[1] = mine.apxfRef[2] = &carried;
         GUARD* guard = PguardNew(&holder);
         guard->plo494 = &pocket;
         guard->n338 = guard->n33C = 30;
@@ -412,7 +423,13 @@ int sly2actions::SelfTest() {
         PjobPush(guard, 0x9C);
         PocketOf(&holder).nMode = 1;
         check(FPlantPocketBomb(&holder, &mine, &proxy), "a pickable guard accepts the planted bomb");
+        check(carried.pxfRef == &socket && carried.matWorld == socket.matWorld,
+              "placement clears the old hand offset and adopts the pocket's orientation");
+        socket.mat[3].x += 75;
+        socket.matWorld = socket.mat;
         SetAloParent(&mine, nullptr, nullptr, 1);
+        check(!carried.pxfRef && carried.matWorld[3] == socket.matWorld[3],
+              "the blast detaches at the moving guard's pocket");
         check(FPlantedBombOn(&holder, &mine) && !FPlantedBombOn(&bystander, &mine) &&
               !FPlantedBombOn(&holder, &other), "a detached bomb retains only its own victim");
         CTMSG hit{};
@@ -430,6 +447,7 @@ int sly2actions::SelfTest() {
         ResetSteps();
         UnmarkAloDirty(&mine);
         UnmarkAloDirty(&pocket);
+        g_acls[S3CID(0x30)] = oldAlo;
     }
 
     // Minimal native actors let us check context selection without loading a level.
