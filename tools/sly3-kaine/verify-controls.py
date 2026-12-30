@@ -11,6 +11,24 @@ kaine = runpy.run_path(str(HERE / "verify-kaine.py"))
 WORLD = "flow: world 35 m_ext loaded "
 BUMP = (WORLD, "task3: state 4418 -> 1 ")
 RIDE = "ride3: guard 15763 ridden by 29 (mode 3,"
+SHARK_FIRST = (
+    WORLD,
+    "task3: state 1842 -> 1 (state 0)",
+    "task3: state 1842 -> 2 (state 1)",
+    "task3: state 4377 -> 1 (state 0)",
+    "exec 4378 [3] 0E blockE",
+    RIDE, "markers: mounted waypoint 15762", "ride3: guard 15763 released by 29",
+    "task3: state 4377 -> 2 (state 1)",
+    "task3: state 4379 -> 1 (state 0)",
+    RIDE, "markers: mounted waypoint 15760", "markers: mounted waypoint 15760",
+    "ride3: guard 15763 released by 29",
+    "exec 36945 [1] 1F x1F",
+    "exec 36945 [5] 29 interact5",
+    "task3: state 4379 -> 2 (state 1)",
+    "task3: state 4381 -> 1 (state 0)",
+    "task3: state 4381 -> 2 (state 1)",
+    "task3: state 4383 -> 1 (state 0)",
+)
 SHARK = (WORLD, "task3: state 4383 -> 1 ", RIDE,
          "markers: mounted waypoint 15762", "markers: mounted waypoint 15762",
          "task3: state 4384 -> 1 ", RIDE,
@@ -18,6 +36,7 @@ SHARK = (WORLD, "task3: state 4383 -> 1 ", RIDE,
          "task3: state 4384 -> 2 ")
 SCENARIOS = {
     "bump-charge": ("35:4418", 900, dict(SLY3_RCPRINT="1", SLY2N_ASEGATRACE="38566,38555"), BUMP),
+    "shark-first": ("35:1842", 6890, dict(SLY2_LANGUAGE="dutch", SLY3_RIDEPRINT="1", SLY2N_MARKERPRINT="1"), SHARK_FIRST),
     "shark-marker": ("35:4381", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_RIDEPRINT="1", SLY2N_MARKERPRINT="1"), SHARK),
     "tunnel-stick": kaine["SCENARIOS"]["tunnel"],
 }
@@ -82,7 +101,7 @@ def verify(lines, expected, *, usa=False):
         return kaine["verify"](lines, expected, usa=usa)
     if expected is BUMP:
         lines = verify_bump(lines)
-    if expected is SHARK:
+    if expected is SHARK or expected is SHARK_FIRST:
         lines = marker_events(lines)
     replay["verify"](lines, expected, usa=usa)
 

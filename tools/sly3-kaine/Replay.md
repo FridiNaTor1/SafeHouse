@@ -27,7 +27,7 @@ python -B tools/sly3-kaine/verify-kaine.py $game $usa credits
 |---|---|---|---|
 | 35:1841 | Free Sly, fight 4354, then 4367 through the handoff to 1842 | `rescue` | Both |
 | 35:4367 | Carmelita's four replies, release of the Dr. M proxy, 1842 | `rescue-talk` | Both |
-| 35:1842 | Shark group 1, gather 4377, attack 4379, then 4381 | — | — |
+| 35:1842 | Shark group 1, gather 4377, attack 4379, then 4381 | `shark-first` via `verify-controls.py` | PAL |
 | 35:4381 | Shark group 2 through 4385 | `shark-second` | PAL |
 | 35:4385 | Shark group 3 through 4389 | `shark-third` | PAL |
 | 35:4389 | Shark group 4, handoff to 1843, arrival at 36:4398 | `shark-fourth` | PAL |
@@ -50,6 +50,10 @@ Carmelita takes damage, crosses the platforms and fires on the beast after its
 jump. The verifier checks the beast's movement and landing during the fight,
 the dialogue and the handoff to 1842. Use the separate `rescue-talk` replay
 for the camera and visibility checks.
+
+The first shark replay steers around the mines placed ahead of the shark.
+It requires both rider handoffs and a fresh L3 ping at the second target.
+The remaining groups start from their own checkpoints.
 
 The tunnel replay deliberately checks a death and retry at 4408. The two
 Gauntlet replays needing a save copy a PAL slot with the paraglider purchased.
