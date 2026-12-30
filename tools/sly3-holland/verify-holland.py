@@ -747,7 +747,8 @@ def main():
         run(exe, data, "15:3129", 2800, route + "wait 240\n", region=region, rc_impact=True)
         return
     tank = (f"exec {script} [1]", f"exec {script} [7]", f"alarm {alarm} set")
-    run(exe, data, "15:3129", 8250, (HERE / tape).read_text(encoding="ascii"),
+    # The second PAL turret detaches at frame 8130. Allow its 180-frame release script to signal the wave.
+    run(exe, data, "15:3129", 8600 if region == "PAL" else 8250, (HERE / tape).read_text(encoding="ascii"),
         ("exec 3132 [21]", "exec 3132 [28]", *tank, "exec 3132 [66]", "exec 3132 [67]",
          "exec 3132 [82]", *tank, "exec 3132 [85]"), region=region)
     if args.rc_only:
