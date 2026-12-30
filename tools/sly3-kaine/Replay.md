@@ -32,7 +32,7 @@ python -B tools/sly3-kaine/verify-kaine.py $game $usa credits
 | 35:4385 | Shark group 3 through 4389 | `shark-third` | PAL |
 | 35:4389 | Shark group 4, handoff to 1843, arrival at 36:4398 | `shark-fourth` | PAL |
 | 35:1843 | Dive into world 36 at 15835, tunnel 4403, boss 4405/4408, finish 4411, return to 35 at 15964 | `tunnel` | PAL |
-| 35:1844 | Three car stages 4418, 4424, 4429 and their jumps, finish 4434 | `bump-charge-jump` via `verify-bump-jump.py` | PAL |
+| 35:1844 | Three car stages 4418, 4424, 4429 and their jumps, finish 4434 | `bump-charge-jump` via `verify-bump-jump.py` | Both |
 | 35:1845 | Turrets 4438, then 4455 | `air-towers` via `verify-air-route.py` | Both |
 | 35:4457 | Collect 20 bird takedowns, then 4463 | `air-birds` via `verify-airfight.py` | Both |
 | 35:4463 | Fight the flying beast through 4469 | `air-boss` via `verify-airfight.py` | Both |
