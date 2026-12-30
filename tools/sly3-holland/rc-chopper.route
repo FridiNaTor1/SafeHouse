@@ -17,8 +17,11 @@ aim 150 420 -12350 walk R1@48+6,R1@85+6,R1@122+6 strength=1.0
 aim 55 420 -6000 walk R1@5+6,R1@40+6 strength=1.0
 waitcmd 3132 21 780 ever
 waitcmd 3132 61 360 ever
-# The guard has landed. Stage offshore while the first ram reaches the hangar.
-aim 390 1040 -12400 walk - strength=1.0
+wait 68
+chase 0x3A 96500 1180 330 -800 5000 walk within=12000 strength=1.0
+aim 65 1040 -12400 walk CROSS@1+4 strength=1.0
+aim 112 1025 -12400 walk R1@48+6,R1@85+6 strength=1.0
+aim 52 1025 -6100 walk R1@5+6,R1@40+6 strength=1.0
 # Catch the stationary ram first while the other one is moving.
 move 540 -4250 170 480 2500 3650 walk strength=1.0
 move 1531 -7572 765 360 2500 3650 walk strength=1.0
