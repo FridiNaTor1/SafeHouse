@@ -5,6 +5,7 @@
 #include "../ape-common/trophies/sly_trophies.h"
 #include "../platform/platform.h"
 #include "../platform/sly2_settings.h"
+#include "../platform/touch_panel.h"
 #include "coop.h"
 #include "debugmenu.h"
 #include "display.h"
@@ -13,6 +14,7 @@
 #include "hud.h"
 #include "langstore.h"
 #include "menu.h"
+#include "pcinput.h"
 #include "savedata.h"
 #include "screenrt.h"
 #include "skipcut.h"
@@ -148,10 +150,15 @@ void DrawTrophyMessage(SW* psw, int width, int height)
     // the canvas (640 x 448 of the original's picture) in pixels, the HUD box's right side and the line's place in it:
     // under the counters at the top right
     const float dxPixel = 640.0f / (float(width) * g_display.uiScale.x), dyPixel = 448.0f / (float(height) * g_display.uiScale.y);
-    const float xRight = 640.0f + DxHudPlacement() - 14.0f, y = 104.0f;
+    const float y = 104.0f;
+    float xRight = 640.0f + DxHudPlacement() - 14.0f;
+    // (touch: left of the on-screen R1 and R2, .32 of the picture's height from its right side; touch_panel.h)
+    if (cane::touchpanel::Active(FTouchPadActive()))
+        xRight = std::min(xRight, ((1.0f - g_display.uiOffset.x) / g_display.uiScale.x + 1.0f) * 320.0f - 154.0f);
     const float dyLine = 64.0f / 720.0f * 448.0f;
-    const bool fMayShow = FMayShow(psw) && !FHudBoxIn(glm::vec2(xRight - 320.0f, y), glm::vec2(xRight, y + dyLine));
-    const trophies::Line* pline = trophies::Message(dt, int(std::lround(448.0f / dyPixel)), int(320.0f / dxPixel), fMayShow);
+    const float dxMax = std::min(320.0f, xRight - 198.0f);   // (right of the health gauge)
+    const bool fMayShow = FMayShow(psw) && !FHudBoxIn(glm::vec2(xRight - dxMax, y), glm::vec2(xRight, y + dyLine));
+    const trophies::Line* pline = trophies::Message(dt, int(std::lround(448.0f / dyPixel)), int(dxMax / dxPixel), fMayShow);
     if (!pline) return;
     if (!s_tex || s_serial != pline->serial)
     {
