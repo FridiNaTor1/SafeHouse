@@ -69,6 +69,7 @@ struct VEHICLERC3
     // Count failed self-righting attempts at the same spot, even when the
     // suspension briefly touches the track between attempts.
     unsigned stalledHops = 0;
+    float retryPitUntil = 0.0f;
     bool guidedReturn = false;
     glm::vec3 returnVelocity{0.0f};
     bool trailOn = true; float trailStamp = 0;            // +0x458 / +0xC60

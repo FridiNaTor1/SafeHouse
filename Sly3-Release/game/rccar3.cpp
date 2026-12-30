@@ -225,9 +225,11 @@ void JumpToAnchor(VEHICLE& v, float limit)
 }
 
 // orig3 0x2047D0: back on the trail (fFlag 0: on its back with few wheels down: straight up where it is)
-bool FResetToTrail(VEHICLE& v, bool fFlag)
+bool FResetToTrail(VEHICLE& v, bool fFlag, bool pit = false)
 {
     VEHICLERC3& rc = v.rc;
+    const bool retry = pit && g_clock.t < rc.retryPitUntil;
+    rc.retryPitUntil = 0.0f;
     if (!fFlag && !FUpright(v) && CwheelContact(v) < 3)
     {
         glm::mat3 level;
@@ -249,9 +251,18 @@ bool FResetToTrail(VEHICLE& v, bool fFlag)
         if (rc.guidedReturn && rc.trail.size() > 1 && rc.trail[i].first == rc.jumpTarget) continue;
         if (const float s = glm::length(rc.trail[i].first - pos); s < best) best = s, ibest = i;
     }
+    // A four-wheel pose on the very lip can put the car straight back into
+    // the pit. Retire that part of the trail only if the same anchor failed
+    // immediately and the driver never established another four-wheel pose.
+    if (retry && ibest + 1 < rc.trail.size() && rc.trail[ibest].first == rc.jumpTarget)
+    {
+        rc.trail.erase(rc.trail.begin(), rc.trail.begin() + ibest + 1);
+        ibest = 0;
+    }
     rc.jumpTarget = rc.trail[ibest].first;
     rc.jumpBasis = rc.trail[ibest].second;
     JumpToAnchor(v, 2.0f);
+    if (pit) rc.retryPitUntil = g_clock.t + (rc.mode == 4 ? rc.jumpDuration : 0.0f) + 2.0f;
     return true;
 }
 
@@ -358,6 +369,7 @@ void UpdateTrail(VEHICLE& v)
     const glm::vec3 pos = PosAloCenter(v.owner);
     if (!rc.trail.empty() && glm::length(rc.trail.front().first - pos) < 200.0f) return;
     rc.stalledHops = 0;
+    rc.retryPitUntil = 0.0f;
     rc.trail.insert(rc.trail.begin(), {pos, glm::mat3(MatWorld(v.owner))});
     if (rc.trail.size() > 32) rc.trail.resize(32);
 }
@@ -968,7 +980,9 @@ bool FAcceptRcCarContact(ALO* palo, CTMSG* pctm)
     if (NSoHealth3(palo) > 0 && fHeavy && v.rc.mode == 1)
     {
         v.rc.stalledHops = 0;
-        if (!FResetToTrail(v, true)) SetSoHealth3(palo, 0);
+        const bool pit = kind == 0x4000 && FDrivingMissionRcCar3(palo) &&
+                         g_tasks3.pjobCur && g_tasks3.pjobCur->oid == 4412;
+        if (!FResetToTrail(v, true, pit)) SetSoHealth3(palo, 0);
     }
     const bool fAlive = NSoHealth3(palo) > 0;
     if (!fAlive) v.rc.StopAudio();
@@ -1194,7 +1208,11 @@ void VEHICLERC3::StopAudio()
 void SetRcCarMode3(VEHICLE& v, int mode)
 {
     VEHICLERC3& rc = v.rc;
-    if (mode != 1 && mode != 4) rc.stalledHops = 0;
+    if (mode != 1 && mode != 4)
+    {
+        rc.stalledHops = 0;
+        rc.retryPitUntil = 0.0f;
+    }
     if (mode < 1 || mode > 3) rc.StopAudio();
     if (mode == rc.mode) return;
     if (rc.mode == 4)
