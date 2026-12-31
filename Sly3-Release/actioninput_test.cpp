@@ -17,7 +17,9 @@
 #include <cmath>
 #include "game/sly3.h"
 #include "clock.h"
+#include "frame.h"
 #include "gang.h"
+#include "guard.h"
 #include "joy.h"
 #include "jump.h"
 #include "jt.h"
@@ -72,6 +74,39 @@ int sly2actions::SelfTest() {
         PostDeferredCall(&active, 0x1CA8C0, increment, 8);
         RunDeferredSpliceEvents(world.get());
         check(removed == 4 && active == 16, "object-wide cancellation still clears all its pending members");
+    }
+    {   // the world start's event 17: an ordinary object gets it, a proxy only with an attached object (0x1FC8D0)
+        auto world = std::make_unique<SW>();
+        CLS& proxyClass = g_acls[sly3::CID_PROXY];
+        CLS& objectClass = g_acls[CID(0x03)];
+        const CLS savedProxy = proxyClass, savedObject = objectClass;
+        proxyClass.cid = sly3::CID_PROXY;
+        proxyClass.cidLast = sly3::gen::aclass[sly3::CID_PROXY].cidLast;
+        objectClass.cid = CID(0x03);
+        static std::vector<OID> started;
+        started.clear();
+        for (CLS* cls : {&proxyClass, &objectClass})
+        {
+            auto object = std::make_unique<LO>();
+            object->pcls = cls;
+            object->oid = cls->cid;
+            object->pframe = PframeNew();
+            auto handler = std::make_shared<CMethod>();
+            handler->m_pbasic = object.get();
+            handler->m_pfnthunk = [](BASIC* target, int, CRef*) {
+                started.push_back(static_cast<LO*>(target)->oid);
+                return CRef(TAGK_Void);
+            };
+            CRef ref;
+            ref.SetMethod(handler);
+            object->pframe->RefAddBinding(SPLICEEV3_ATTACH, &ref);
+            world->aploAll.push_back(std::move(object));
+        }
+        SendStartEvents3(world.get());
+        check(started == std::vector<OID>{0x03}, "a proxy's attach event does not run at the world start without an object");
+        world->aploAll.clear();
+        proxyClass = savedProxy;
+        objectClass = savedObject;
     }
     {
         sly3::MenuWheel wheel;
