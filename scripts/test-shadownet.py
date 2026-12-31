@@ -330,6 +330,7 @@ def gone(one, server, work):
     cuts = [(0, -1), (20, -1), (36, -1), (60, -1), (-1, 0), (-1, 40), (-1, 80), (-1, 81), (-1, 95)]
     for name, call in calls.items():
         for up, down in cuts + ([(70000, -1), (140000, -1)] if name == 'upload' else [(-1, 300), (-1, 100000)] if name == 'download' else []):
+            time.sleep(0.4 if name in ('upload', 'download') else 0)   # (the server lets go of the transfer that broke before)
             refused(one(*call, port=Cut(server.port, up, down).here), 'network', f'{name} cut at {up}, {down}')
     check(one.session() is not None, 'still signed in')
     ok(one('download', 'sly1', work / 'd'), 'the save')
