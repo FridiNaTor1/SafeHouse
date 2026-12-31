@@ -924,13 +924,15 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             const FONTBRX* const pfont = pfontElem ? pfontElem : pfontArg;
             std::string text;
             bool fWrap = true;
+            // (the text shown, by its USA id: the buttons it names, prompthints.h)
+            const int idHint = IdTextUsa(el.ab3[1] == 1 ? IdScreenScriptText(el.n3) : el.n3);
             if (el.ab3[1] == 1 && el.n3 == sly3ui::STR_SUBTITLE)
             {
                 // the subtitle (0x216BC8's 0x2EF): the line's whole text wrapped (0x215F40), typed by the line's time
                 // (0x227820), then only its last lines that fit the box (height +0x28 / size +0x20) kept
                 if (!FDialogSubtitleText(&text)) break;
                 // (lang: the words L3 / R3 / START / SELECT as the device's icons in the subtitles too, promptglyph.h)
-                if (pfontIcons) text = StrPromptButtonWords(text, IdTextUsa(g_dialogsub.id));
+                if (pfontIcons) text = StrPromptHintGlyphs(StrPromptButtonWords(text), idHint);
                 text = StrDialogSubtitleTyped(StrWrapped(*pfont, pfontIcons, text, el.ag3[0] / 51.2f, el.ag3[1]));
                 int cline = 1;
                 for (char ch : text) cline += ch == '\n';
@@ -945,19 +947,10 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             {
                 text = el.ab3[1] == 1 && g_pfnScriptString ? g_pfnScriptString(el.n3) : StrLocalized(psw, el.n3);
                 // (QoL N39: the words START / SELECT as the device's icons, promptglyph.h)
-                if (pfontIcons) {
-                    const int subtitle = el.ab3[1] == 1 && el.n3 == 0x2EF ? IdTextUsa(g_dialogsub.id) : -1;
-                    text = StrPromptButtonWords(text, subtitle);
-                }
+                if (pfontIcons) text = StrPromptHintGlyphs(StrPromptButtonWords(text), idHint);
             }
             const bool scriptText = el.ab3[1] == 1;
-            int promptId = el.n3;
-            if (scriptText) {
-                if (el.n3 == 0x2F1) promptId = IdDisplayedHudPrompt();
-                else if (el.n3 == 0x2EF) promptId = g_dialogsub.id;
-                else promptId = -1;
-            }
-            const PROMPTTEXTGLYPHS promptContext(IdTextUsa(promptId));
+            const PROMPTTEXTGLYPHS promptContext(idHint);
             std::optional<PROMPTKEYGLYPH> menuBinding;
             int binding;
             bool controller;

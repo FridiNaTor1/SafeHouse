@@ -32,7 +32,7 @@ bool PromptKeyboardActive();
 PROMPTGLYPH PromptGlyphFor(char ch);
 PROMPTGLYPH PromptGlyphForBinding(int binding, cane::input::Family family);
 
-// Use the action described by an authored prompt, even when it shares an original button.
+// Use the action described by an authored prompt (its USA text id, prompthints.h), even when it shares an original button.
 struct PROMPTTEXTGLYPHS
 {
     explicit PROMPTTEXTGLYPHS(int textId);
@@ -53,7 +53,10 @@ std::string StrPromptFallbackText(const std::string& text);
 // Icons"), each whole upper-case word START / SELECT becomes the icon font's Start / Select glyph ("&2!&." /
 // "&2_&."), which PromptGlyphFor then draws for the device in use. Text without those words, and every text with
 // the option on, comes back unchanged. Only for text drawn with an icon font.
-std::string StrPromptButtonWords(const std::string& text, int textId);
+std::string StrPromptButtonWords(const std::string& text);
+// With Advanced Input Mapping: a hint that names one button twice for two actions (USA id 938, "&2X&. for a standard
+// jump, then &2X&. a second time": Jump and Double Jump) gets the pseudo glyph 'x' for the second, drawn as X.
+std::string StrPromptHintGlyphs(const std::string& text, int textId);
 
 // An icon-font glyph drawn as a fixed keyboard key (e.g. the debug menu's F10).
 // Optionally override its controller binding for contextual action cues. Scoped to this object's lifetime.

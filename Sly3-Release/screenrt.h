@@ -94,6 +94,8 @@ void ResetScreenObjPauseCount();
 
 // The script strings (0x216BC8's table 0x3E1C88) the native game provides; "" when not one of them.
 std::string StrScreenScript(int id);
+// (Sly 3) the text id behind a script string of the object being drawn (screen3.h IdScreenScriptText3)
+int IdScreenScriptText(int id);
 
 // The HUD timer (SW +0x3BC4 = the screen object 0x36F, the fourth of 0x20F710's D_002C3E70; its end SW +0x476C): the
 // timed booty's countdown (string 0x2D1)

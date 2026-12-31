@@ -39,3 +39,8 @@ bool FJobHelpShown();
 // (PC menus) splayer.cpp's text elements as drawn (HUD units): Job Help's rows (script ids 0x51E..) for the mouse
 void NoteJobHelpText(int kind, int id, float x, float y, float size);
 std::string StrJobHelpScript(int id);   // 0x51B..0x52B
+// The text ids behind the gadget page's caption, ThiefNet's line and the Job Help's strings (-1 none): the buttons they
+// name (promptglyph.h)
+int IdGadgetText();
+int IdShopText();
+int IdJobHelpText(int id);

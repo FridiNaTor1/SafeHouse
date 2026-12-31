@@ -381,7 +381,8 @@ void SetUp()
                     if (!plo || std::find(adone.begin(), adone.end(), plo) != adone.end()) return;
                     adone.push_back(plo);
                     plo->fSpareNs = false;
-                    HandleLoSpliceEvent(plo, SPLICEEV3_ATTACH, false, 1, &refNone);
+                    // (a proxy keeps the event for its spare rows' own start, orig3 0x1FC8D0)
+                    if (!FCidDerivedFrom(plo->Cid(), sly3::CID_PROXY)) HandleLoSpliceEvent(plo, SPLICEEV3_ATTACH, false, 1, &refNone);
                     ++c;
                     if (ALO* pa = dynamic_cast<ALO*>(plo))
                         for (LO* ch : pa->aploChild) attach(ch);

@@ -1248,6 +1248,8 @@ bool FCounterText3(const LO* plo, int i, std::string* pstr)
     return true;
 }
 
+int IdScreenScriptText(int id) { return IdScreenScriptText3(id, s_psrtDrawing ? s_psrtDrawing->aarg : nullptr); }
+
 std::string StrScreenScript(int id)
 {
     // (Sly 3's table first: screen3.cpp)

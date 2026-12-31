@@ -455,6 +455,14 @@ void UpdateShop(SW* psw)
     UpdateShopLook();
 }
 
+int IdShopText()
+{
+    const SHOP& p = s_shop;
+    if (!p.plo) return -1;
+    if (p.msg != -1) return IdText(p.idMsg);
+    return p.page == 0 && sly3::FItem2Valid(p.itemBuy) ? ItemDesc(p.itemBuy) : -1;
+}
+
 std::string StrShopScript(int id)
 {
     const SHOP& p = s_shop;
@@ -1075,6 +1083,18 @@ void UpdateGadgetMenu(SW* psw, LO* ploPlayer)
     }
 }
 
+int IdGadgetText()
+{
+    if (s_gm.ichar == -1 || s_gm.key == -1) return -1;
+    if (s_gm.msg != -1) return IdText(s_gm.idMsg);
+    if (sly3::FindGadgetDefinition(s_gm.key)) return -1;
+    // (the item's button line; a move with none, e.g. a Spin Attack, names its buttons in its description)
+    const int idUse = sly3::Item3(sly3::Item3FromItem2(s_gm.key)).fmt;
+    const GADGETENT* po = PgeFind(s_gm.key);
+    if (po && (po->grf & 1) && IslotAssigned(s_gm.key) < 0) return IdText(0x136);   // ("Press L1, L2 or R2 to assign")
+    return idUse > 0 ? idUse : ItemDesc(s_gm.key);
+}
+
 std::string StrGadgetScript(int id)
 {
     // orig 0x001DC598 (0x37A / 0x37B): the message, else the selected gadget's name, description and its button
@@ -1608,6 +1628,21 @@ void NoteJobHelpText(int kind, int id, float x, float y, float size)
 // orig3: 0x00222488 (1449 the episode's name: 0x222410 of the current episode 0x4798A0), 0x00222588 / 0x002224E0 (1450 /
 // 1451 the job shown's name / description), 0x00222630 (1452..1461 the rows' texts), 0x00222690 (1462..1465 the goals'
 // hints)
+int IdJobHelpText(int id)
+{
+    const JOBHELP& p = s_jh;
+    if (p.page == -1) return -1;
+    if (id == 1450) return IdJobName3(p.pjob);
+    if (id == 1451) return IdJobDesc3(p.pjob);
+    const bool fGoal = id >= STR_GOAL0 && id <= STR_GOAL0 + 3;
+    if (!fGoal && !(id >= STR_ROW0 && id <= STR_ROW0 + 9)) return -1;
+    const size_t i = size_t(id - (fGoal ? STR_GOAL0 : STR_ROW0));
+    if (i >= p.aent.size() || (fGoal && p.page != 1)) return -1;
+    if (p.page == 0) return IdJobName3(static_cast<const JOB3*>(p.aent[i].p));
+    const TASK3* pt = static_cast<const TASK3*>(p.aent[i].p);
+    return fGoal ? IdTaskHint3(pt) : IdTaskGoal3(pt);
+}
+
 std::string StrJobHelpScript(int id)
 {
     const JOBHELP& p = s_jh;
@@ -1619,22 +1654,8 @@ std::string StrJobHelpScript(int id)
         return iep >= 0 && iep < 9 ? StrText3(psw, IdText(s_aid[iep])) : std::string();
     }
     if (p.page == -1) return "";
-    if (id == 1450) return p.pjob ? StrText3(psw, IdJobName3(p.pjob)) : "";
-    if (id == 1451) return p.pjob ? StrText3(psw, IdJobDesc3(p.pjob)) : "";
-    if (id >= STR_ROW0 && id <= STR_ROW0 + 9)
-    {
-        const size_t i = size_t(id - STR_ROW0);
-        if (i >= p.aent.size()) return "";
-        if (p.page == 0) return StrText3(psw, IdJobName3(static_cast<const JOB3*>(p.aent[i].p)));
-        return StrText3(psw, IdTaskGoal3(static_cast<const TASK3*>(p.aent[i].p)));
-    }
-    if (id >= STR_GOAL0 && id <= STR_GOAL0 + 3)
-    {
-        const size_t i = size_t(id - STR_GOAL0);
-        if (i >= p.aent.size() || p.page != 1) return "";
-        return StrText3(psw, IdTaskHint3(static_cast<const TASK3*>(p.aent[i].p)));
-    }
-    return "";
+    const int idText = IdJobHelpText(id);
+    return idText != -1 ? StrText3(psw, idText) : "";
 }
 
 // (debug harness, autoplay.cpp: the buy page's selected item (-1: another page / none) and its message (-1 none,

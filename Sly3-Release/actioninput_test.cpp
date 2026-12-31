@@ -17,7 +17,9 @@
 #include <cmath>
 #include "game/sly3.h"
 #include "clock.h"
+#include "frame.h"
 #include "gang.h"
+#include "guard.h"
 #include "joy.h"
 #include "jump.h"
 #include "jt.h"
@@ -29,11 +31,14 @@
 #include "pcinput.h"
 #include "pcrc.h"
 #include "promptglyph.h"
+#include "prompthints.h"
+#include "textids.h"
 #include "step.h"
 #include "so.h"
 #include "sly.h"
 #include "sw.h"
 #include "wr.h"
+#include <algorithm>
 #include <cfloat>
 #include <fstream>
 #include <memory>
@@ -72,6 +77,39 @@ int sly2actions::SelfTest() {
         PostDeferredCall(&active, 0x1CA8C0, increment, 8);
         RunDeferredSpliceEvents(world.get());
         check(removed == 4 && active == 16, "object-wide cancellation still clears all its pending members");
+    }
+    {   // the world start's event 17: an ordinary object gets it, a proxy only with an attached object (0x1FC8D0)
+        auto world = std::make_unique<SW>();
+        CLS& proxyClass = g_acls[sly3::CID_PROXY];
+        CLS& objectClass = g_acls[CID(0x03)];
+        const CLS savedProxy = proxyClass, savedObject = objectClass;
+        proxyClass.cid = sly3::CID_PROXY;
+        proxyClass.cidLast = sly3::gen::aclass[sly3::CID_PROXY].cidLast;
+        objectClass.cid = CID(0x03);
+        static std::vector<OID> started;
+        started.clear();
+        for (CLS* cls : {&proxyClass, &objectClass})
+        {
+            auto object = std::make_unique<LO>();
+            object->pcls = cls;
+            object->oid = cls->cid;
+            object->pframe = PframeNew();
+            auto handler = std::make_shared<CMethod>();
+            handler->m_pbasic = object.get();
+            handler->m_pfnthunk = [](BASIC* target, int, CRef*) {
+                started.push_back(static_cast<LO*>(target)->oid);
+                return CRef(TAGK_Void);
+            };
+            CRef ref;
+            ref.SetMethod(handler);
+            object->pframe->RefAddBinding(SPLICEEV3_ATTACH, &ref);
+            world->aploAll.push_back(std::move(object));
+        }
+        SendStartEvents3(world.get());
+        check(started == std::vector<OID>{0x03}, "a proxy's attach event does not run at the world start without an object");
+        world->aploAll.clear();
+        proxyClass = savedProxy;
+        objectClass = savedObject;
     }
     {
         sly3::MenuWheel wheel;
@@ -869,7 +907,7 @@ int sly2actions::SelfTest() {
     g_pcinput.promptStyle = int(cane::input::PromptStyle::PlayStation);
     check(PromptGlyphFor('R').ch == 'R', "ordinary R1 prompt shows the sprint binding");
     {
-        const PROMPTTEXTGLYPHS dartCue(1465);
+        const PROMPTTEXTGLYPHS dartCue(720);
         const auto glyph = PromptGlyphFor('R');
         check(glyph.kind == PROMPTGLYPH::Glyph && glyph.ch == 'S', "dart tutorial shows the remapped Square icon");
         g_pcinput.fAlwaysOriginalPs = true;
@@ -882,13 +920,69 @@ int sly2actions::SelfTest() {
     }
     check(PromptGlyphFor('R').ch == 'R', "tutorial mapping is scoped to its own prompt");
     {
-        const PROMPTTEXTGLYPHS turretCue(1594);
-        check(StrPromptButtonWords("Hold R1 to fire", 1594) == "Hold &2R&. to fire" &&
-              PromptGlyphFor('R').ch == 'S', "turret briefing shows the mapped fire button");
-        check(StrPromptButtonWords("Hold R1", 1593) == "Hold R1", "other authored R1 text is unchanged");
-        check(StrPromptButtonWords("Tryk på L3 tasten", -1) == "Tryk på &2{&. tasten" &&
-              StrPromptButtonWords("L3-Taste, R3-Taste", -1) == "&2{&.-Taste, &2}&.-Taste" &&
-              StrPromptButtonWords("AL3 L33 &2L&.", -1) == "AL3 L33 &2L&.", "the words L3 / R3 become stick-press glyphs");
+        // Every hint with a button (prompthints.h) shows the key of the action it teaches, whoever is in control.
+        const auto hint = [](int id, char ch) { const PROMPTTEXTGLYPHS context(id); return PromptGlyphFor(ch).ch; };
+        const auto pads = profile.gamepad;
+        const auto basic = g_pcinput.gamepad;
+        auto& pad3 = profile.gamepad;
+        pad3[size_t(Action::SlyUppercut)] = 4;
+        pad3[size_t(Action::BentleySpecial)] = 5;
+        pad3[size_t(Action::BentleySwing)] = 0;
+        pad3[size_t(Action::MurrayUppercut)] = 1;
+        pad3[size_t(Action::DoubleJump)] = 3;
+        pad3[size_t(Action::Paraglider)] = 4;
+        pad3[size_t(Action::SlyPickpocket)] = 3;
+        pad3[size_t(Action::CarryThrow)] = 5;
+        pad3[size_t(Action::MurrayFlop)] = 4;
+        pad3[size_t(Action::Photo)] = 1;
+        check(hint(958, 'T') == 'L' && hint(964, 'S') == 'S' && hint(222, 'T') == 'L', "Sly's hints show his uppercut and attack keys");
+        check(hint(693, 'T') == 'R' && hint(706, 'T') == 'R' && hint(2390, 'L') == 'L', "Bentley's hints show his special key");
+        check(hint(886, 'S') == 'S' && hint(898, 'T') == 'O' && hint(902, 'O') == 'O' && hint(873, 'S') == 'L' && hint(913, 'S') == 'R',
+              "Murray's hints show his uppercut, flop and throw keys");
+        check(hint(293, 'R') == 'L' && hint(2509, 'R') == 'L' && hint(978, 'R') == 'R', "the paraglider and the run have their own keys");
+        check(hint(294, 'X') == 'T' && hint(2801, 'X') == 'T' && hint(929, 'X') == 'T' && hint(792, 'X') == 'X',
+              "the second jump shows the Double Jump key, a jump the Jump key");
+        check(hint(973, 'O') == 'T' && hint(739, 'O') == 'O' && hint(1007, 'R') == 'O', "pickpocketing and the photo have their own keys");
+        check(hint(1672, 'T') == 'T' && hint(2006, 'X') == 'X' && hint(3248, 'X') == 'X', "a vehicle's or Carmelita's hint shows the button's own action");
+        // Ids that named a button in Sly 2 only are ordinary texts here.
+        check(hint(753, 'R') == 'R' && hint(1465, 'R') == 'R' && hint(804, 'S') == 'S' && hint(1430, 'O') == 'O', "no cue is left on a Sly 2 text id");
+        const std::string twice = "Hit &2X&. to jump, then &2X&. again";
+        check(StrPromptHintGlyphs(twice, 938) == "Hit &2X&. to jump, then &2x&. again" && StrPromptHintGlyphs(twice, 929) == twice &&
+              hint(938, 'X') == 'X' && hint(938, 'x') == 'T', "the double jump lesson shows both keys");
+        // The pad taken (a talk, a code panel): the game reads the basic bindings.
+        g_pcinput.gamepad[PCA_Cross] = 3;
+        g_grfjoyt = 0;
+        check(hint(1231, 'X') == 'T' && hint(958, 'T') == 'L', "a locked pad's prompt shows the basic binding, a lesson its action");
+        g_grfjoyt = 3;
+        check(hint(1231, 'X') == 'X', "with the pad free the prompt shows the action's key");
+        profile.enabled = false;
+        check(hint(958, 'T') == 'T' && hint(913, 'S') == 'S' && hint(792, 'X') == 'T' && hint(938, 'X') == 'T' && StrPromptHintGlyphs(twice, 938) == twice,
+              "without Advanced Input Mapping every hint shows the basic binding");
+        profile.enabled = true;
+        profile.gamepad = pads;
+        g_pcinput.gamepad = basic;
+
+        using namespace sly3hint;
+        std::vector<short> aid;
+        for (auto [pid, c] : {std::pair{c_aidSly, std::size(c_aidSly)}, {c_aidBentley, std::size(c_aidBentley)},
+                              {c_aidMurray, std::size(c_aidMurray)}, {c_aidOther, std::size(c_aidOther)}}) {
+            check(std::is_sorted(pid, pid + c), "a list of hints is ascending");
+            aid.insert(aid.end(), pid, pid + c);
+        }
+        std::sort(aid.begin(), aid.end());
+        check(std::adjacent_find(aid.begin(), aid.end()) == aid.end(), "a hint speaks to one character only");
+        bool fMapped = true, fHeld = true;
+        for (short id : aid) fMapped &= sly3ids::IdUsaOfEurope(sly3ids::IdEuropeOfUsa(id)) == id;
+        for (const HINTBUTTON& h : c_ahintbutton) fHeld &= std::binary_search(aid.begin(), aid.end(), h.id);
+        check(fMapped, "every hint has its text on the European and Korean discs");
+        check(fHeld, "a button of its own belongs to a listed hint");
+    }
+    {
+        const PROMPTTEXTGLYPHS turretCue(3386);
+        check(PromptGlyphFor('R').ch == 'S', "turret hint shows the mapped fire button");
+        check(StrPromptButtonWords("Tryk på L3 tasten") == "Tryk på &2{&. tasten" &&
+              StrPromptButtonWords("L3-Taste, R3-Taste") == "&2{&.-Taste, &2}&.-Taste" &&
+              StrPromptButtonWords("AL3 L33 &2L&.") == "AL3 L33 &2L&.", "the words L3 / R3 become stick-press glyphs");
     }
     LO forcedOwner;
     forcedOwner.SetField(0, 0x154, 8);
@@ -966,10 +1060,6 @@ int sly2actions::SelfTest() {
     check((HeldButtons(&pad, 0, 0) & 0xC0) == 0x40, "remapped controller bombs reach story scripts");
     check(ForButton(&chopper, PCA_R2) == Action::RcUp && ForButton(&chopper, PCA_L2) == Action::RcDown &&
           ForButton(&chopper, PCA_R3) == Action::RcCamera, "the chopper uses its own flight and camera bindings");
-    {
-        const PROMPTTEXTGLYPHS briefing(1676);
-        check(PromptGlyphFor('X').ch == 'T', "the RC bombing briefing shows the remapped bomb button");
-    }
     profile.enabled = false;
     check(Binding(PCA_Cross, false, &chopper) == g_pcinput.keyboard[PCA_Cross],
           "basic mode retains the original RC input");
@@ -985,11 +1075,6 @@ int sly2actions::SelfTest() {
           "Tank Showdown projects the primary weapon binding onto its scripted cannon input");
     sample({sprintKey});
     check((HeldButtons(&pad, 0, 0) & 8) == 0, "sprint does not fire the Tank Showdown cannon");
-    {
-        const PROMPTTEXTGLYPHS briefing(2268);
-        check(StrPromptButtonWords("Tap R1", 2268) == "Tap &2R&." && PromptGlyphFor('R').ch == 'T',
-              "the Tank Showdown briefing shows the remapped primary weapon button");
-    }
     float left = 0.0f, right = 0.0f;
     SetPoForced(nullptr, &showdownTank);
     sample({81, 69});
