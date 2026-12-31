@@ -160,6 +160,14 @@ std::string StrLootCard3(const SW* psw, bool fAmount)
     if (!fAmount) return StrText3(psw, idText);
     return fN ? std::to_string(n) : std::string();
 }
+
+int IdJobFailShown3()
+{
+    const JOB3* pjob = g_tasks3.pjobCur;
+    const int idText = IdJobFailText3();   // (jobend3.h: the line JobEndFail3 was given)
+    if (idText != -1) return idText;
+    return pjob && pjob->plo ? int(pjob->plo->U32Field3(0, 0xC8, uint32_t(-1))) : -1;
+}
 }  // namespace
 
 std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
@@ -239,12 +247,7 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
     case 1704:   // 0x2226F0: text 0x4F "Back" + " : " (D_003261B8) + the back glyph (D_003261C0 "&2T&.")
         return StrText3(psw, IdText(0x4F)) + " : " + SzMenuBackGlyph();
     case 851:   // 0x186E28: the current job's failure line (SW +0x4044 +0xC8: the Job Failed screen 1067)
-    {
-        const JOB3* pjob = g_tasks3.pjobCur;
-        int idText = IdJobFailText3();   // (jobend3.h: the line JobEndFail3 was given)
-        if (idText == -1) idText = pjob && pjob->plo ? int(pjob->plo->U32Field3(0, 0xC8, uint32_t(-1))) : -1;
-        return StrText3(psw, idText);
-    }
+        return StrText3(psw, IdJobFailShown3());
     case STR_PROMPT:   // 0x25F5E8
     {
         const int idDialPrompt = IdText(1586);
@@ -293,6 +296,21 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
         if (id >= 1449 && id <= 1465) return StrJobHelpScript(id);   // (shop.cpp: the job help 0x222488..0x222690)
         return {};
     }
+    }
+}
+
+int IdScreenScriptText3(int id, const int* aarg)
+{
+    using namespace sly3ui;
+    if (id >= STR_ARG0 && id < STR_ARG0 + 10) return aarg ? aarg[id - STR_ARG0] : -1;
+    switch (id)
+    {
+    case STR_SUBTITLE: return g_dialogsub.id;
+    case STR_PROMPT: return s_idPrompt;
+    case 851: return IdJobFailShown3();
+    case 1114: case 1115: return IdGadgetText();
+    case 1218: return IdShopText();
+    default: return id >= 1450 && id <= 1465 ? IdJobHelpText(id) : -1;
     }
 }
 

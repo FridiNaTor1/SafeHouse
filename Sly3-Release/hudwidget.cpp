@@ -431,7 +431,6 @@ bool FHudPromptTicker(float* pt, float* pgEnd)
 }
 void EndHudPromptTicker() { SetPromptState(s_prompt, 3); }
 
-int IdDisplayedHudPrompt() { return s_prompt.id; }
 // orig: 0x001DA5B0 (the prompt asked for next, else the one shown) (orig3: 0x21E968, the same code in Sly 3)
 int IdHudPrompt() { return s_prompt.idNext != -1 ? s_prompt.idNext : s_prompt.id; }
 
