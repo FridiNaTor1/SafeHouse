@@ -167,6 +167,7 @@ MURRAY* PmurrayFromLo(LO* plo);    // null outside 0x36
 STEP* PstepNewGang(ALO* palo);
 
 // The world's start (transition.cpp, after InitWorldActors): Bentley's and Murray's inits and post-loads.
+void InitGangMember3(LO* plo);   // one newly cloned Bentley or Murray
 void InitWorldGang(SW* psw);
 
 // orig: 0x00135248 (Bentley's state change)

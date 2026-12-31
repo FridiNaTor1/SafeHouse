@@ -1,6 +1,7 @@
 // PC addition, not in the original game: other worlds' files loaded while the current world keeps running (debug menu
 // only: pcloader.h).
 #include "pcloader.h"
+#include "debug_cast.h"
 #include "xfmath.h"
 #include "game/sly3.h"
 
@@ -44,6 +45,7 @@ namespace
 struct KEPT
 {
     bool geometry = false;
+    bool cast = false;
     CGc geometryGc;   // never put a scenery source's script frames in the live collector
     int iwrec = -1;
     PCKWS pckws = PCKWS_None;
@@ -109,7 +111,9 @@ void Instantiate(KEPT* pk, std::vector<uint8_t> ab)
     const OID oidJobKeptRun = g_gametasks3.oidJobKept; // LoadSwFromBrx consumes this key.
     g_gametasks3.oidJobKept = -1;
     if (auto it = s_mpkeys.find(pk->iwrec); !pk->geometry && it != s_mpkeys.end()) g_gametasks3.oidJob = it->second.first, g_gametasks3.oidChk = it->second.second;
+    if (pk->cast) debugcast::detail::sourceBeingRead = psw;
     const bool fOk = FLoadWorldBytes(psw, pk->fk, std::move(ab), "", &cbRead, &cbFile);
+    debugcast::detail::sourceBeingRead = nullptr;
     g_gametasks3.oidJob = oidJobRun, g_gametasks3.oidChk = oidChkRun;
     g_gametasks3.oidJobKept = oidJobKeptRun;
     g_psoundKeptLoad = nullptr;
@@ -364,6 +368,14 @@ static void RequestWorldSource(int iwrec, bool geometry)
 
 void RequestPcKeptWorld(int iwrec) { RequestWorldSource(iwrec, false); }
 
+void RequestPcCastWorld(int iwrec)
+{
+    RequestPcKeptWorld(iwrec);
+    // Only the requested copy of a source file can opt in. Never change a
+    // running game, an editor read, or another world loaded for scenery.
+    if (KEPT* p = PkFind(iwrec); p && p->pckws == PCKWS_Loading) p->cast = true;
+}
+
 PCKWS PcGeometrySource(int iwrec, SW*& source, bool request, bool canAttach)
 {
     source = nullptr;
@@ -465,12 +477,19 @@ SHDS* PshdsKept(int iwrec)
 
 LO* PloPcCloneIntoWorld(SW* psw, LO* ptmpl, bool fAdd, ALO* paloParent)
 {
+    return PloPcCloneIntoWorld(psw, ptmpl, fAdd, paloParent, nullptr);
+}
+
+LO* PloPcCloneIntoWorld(SW* psw, LO* ptmpl, bool fAdd, ALO* paloParent, void (*beforeStart)(LO*))
+{
     if (!psw || !ptmpl) return nullptr;
     const std::size_t i0 = psw->aploLoad.size();
     LO* plo = PloCloneLo(ptmpl, psw, paloParent);
     if (!plo) return nullptr;
     if (!fAdd) RemoveLo(psw, plo);   // (as a proxy's spare: out of the world until used)
     std::vector<LO*> anew(psw->aploLoad.begin() + std::ptrdiff_t(i0), psw->aploLoad.end());
+    if (beforeStart)
+        for (LO* part : anew) beforeStart(part);
     // (its sounds from its kept world's bank)
     int iwrecTmpl = -1;
     for (const KEPT* pk : s_akept)

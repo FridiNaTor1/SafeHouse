@@ -22,8 +22,12 @@ void LeaveTwoPlayerGame3(SW* psw);   // (PC) out of a two-player game as by its 
 // orig3 0x001D2C90 (the in-place reset 0x25BDD0's first call): the page stack drained (each page's screen object's
 // timers 1 (0x261050) and state 1 (0x261070), deepest first), then the menu's state 0 (0x1D2ED0)
 void DrainMenu3();
+bool FMenuLogoSmall3();        // the wheel shown wants the small logo below it
 bool FMenuShown();             // orig 0x001D9880 on 0x3D9ED0 / 0x2E6550 / 0x3DA4F0 (the episode menu waits)
 bool FMenuActive();            // the menu is in the HUD's list (the game paused under it)
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+void DrawShaderStudioOverlay(int width, int height);
+#endif
 int NMenuState();              // the menu's state (MENU +0x1FC): 0 none; the cheat codes (cheat.h) read it
 bool FCardMessageActive();     // orig 0x001D9880 on the card widget 0x2E6550
 // orig3 0x001D48D0: the pause menu (false when it cannot open now)

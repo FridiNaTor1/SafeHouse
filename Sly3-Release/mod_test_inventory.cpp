@@ -16,6 +16,7 @@
 #include "../platform/draw_packet.h"
 
 #include <GLFW/glfw3.h>
+#include "studio_input.h"
 #include <algorithm>
 #include <array>
 #include <bitset>
@@ -231,7 +232,7 @@ void PollTestInventory(GLFWwindow* window)
     in = {in.selected, in.open, in.fly};
     menu.consumed = in.open || in.fly;
     if (otherMenu()) return;
-    if (window && (glfwGetWindowAttrib(window, GLFW_FOCUSED) != GLFW_TRUE ||
+    if (window && (!slyforge::InputFocused(window) ||
                    glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_TRUE))
         window = nullptr; // A background window accepts only scripted input.
 

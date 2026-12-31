@@ -15,6 +15,26 @@ internal static class SafeHouseInstallations
 
     internal static readonly string GuestRuntimePath = Path.Combine(AppContext.BaseDirectory, "GuestRuntime", RuntimeName);
 
+    // A standalone SDK can travel with a portable launcher. Only an explicit
+    // adjacent marker opts Studio into this profile. It never contains a path.
+    internal static readonly string? PairedRoot = PairedStudioRoot(AppContext.BaseDirectory);
+    internal static string? PairedStudioRoot(string app)
+    {
+        if (!File.Exists(Path.Combine(app, "portable.studio"))) return null;
+        var sdk = new DirectoryInfo(app);
+        if (!Paths.Equals(sdk.Name, "SlyForge") || sdk.Parent is not { Parent: { } root } bin ||
+            !Paths.Equals(bin.Name, "bin") || !File.Exists(Path.Combine(root.FullName, "portable.txt")))
+            return null;
+        return root.FullName;
+    }
+
+    internal static string StudioData => PairedRoot is string root
+        ? Path.Combine(root, "data", "studio")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            // A side-by-side development install discovers the same game
+            // folders but never upgrades a stable Studio profile in place.
+            File.Exists(Path.Combine(AppContext.BaseDirectory, "dev.studio")) ? "SlyModTools-Dev" : "SlyModTools");
+
     // Keep the map editor and classic package exporter on the original desktop build.
     internal static Installation GuestRuntime(Installation game) => File.Exists(GuestRuntimePath)
         ? game with { RuntimePath = GuestRuntimePath, RuntimeDependencyDirectories = null } : game;
@@ -43,17 +63,17 @@ internal static class SafeHouseInstallations
     public static IReadOnlyList<Installation> Discover(string? linkedManifest = null, string? linkedRuntime = null)
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var launcher = LauncherDirectory(local);
+        var launcher = PairedRoot ?? LauncherDirectory(local);
         var installed = new List<Installation>();
-        var portable = PortableRoot(linkedRuntime) ?? PortableRoot(launcher);
+        var portable = PairedRoot ?? PortableRoot(linkedRuntime) ?? PortableRoot(launcher);
         if (portable is not null)
             installed.AddRange(DiscoverProfile(Path.Combine(portable, "data"), portable));
-        if (local.Length > 0)
+        if (PairedRoot is null && local.Length > 0)
         {
             installed.AddRange(DiscoverProfile(Path.Combine(local, "SafeHouse"), launcher));
             installed.AddRange(DiscoverProfile(Path.Combine(local, "ProjectCane"), launcher));
         }
-        if (PortableRoot(linkedManifest) is string linkedPortable && !Paths.Equals(linkedPortable, portable))
+        if (PairedRoot is null && PortableRoot(linkedManifest) is string linkedPortable && !Paths.Equals(linkedPortable, portable))
             installed.AddRange(DiscoverProfile(Path.Combine(linkedPortable, "data"), linkedPortable));
 
         if (AbsolutePath(linkedManifest) is string saved)
@@ -62,7 +82,8 @@ internal static class SafeHouseInstallations
             if (linked is not null)
                 installed.Insert(0, linked with { RuntimePath = ExistingRuntime(linkedRuntime) ?? linked.RuntimePath });
             else if (TryParse(saved, linkedRuntime) is { } manual)
-                installed.Insert(0, manual with { RuntimePath = manual.RuntimePath ?? LauncherRuntime(launcher) });
+                installed.Insert(0, manual with { RuntimePath = manual.RuntimePath ?? LauncherRuntime(launcher),
+                    SettingsPath = PairedRoot is string root ? ReadGameSettings(Path.Combine(root, "data")) : manual.SettingsPath });
         }
         return PreferBundledRuntime(installed.DistinctBy(entry => entry.Region, StringComparer.OrdinalIgnoreCase));
     }
@@ -144,6 +165,7 @@ internal static class SafeHouseInstallations
         var runtime = ExistingRuntime(runtimePath) ?? ExistingRuntime(BundledRuntimePath)
             ?? PortableRuntime(PortableRoot(manifest)) ?? LauncherRuntime(directory);
         var portable = PortableRoot(manifest) ?? PortableRoot(runtime);
+        portable = PairedRoot ?? portable;
         var settings = (portable is null ? null : ReadGameSettings(Path.Combine(portable, "data"))) ?? SharedGameSettings();
         return new Installation(manifest, directory, region, runtime, worlds.AsReadOnly(), settings);
     }
@@ -250,6 +272,7 @@ internal static class SafeHouseInstallations
 
     private static string? SharedGameSettings()
     {
+        if (PairedRoot is not null) return null;
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         return local.Length == 0 ? null : ReadGameSettings(Path.Combine(local, "SafeHouse"));
     }
@@ -260,11 +283,20 @@ internal static class SafeHouseInstallations
         return FindGameSettings(profile, config?.RootElement ?? default);
     }
 
+    private static string GameUserRoot(string profile, JsonElement config) =>
+        AbsolutePath(StringProperty(config, "user_dir")) is string custom && Directory.Exists(custom)
+            ? custom : Path.Combine(profile, "user");
+
+    // A launcher profile can have a custom save location before its first Settings.ini.
+    internal static string ProfileMods(string profile)
+    {
+        using var config = TryReadConfig(Path.Combine(profile, "config", "launcher.json"));
+        return Path.Combine(GameUserRoot(profile, config?.RootElement ?? default), "sly3", "Mods");
+    }
+
     private static string? FindGameSettings(string profile, JsonElement config)
     {
-        var user = AbsolutePath(StringProperty(config, "user_dir")) is string custom && Directory.Exists(custom)
-            ? custom : Path.Combine(profile, "user");
-        var file = Path.Combine(user, "sly3", "Settings.ini");
+        var file = Path.Combine(GameUserRoot(profile, config), "sly3", "Settings.ini");
         return File.Exists(file) ? file : null;
     }
 

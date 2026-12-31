@@ -130,9 +130,9 @@ public partial class MainWindow
             return;
         }
         if (NativeCharacter(model))
-            AddMenuAction(menu, T("Animatie als mod bewerken…", "Edit animation as a mod…"), () => Try(OpenRigWorkshop), guestCancellation == null);
+            AddMenuAction(menu, T("Skelet en levelanimaties…", "Skeleton and level animations…"), () => Try(OpenSelectedRigWorkshop), guestCancellation == null);
         else if (WorkshopAsset(model))
-            AddMenuAction(menu, T("Model- en animatiestudio…", "Model & Animation Studio…"), () => Try(OpenRigWorkshop), guestCancellation == null);
+            AddMenuAction(menu, T("Model- en animatiestudio…", "Model & Animation Studio…"), () => Try(OpenSelectedRigWorkshop), guestCancellation == null);
         if (rigPreview is not null)
         {
             AddMenuAction(menu, T("Open skeleteditor", "Open skeleton editor"), () => OpenRigWorkspace(animate: false));

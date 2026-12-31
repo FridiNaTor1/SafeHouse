@@ -2,6 +2,20 @@
 
 A campaign combines an entry point, worlds, missions, characters, dialogue, cutscenes, menus, progress and an ending. SlyForge stores editable content in your `.slyn`. SafeHouse loads the playable features from `.sly3mod` against a connected installation.
 
+## Make a playable route in Campaign Studio
+
+1. Select **Campaign Studio**. Start with **Create first chapter** or open **Example** for a two-level route. Fill in the package name, author, version and closing line.
+2. Each chapter occupies one zone. Use the chapter arrows to change the order. The green exit connects to the next chapter’s blue start. The final exit returns the player to their entry point.
+3. Add missions and objectives on the right. Choose **Objective**, then click a tile. Select arrival or a stay of 1–10 seconds. Leaving a tile early resets its timer. The number in a gold tile belongs to the selected mission. A dot marks another mission’s objective.
+4. Use **Start**, **Exit**, **+12 cm** and **−12 cm** on the map. Each cell covers 5 × 5 metres. Height ranges from 0 to 36 cm. Press **Ctrl+Z** to undo and **Ctrl+Y** to redo.
+5. Save the editable `.slyn`. Open it again with **Open** in Campaign Studio. It includes the route and generated C++ source. A draft can be saved before it is playable. Separate source edits are protected from replacement. A campaign-only copy or export rebuilds the route from the editor data.
+6. Connect PAL or USA on **Welcome** and select a chapter. **F5** builds a temporary version that enters that chapter directly. Review the requested permissions. Closing Test World discards the temporary library and test progress.
+7. **Export .sly3mod** builds a single package for both editions. Install through **Mods** in a compatible SafeHouse build with the guest level, terrain, UI and mission APIs. Review and enable it. On foot on clear ground, hold **R1 + D-pad Down** for 0.7 seconds to enter or leave. The white mark on the map is your position. Visit the highlighted gold target, then the green exit.
+
+The engine supports four 6 × 6 zones in one level descriptor. The editor allows eight sequential missions per zone and eight objectives per mission. In-game labels allow 31 printable ASCII characters without `&`. A checkpoint records the chapter, mission and next objective inside the mod’s own storage. Resuming begins at that chapter’s entrance. After completing the route, the next entry starts over. Changing the route data invalidates old checkpoints.
+
+This route runs in the current world using its controlled player. It does not replace the game’s world list, retail missions or save slots. The following sections describe the separate tools for editing an existing scene.
+
 ## Build one playable scene first
 
 1. Choose PAL or USA on **Welcome** and create a project. Set its name, author, version and cover under **Project details**.

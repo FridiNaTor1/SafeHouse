@@ -16,7 +16,7 @@ public partial class MainWindow
     {
         // Use the available content width, excluding the side navigation.
         double width = WelcomeScroll.ActualWidth;
-        WelcomeHero.MinHeight = width >= 1170 && e.NewSize.Height >= 690 ? 174 : 136;
+        WelcomeHero.MinHeight = width >= 1170 && e.NewSize.Height >= 690 ? 146 : 114;
         WelcomeWordmark.FontSize = width >= 1170 ? 30 : 25;
         WelcomeActions.Columns = width >= 756 ? 3 : width >= 500 ? 2 : 1;
     }
@@ -25,34 +25,50 @@ public partial class MainWindow
     {
         HubHandbookCaption.Text = T("Handleiding", "Handbook");
         HubAssetsCaption.Text = T("Modellen en texturen", "Models and textures");
-        WelcomeSubtitle.Text = T("Ontwerp een wereld voor Sly 3 met eilanden, grachten of een binnenplaats.",
-            "Build a Sly 3 world with islands, canals or a courtyard.");
-        Caption(WelcomeGenerate, WelcomeGenerateCaption, "Wereld genereren…", "Generate world…",
+        WelcomeSubtitle.Text = ShortcutTip("Maak je eigen mod voor PAL en USA. Test je project met F5.",
+            "Build a mod for PAL and USA. Press F5 in your project to test it.");
+        Caption(WelcomeGenerate, WelcomeGenerateCaption, "Nieuwe wereld", "New world",
             "Maak een nieuw project met een bewerkbare wereld of start met een lege kaart.",
             "Create a new project with an editable world or start with an empty map.");
+        Caption(WelcomeLogic, WelcomeLogicCaption, "Mod zonder code", "No-code mod",
+            "Plaats een object, voeg een actie toe en probeer je mod in de testwereld.",
+            "Place an object, add an action and try your mod in Test World.");
+        Caption(HubLogic, HubLogicCaption, "Visuele logica", "Logic Studio",
+            "Verbind gebeurtenissen, voorwaarden en acties.", "Connect events, conditions and actions.");
         Caption(WelcomeBlender, WelcomeBlenderCaption, "Blender", "Blender",
-            "Bewerk een GLB of bouw een jetpack met animaties en effecten",
-            "Edit a GLB or build a jetpack with animations and effects");
+            "Begin met een leeg werkvlak of bewerk een GLB met animaties en effecten",
+            "Start with a blank canvas or edit a GLB with animations and effects");
         AssetsBlender.ToolTip = WelcomeBlender.ToolTip;
         AutomationProperties.SetName(AssetsBlender, WelcomeBlenderCaption.Text);
         Caption(HubProjectsButton, HubProjectsCaption, "Projecten", "Projects", "Bekijk je recente projecten.", "Find your recent projects.");
         Caption(HubGameButton, HubGameCaption, "Gamegegevens", "Game data", "Bekijk de verbonden SafeHouse-installaties.", "Find the connected SafeHouse installations.");
         Caption(HubSettingsButton, HubSettingsCaption, "Instellingen", "Settings", "Open de instellingen voor taal, tekst en foto-editor.", "Open language, text, and image editor settings.");
-        Caption(WelcomeComponentsButton, WelcomeComponentsCaption, "Onderdelen combineren", "Combine components", "Stel een nieuwe C++-mod samen uit onderdelen.", "Assemble a new C++ mod from components.");
-        WelcomeComponentsHint.Text = T("Maak een mod met bouwstenen", "Build a mod from components");
-        Caption(WelcomeRigButton, WelcomeRigCaption, "Animatiestudio", "Animation Studio", "Probeer een voorbeeldmodel. Open voor je eigen model een GLB vanuit Assets.", "Try the sample rig. Open a GLB from Assets for your own model.");
-        WelcomeRigHint.Text = T("Oefen met een skelet en tijdlijn", "Try a sample rig and timeline");
+        WelcomeGenerateHint.Text = T("Leeg terrein of een eigen kaart", "Blank terrain or a custom map");
+        Caption(WelcomeCampaignButton, WelcomeCampaignCaption, "Campagne", "Campaign",
+            "Verbind gebieden, doelen en controlepunten.", "Connect areas, objectives and checkpoints.");
+        WelcomeCampaignHint.Text = T("Gebieden, doelen en voortgang", "Areas, objectives and progress");
+        Caption(WelcomeVehicleButton, WelcomeVehicleCaption, "Voertuigen", "Vehicles",
+            "Kies een voertuig en ontwerp de besturing.", "Choose a vehicle and set up its controls.");
+        WelcomeVehicleHint.Text = T("Land, water en lucht", "Land, sea and air");
+        Caption(WelcomeShaderButton, WelcomeShaderCaption, "Shader Studio", "Shader Studio",
+            "Open je shader of maak een nieuw shaderproject.", "Edit a shader or start a new shader project.");
+        WelcomeShaderHint.Text = T("Licht, materialen en eigen GLSL", "Lighting, materials and GLSL");
+        Caption(WelcomeCodeButton, WelcomeCodeCaption, "C++-mod", "C++ mod",
+            "Begin met een leeg C++-bestand en de SDK.", "Start with a blank C++ entry point and the SDK.");
+        WelcomeCodeHint.Text = T("Eigen code met de SDK", "Write your own code with the SDK");
+        Caption(WelcomeComponentsButton, WelcomeComponentsCaption, "HUD en camera", "HUD and camera", "Kies HUD-elementen en cameragedrag voor een C++-project.", "Choose HUD elements and camera behaviour for a C++ project.");
+        WelcomeComponentsHint.Text = T("Combineer meters en meldingen", "Combine gauges and messages");
+        Caption(WelcomeRigButton, WelcomeRigCaption, "Animatiestudio", "Animation Studio", "Kies een personage, projectmodel of eigen GLB.", "Choose a character, project model or local GLB.");
+        WelcomeRigHint.Text = T("Skeletten, clips en tijdlijn", "Skeletons, clips and timeline");
         Caption(WelcomeOpenButton, OpenCaption, "Open project", "Open project", "Open een bestaand .slyn-project · Ctrl+O", "Open an existing .slyn project · Ctrl+O");
-        Caption(WelcomeNewButton, NewCaption, "Nieuw project", "New project", "Maak een project voor een specifiek modtype · Ctrl+N", "Create a project for a specific mod type · Ctrl+N");
+        Caption(WelcomeNewButton, NewCaption, "Nieuw project", "New project", "Begin leeg of kies een werkruimte · Ctrl+N", "Start empty or choose a workspace · Ctrl+N");
         Caption(WelcomeLevelButton, LevelCaption, "Level bewerken", "Edit level", "Kies een level uit je speldata.", "Choose a level from your game data.");
         Caption(WelcomeModelButton, WelcomeModelCaption, "Model bouwen", "Model Builder", "Ontwerp een nieuw model.", "Design a new model.");
         Caption(WelcomeQuickStart, WelcomeQuickStartCaption, "Aan de slag", "Getting started", "Open de introductie tot het SDK-handboek.", "Open the SDK handbook introduction.");
         Caption(WelcomeQuickScripts, WelcomeQuickScriptsCaption, "Scripts", "Scripts", "Open de gids voor Lua, JSON en Splice.", "Open the Lua, JSON, and Splice guide.");
         Caption(WelcomeQuickWorlds, WelcomeQuickWorldsCaption, "Werelden", "Worlds", "Open de gids voor originele werelden.", "Open the original world editing guide.");
         Caption(WelcomeQuickAssets, WelcomeQuickAssetsCaption, "Modellen", "Models", "Open de gids voor modellen, personages en voertuigen.", "Open the guide to models, characters, and vehicles.");
-        WelcomeOpenHint.Text = T("Open een opgeslagen .slyn", "Open a saved .slyn project");
-        TemplateCaption.Text = T("Kies een sjabloon voor je mod", "Choose a template for your mod");
-        WelcomeModelHint.Text = T("Combineer vormen en materialen", "Combine shapes and materials");
+        WelcomeModelHint.Text = T("Begin met een leeg werkvlak", "Start with a blank canvas");
         WelcomeLevelHint.Text = T("Kies een bestaand Sly 3-level", "Choose an existing Sly 3 level");
         WelcomeRecentOpen.Content = T("Open bestand…", "Open file…");
         WelcomeRecentEmpty.Text = T("Hier verschijnen je opgeslagen projecten.", "Your saved projects appear here.");

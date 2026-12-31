@@ -75,14 +75,22 @@ UIColor* color(unsigned rgb, CGFloat alpha) {
 - (void)setContext:(int)context {
     if (context == _layout.context()) return;
     _layout.setContext(context);
+    [self publishPage];
     [self publish];
     [self setNeedsDisplay];
 }
 - (void)releaseAll {
     _layout.cancelAll();
+    [self publishPage];
     _layout.compute(_axes, _buttons);
     _pressedBefore.fill(false);
     [self publish];
+}
+// The finger on the game's page (Layout::PAGE), at every change: a tap can be shorter than a frame.
+- (void)publishPage {
+    const bool held = _layout.held(Layout::PAGE) && _layout.width > 0 && _layout.height > 0;
+    cane::ios::pageFinger().set(held, held ? _layout.pointerX(Layout::PAGE) / _layout.width : 0,
+                                held ? _layout.pointerY(Layout::PAGE) / _layout.height : 0);
 }
 - (void)publish {
     _layout.compute(_axes, _buttons);
@@ -112,6 +120,7 @@ UIColor* color(unsigned rgb, CGFloat alpha) {
         else if (phase == 1) _layout.move(id, p.x, p.y);
         else _layout.up(id);
     }
+    [self publishPage];
     [self publish];
     const bool holding = _layout.held(Layout::HOLD);
     if (holding && !self.holdLink) {
@@ -340,10 +349,15 @@ void setTouchControlsVisible(bool visible) {
       applyVisibility();
     });
 }
+touch::PageFinger& pageFinger() {
+    static touch::PageFinger finger;
+    return finger;
+}
 void setTouchContext(TouchContext context) {
     static int last = -1;
     if (int(context) == last) return;
     last = int(context);
+    if (context == TouchContext::Page) pageFinger().clear();
     onMain(^{
       [overlay setContext:int(context)];
     });

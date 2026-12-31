@@ -38,7 +38,9 @@
 #include "task.h"
 #include "transition.h"
 #include "remappage.h"
+#include "trophies.h"
 #include "promptglyph.h"
+#include "cloudsave.h"
 #include "../platform/controller_family.h"
 #include "../platform/platform.h"
 #include "../platform/system_settings.h"
@@ -113,6 +115,7 @@ enum NATIVEID : int
     NID_AdvancedControls = NID_Base + 0x1000, NID_ActionDevices, NID_ActionKeyboard, NID_ActionController, NID_ResetActions,
     NID_ActionGroupFirst = NID_Base + 0x2000,
     NID_ActionBindingFirst = NID_Base + 0x3000,
+    NID_Trophies = NID_Base + 0x0800,        // the Trophies page (trophies.h)
     NID_LanguageFirst = NID_Base + 0x4000,   // .. + language: a custom language's name (langstore.h)
 };
 constexpr uint32_t PFN_NativeDisplay = 0xFFFF0001;   // (a native select function)
@@ -131,6 +134,7 @@ constexpr uint32_t PFN_NativeAudioPage = 0xFFFF0022, PFN_NativeAudio = 0xFFFF002
 constexpr uint32_t PFN_NativeLanguagePage = 0xFFFF0024, PFN_NativeLanguageRow = 0xFFFF0025;   // (Language...: page, rows)
 constexpr uint32_t PFN_ActionDevices = 0xFFFF0010, PFN_ActionGroups = 0xFFFF0011,
                    PFN_ActionRows = 0xFFFF0012, PFN_ActionCapture = 0xFFFF0013;
+constexpr uint32_t PFN_Trophies = 0xFFFF0015;            // (the Trophies page over the menu)
 constexpr uint32_t PFN_RemapPage = 0xFFFF0014;           // (the Remap page over the menu)
 std::vector<std::string> ActionGroups()
 {
@@ -583,6 +587,7 @@ std::string StrNative(int id)
     case NID_AimSens: std::snprintf(ach, sizeof(ach), "%d%%", g_pcinput.mouseAimSensitivity); return StrPortValue(PTX_MouseAimSensitivity, ach);
     case NID_InvertPage: return StrPort(PTX_InvertControlsPage);
     case NID_RemapPage: return StrPort(PTX_RemapPage);
+    case NID_Trophies: return StrPort(PTX_Trophies);
     case NID_AudioPage: return StrPort(PTX_AudioDevicesPage);
     case NID_LanguagePage: return StrPort(PTX_LanguagePage);
     case NID_TextLanguage:
@@ -1154,6 +1159,13 @@ std::vector<MENUENT> AentPause()
         }
         if (f) a.push_back(e);
     }
+    if (FTrophiesOn())   // (trophies.h)
+    {
+        MENUENT t;
+        t.id = NID_Trophies;
+        t.pfnSelect = PFN_Trophies;
+        a.push_back(t);
+    }
     // (VR, vr.h) VR Settings, with a headset only
     if (vr::FMenuShown())
     {
@@ -1328,6 +1340,7 @@ bool FLanguageChangeWaiting()
 // Asked once for each choice (the pending pair answered); at the title nothing is lost: the title again in it at once,
 // as its own language menu does.
 constexpr int kMsgLangReload = 0x10001;   // (the card dialog's message: a native one, above the disc's text ids)
+constexpr int kMsgCloud = 0x10002;        // (ShadowNet Cross-Saves, cloudsave.h: its questions and answers)
 int s_langAskedText = -3, s_langAskedVoice = -3;
 bool s_fLangCloseAfter = false;           // (the menu was being closed, not stepped back: closed after "Next Area")
 
@@ -1447,6 +1460,12 @@ std::vector<MENUENT> AentOptions()
     {
         e.id = NID_AudioPage;
         e.pfnSelect = PFN_NativeAudioPage;
+        a.push_back(e);
+    }
+    if (fTitle && FTrophiesOn())   // (in a game the pause menu has it)
+    {
+        e.id = NID_Trophies;
+        e.pfnSelect = PFN_Trophies;
         a.push_back(e);
     }
     // (native) Exit to Desktop on the title's data access menu (Select) too, as the pause menu has it (in a game this
@@ -1759,6 +1778,10 @@ void SelectEntry(MENUENT& e)
     // (PC menus) the native pages swap in place of the current one, as the pause menu's Options... does
     // (0x1B04E0: ReplacePage, the entries' swap 0x14 / 0xC, back the same way); pushed, they replayed the whole pause
     // menu's opening (0x0) and closed it on the way back
+    case PFN_Trophies:
+        OpenTrophyPage();
+        e.grf |= 2;
+        break;
     case PFN_RemapPage:
         OpenRemapPage();
         e.grf |= 2;
@@ -1943,7 +1966,7 @@ void UpdateCardStatus()
     if (g_transition.fPending) return;
     if (g_ncardMode != 1 || s_card.fShown) return;
     if (g_clock.tReal - s_tCardState < 0.3f) return;
-    const bool fFolder = g_aslot[0].fFile || g_aslot[1].fFile || g_aslot[2].fFile;
+    const bool fFolder = FHasSaveFolder();
     static const bool s_fCardPrompt = std::getenv("SLY2N_CARDPROMPT") != nullptr;
     if (!fFolder && !s_fCardPrompt)
     {
@@ -1971,6 +1994,13 @@ void UpdateCard()
     if (!s_card.fShown) return;
     if (s_card.plo && NScreenObjState(s_card.plo) != 2) return;
     if (g_clock.tReal - s_card.tShown <= 0.1f) return;
+    if (s_card.msg == kMsgCloud)
+    {
+        // (cloudsave.h: the card's own Yes / No buttons; Back while waiting drops the request)
+        const uint32_t grf = GrfbtnTakePressed(0x80 | 0x10 | BtnMenuBack() | 0x100);
+        if (!cloudsave::FUpdate((grf & 0x80) != 0, (grf & (0x10 | BtnMenuBack())) != 0, (grf & 0x100) != 0)) CloseCard();
+        return;
+    }
     if (s_card.msg == kMsgLangReload)
     {
         // (the menu's own buttons: the confirm restarts now, Back / Start keep playing with the language from the next area)
@@ -2108,7 +2138,7 @@ void OpenLanguageMenu(SW* psw, bool fCanCancel)
 
 bool FCardSettled()
 {
-    const bool fFolder = g_aslot[0].fFile || g_aslot[1].fFile || g_aslot[2].fFile;
+    const bool fFolder = FHasSaveFolder();
     return !s_card.fShown && (g_ncardMode != 1 || fFolder);
 }
 
@@ -2117,7 +2147,7 @@ void UpdateMenu(SW* psw)
     s_psw = psw;
     UpdateCardStatus();
     UpdateCard();
-    if (!s_menu.fShown || s_card.fShown) { s_ikeyCapture = s_iActionCapture = -1; CloseRemapPage(); return; }
+    if (!s_menu.fShown || s_card.fShown) { s_ikeyCapture = s_iActionCapture = -1; CloseRemapPage(); CloseTrophyPage(); return; }
     PAGE* pe = PpageCur();
     if (!pe) return;
     // (tests) SLY2N_REMAPPAGE=1: the Remap page opens with the menu
@@ -2133,6 +2163,13 @@ void UpdateMenu(SW* psw)
         ReplacePage(AentVr(), 0);
         return;
     }
+    // (tests) SLY2N_TROPHYPAGE=1: the Trophies page
+    if (static bool s_fTestTrophies = std::getenv("SLY2N_TROPHYPAGE") != nullptr; s_fTestTrophies && s_menu.state == 7)
+    {
+        s_fTestTrophies = false;
+        OpenTrophyPage();
+    }
+    if (FTrophyPageOpen()) { UpdateTrophyPage(); return; }
     // the Remap page over the menu takes the input while it is open
     if (FRemapPageOpen()) { UpdateRemapPage(); return; }
     if (s_iActionCapture >= 0) {
@@ -2228,7 +2265,8 @@ void UpdateMenu(SW* psw)
     case 7:
     {
         // (the Japanese build: Circle selects, Cross goes back, Square erases: region.h)
-        const uint32_t grf = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | BtnMenuErase() | (FDataAccess() ? 0xC : 0));
+        const uint32_t grf = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | BtnMenuErase() |
+                                               (FDataAccess() ? 0xC | 0x100 | cloudsave::BtnUpload() : 0));
         // (lang) the Language... page left with a new language waiting: restart now or from the next area (FAskLanguageReload)
         if ((grf & (0x800 | BtnMenuBack())) && pe->fCanCancel && FLanguagePage(*pe) && FAskLanguageReload((grf & 0x800) != 0)) return;
         if (grf & 0x800) { if (pe->fCanCancel) CloseMenu(); return; }
@@ -2251,6 +2289,17 @@ void UpdateMenu(SW* psw)
             if (DtSlot(IslotOfRow(pe->isel)) == 0.0f) return;
             s_islotTarget = IslotOfRow(pe->isel);
             ShowCardMessage(0x20);
+            return;
+        }
+        if (FDataAccess() && (grf & (cloudsave::BtnUpload() | 0x100)))
+        {
+            // (ShadowNet, cloudsave.h) Select: Cross-Saves (the cloud save into an empty slot, or the selected slot's game
+            // to the cloud); Square: straight to Upload to Cloud
+            const int islotSel = IslotOfRow(pe->isel);
+            if (grf & 0x100) cloudsave::Start(-1, DtSlot(islotSel) != 0.0f ? islotSel : -1);
+            else if (DtSlot(IslotOfRow(pe->isel)) == 0.0f) { PsndStartSound(0x36); return; }
+            else cloudsave::Start(IslotOfRow(pe->isel));
+            ShowCardMessage(kMsgCloud);
             return;
         }
         if (FDataAccess() && (grf & (0x4 | 0x8)))
@@ -2358,11 +2407,14 @@ std::string StrMenuScript(int id)
         const PAGE* pe = PpageCur();
         if (!pe || !FDataAccess()) return "";
         const float g = DtSlot(IslotOfRow(pe->isel));
+        // (ShadowNet, cloudsave.h) Cross-Saves on the help's second line, as the save page's Erase (which keeps the
+        // line when the slot has a game: the button works there too)
+        const std::string strHint = "\n" + cloudsave::StrHint();
         switch (KindDataAccess())
         {
-        case 0x1E: return StrLocalized(s_psw, IdText(g != 0.0f ? 0x25 : 0x26));
-        case 0x1F: return StrLocalized(s_psw, IdText(g != 0.0f ? 0x27 : 0x26));
-        case 0x19: return StrLocalized(s_psw, IdText(0x29)) + (g != 0.0f ? "\n" + StrLocalized(s_psw, IdText(0x25)) : "");
+        case 0x1E: return StrLocalized(s_psw, IdText(g != 0.0f ? 0x25 : 0x26)) + strHint;
+        case 0x1F: return StrLocalized(s_psw, IdText(g != 0.0f ? 0x27 : 0x26)) + strHint;
+        case 0x19: return StrLocalized(s_psw, IdText(0x29)) + (g != 0.0f ? "\n" + StrLocalized(s_psw, IdText(0x25)) : strHint);
         default: return "";
         }
     }
@@ -2390,8 +2442,10 @@ std::string StrMenuScript(int id)
     }
     case 0x2F2:   // orig 0x001AD7E0
         if (s_card.msg == kMsgLangReload) return StrPort(PTX_LangReloadQuestion);
+        if (s_card.msg == kMsgCloud) return cloudsave::StrMessage();
         return s_card.msg >= 0 ? StrLocalized(s_psw, IdText(s_card.msg)) : "";
     case 0x2F3:
+        if (s_card.msg == kMsgCloud) return cloudsave::StrPrompt();
         if (s_card.msg == kMsgLangReload)
             return std::string(SzMenuConfirmGlyph()) + " : " + StrPort(PTX_LangReloadNow) + "       " + StrPort(PTX_LangReloadLater) +
                    " : " + SzMenuBackGlyph();

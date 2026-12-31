@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mod_atmosphere_settings.h"
+#include "graphics_quality.h"
 #include "../platform/sly2_settings.h"
 
 #include <algorithm>
@@ -105,10 +106,11 @@ inline Atmosphere applyShaderOptions(const Atmosphere& source) {
     const auto scale = [](float value, int percent, float limit) {
         return std::clamp(value * (float(percent) / 100.f), 0.f, limit);
     };
-    result.cloudDensity = scale(source.cloudDensity, options.clouds, 1.f);
-    result.fogDensity = scale(source.fogDensity, options.fog, 2.f);
-    result.waterReflection = scale(source.waterReflection, options.reflections, 1.f);
-    result.foam = scale(source.foam, options.foam, 1.f);
+    const auto& quality = ::sly3::quality::limits;
+    result.cloudDensity = scale(source.cloudDensity, std::min(options.clouds, quality.clouds), 1.f);
+    result.fogDensity = scale(source.fogDensity, std::min(options.fog, quality.fog), 2.f);
+    result.waterReflection = scale(source.waterReflection, std::min(options.reflections, quality.reflections), 1.f);
+    result.foam = scale(source.foam, std::min(options.foam, quality.foam), 1.f);
     result.post = playerPostEffects(source.post);
     return result;
 }

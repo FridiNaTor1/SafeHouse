@@ -8,6 +8,10 @@ on:
       - 'downloads/slyforge-sdk/samples/canal-coupe-gt/**'
       - 'tools/SlyForgeSDK/guest/include/**'
       - 'tools/SlyForgeSDK/guest/tests/behavior/coupe-motion.js'
+      - 'Sly3-Release/vehicle_ragdoll.h'
+      - 'Sly3-Release/mod_vehicle_ragdoll.*'
+      - 'Sly3-Release/mod_vehicle_driver.*'
+      - 'Sly3-Release/vehicle_host.cpp'
 permissions:
   contents: read
 concurrency:
@@ -27,6 +31,12 @@ jobs:
           sparse-checkout: |
             tools/SlyForgeSDK/guest
             downloads/slyforge-sdk/samples/canal-coupe-gt
+            Libraries/include/glm
+            Sly3-Release
+      - name: Check articulated occupant contacts, speed gating and time steps
+        run: |
+          c++ -std=c++20 -O2 -Wall -Wextra -ISly3-Release -isystem Libraries/include "$PROJECT/tests/occupant.cpp" -o "$RUNNER_TEMP/occupant"
+          "$RUNNER_TEMP/occupant"
       - name: Check both door arcs, mirrors, grip points, instruments and foot clearance
         run: |
           cd "$PROJECT"

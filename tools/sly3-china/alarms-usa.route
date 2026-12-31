@@ -1,0 +1,71 @@
+after-warp 0
+waitcmd 3722 47 3000 ever
+input 158 SQUARE@1+39,LX=255@1+43,R1@6+1,CROSS@40+118,R1@42+1,LX=0@56+49,R1@66+1,R1@90+1,R1@138+1
+chase 0x6F 69691 -1 175 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69701 -1 175 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69707 -1 154 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69706 -1 154 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69705 -1 154 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 112 SQUARE@1+112,R1@2+3,R1@28+4,R1@52+3,LX=255@54+59
+chase 0x6F 71635 -1 98 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 46 CROSS@1+46,LX=0@1+46,R1@1+1,R1@16+1,R1@31+1
+chase 0x6F 69714 -1 112 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 114 SQUARE@1+114,R1@2+3,R1@28+4,R1@52+3,LX=0@18+97
+chase 0x6F 69687 -1 170 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69694 -1 170 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69699 -1 170 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69695 -1 170 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69686 -1 170 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69700 -1 170 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 87 SQUARE@1+87,R1@2+3,R1@28+4,R1@52+3,LX=0@27+61
+chase 0x6F 69698 -1 39 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 22 CROSS@1+22,LX=0@1+22,R1@1+1,R1@16+1
+chase 0x6F 69697 -1 190 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69696 -1 190 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69702 -1 190 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69710 -1 190 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69692 -1 190 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 101 SQUARE@1+101,R1@2+3,R1@28+4,R1@52+3,LX=0@18+84
+chase 0x6F 69693 -1 170 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69688 -1 170 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69689 -1 170 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69690 -1 141 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 17 CROSS@1+17,LX=255@1+17,R1@1+1,R1@16+1
+input 39 CROSS@1+39,R1@8+1,R1@23+1,R1@38+1
+chase 0x6F 69703 -1 178 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69704 -1 178 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69712 -1 178 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 112 SQUARE@1+112,R1@2+3,R1@28+4,R1@52+3,LX=255@30+83
+chase 0x6F 69690 -1 172 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69702 -1 172 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69710 -1 172 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 71635 -1 170 -1900 1550 walk strength=1 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 92 SQUARE@1+92,R1@2+3,R1@28+4,R1@52+3,LX=255@12+81
+chase 0x6F 71635 -1 236 -1900 1550 walk strength=1 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 119 SQUARE@1+119,R1@2+3,R1@28+4,R1@52+3,LX=0@12+108
+chase 0x6F 71635 -1 191 -1900 1550 walk strength=1 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 90 SQUARE@1+90,R1@2+3,R1@28+4,R1@52+3,LX=255@12+79
+chase 0x6F 71635 -1 170 -1900 1550 walk strength=1 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 92 SQUARE@1+92,R1@2+3,R1@28+4,R1@52+3,LX=255@12+81
+chase 0x6F 71635 -1 236 -1900 1550 walk strength=1 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 119 SQUARE@1+119,R1@2+3,R1@28+4,R1@52+3,LX=0@12+108
+chase 0x6F 69712 -1 289 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69710 -1 189 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69696 -1 189 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69697 -1 189 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 71635 -1 177 -1900 1550 walk strength=1 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 90 SQUARE@1+90,R1@2+3,R1@28+4,R1@52+3,LX=0@12+79
+chase 0x6F 71635 -1 134 -1900 1550 walk strength=1 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 177 CROSS@1+177,R1@1+2,R1@16+2,R1@31+2,R1@46+2,R1@61+2,R1@76+2,R1@91+2,R1@106+2,R1@121+2,R1@136+2,R1@151+2,R1@166+2
+chase 0x6F 69712 -1 200 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 97 SQUARE@1+97,R1@2+3,R1@28+4,R1@52+3,LX=0@20+78
+chase 0x6F 69712 -1 232 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 105 SQUARE@1+105,R1@2+3,R1@28+4,R1@52+3,LX=255@22+84
+chase 0x6F 69712 -1 29 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 60 CROSS@1+60,LX=0@1+56,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69712 -1 130 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+waittask 3754 1 120
+waitcmd 3755 8 180 ever
+waittask 3754 2 240
+waittask 3758 1 120
+wait 40

@@ -87,7 +87,7 @@ public partial class MainWindow
     {
         if (GuestWorkspace.IsGuest(source) || SafeHouseNativeWorldProject.Read(source, game).Length == 0)
             throw new InvalidDataException("Save a 3D editor object edit in a level project for this edition first.");
-        var copy = GuestWorkspace.CreateStarter(Path.GetFileNameWithoutExtension(file), author: source.Author);
+        var copy = CreateEmptyGuest(Path.GetFileNameWithoutExtension(file), source.Author);
         copy.Manifest["regions"] = new JsonArray(game.Region);
         var entries = source.Entries.Where(entry =>
             entry.Key.StartsWith($"editor/native-worlds/{game.Region}/", StringComparison.Ordinal) ||

@@ -17,8 +17,15 @@ public partial class MainWindow
     private bool? surfaceBeforeCharacters;
     private bool showCharacterMaterials;
 
-    private Actor? CharacterSource(BrowserItem item) =>
-        item.Actor ?? (item.CatalogTarget is { } key ? characterSources.GetValueOrDefault(key) : null);
+    private Actor? CharacterSource(BrowserItem item)
+    {
+        // A catalog rig can share a target with its complete level pose. Only
+        // the validated pose carries the actor and edition in the mesh gallery.
+        if (item.Gallery is { } tile)
+            return tile.Pose is { } pose && activeInstallation == pose.Game && item.CatalogTarget == pose.Actor.Identity
+                ? pose.Actor : null;
+        return item.Actor ?? (item.CatalogTarget is { } key ? characterSources.GetValueOrDefault(key) : null);
+    }
 
     // Bentley's separate rig is useful for animation, but the actor's level pose also
     // contains his wheelchair. Keep both choices available in the same family tile.
@@ -113,7 +120,8 @@ public partial class MainWindow
             var selectedCatalog = hasCatalog && item.Value == catalog!.Value;
             var looks = new List<CharacterLook>();
             looks.Add(new(null, false, T("Levelpose", "Level pose")));
-            if (hasCatalog) looks.Add(new(null, true, T("Catalogusmodel", "Catalog model")));
+            if (hasCatalog) looks.Add(new(null, true, source.Identity == BentleyTrainer
+                ? T("Catalogusrig · jas", "Catalog rig · jacket") : T("Catalogusmodel", "Catalog model")));
             foreach (var id in source.Outfits)
                 if (id != 1884 || source.ClassId == 0x34) looks.Add(new(id, false, CharacterLookLabel(id)));
 

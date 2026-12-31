@@ -7,8 +7,9 @@ NOTO_DIR holds NotoSans-Regular.ttf / NotoSans-Bold.ttf (Cyrillic and other lett
 NotoSansCJK-Regular.ttc / NotoSansCJK-Bold.ttc (the Japanese face is taken). Writes launcher/assets/l10n/
 NotoSans-{Regular,Bold}.subset.ttf and NotoSansCJKjp-{Regular,Bold}.subset.otf (its Hangul too: Noto Sans CJK's
 Hangul is the same in every regional face, so Korean needs no font of its own) with every character launcher/lang/*.json
-prints (and launcher/editor/lang/*.json, and the 3D map editor's editor/lang/*.json) that Atkinson Hyperlegible has not, plus the whole kana and Cyrillic blocks. Run it again after adding or
-changing translations (scripts/test-launcher-l10n.py / safehouse --l10n-check say when a glyph is missing).
+prints (and launcher/editor/lang/*.json, the 3D map editor's editor/lang/*.json and the trophies' names and texts in
+assets/trophies) that Atkinson Hyperlegible has not, plus the whole kana and Cyrillic blocks. Run it again after adding
+or changing translations (scripts/test-launcher-l10n.py / safehouse --l10n-check say when a glyph is missing).
 Needs fontTools (pip install fonttools). All fonts are SIL Open Font License 1.1 (launcher/assets/l10n/OFL.txt).
 """
 import json
@@ -31,6 +32,12 @@ def used_codepoints():
         cps.update(ord(c) for c in data["language"]["name"])
         for value in data["strings"].values():
             cps.update(ord(c) for c in value)
+    # (the trophies of Sly 1, 2 and 3, which the Trophies tab shows)
+    for path in (ROOT / "assets" / "trophies").glob("*.json"):
+        for trophy in json.loads(path.read_text(encoding="utf-8"))["trophies"]:
+            for text in ("name", "detail"):
+                for value in trophy[text].values():
+                    cps.update(ord(c) for c in value)
     return cps
 
 

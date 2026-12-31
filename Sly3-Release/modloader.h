@@ -16,6 +16,9 @@
 struct CAMERA;
 namespace slyforge {
 #ifdef SLY_RUNTIME_BEHAVIOR
+struct ArenaCard {
+    std::string id, title;
+};
 struct VehicleCard {
     std::string key;
     behavior::GarageResult profile{}; // Zero layers selects the localized default card.
@@ -47,6 +50,8 @@ public:
     static void drawUi(void (*draw)(const ui::Canvas&));
     // Owned, ordered snapshot. Safe to keep during draw, never a guest address.
     static std::vector<VehicleCard> vehicleGallery();
+    static std::vector<ArenaCard> arenaGallery();
+    static bool openArena(std::string_view id, bool watch);
     enum class Argument { Unknown, Accepted, Invalid };
     static Argument parseArgument(int& index, int argc, char** argv);
     static bool configure(bool testWorld, bool isolated, const std::vector<std::string>& packages, bool seaTest);

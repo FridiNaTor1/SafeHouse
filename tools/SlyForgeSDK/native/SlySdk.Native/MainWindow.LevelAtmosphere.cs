@@ -23,8 +23,8 @@ public partial class MainWindow
             WorldViewTabs.Children.Insert(WorldViewTabs.Children.IndexOf(WorldEditorTools),environmentButton);
         }
         environmentButton.Content=T("Water en licht…","Water and lighting…");
-        environmentButton.ToolTip=T("Pas de omgeving van dit level aan. F5 toont het resultaat.",
-            "Edit this level's environment. F5 shows the result.");
+        environmentButton.ToolTip=T("Pas de omgeving aan en kies ‘Toepassen en spelen’ om het resultaat te bekijken.",
+            "Edit the environment and choose Apply and play to see the result.");
         environmentButton.IsEnabled=CanEditEnvironment;
     }
 

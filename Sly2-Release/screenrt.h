@@ -65,10 +65,17 @@ void SetScreenObjPauses(LO* plo, bool f);
 
 // Every frame: the world's screen objects updated (0x212C50 on those with a state), at the real step (+0x40).
 void UpdateScreenObjs(SW* psw);
+// (co-op, coop.h) plo's runtime state swapped for player iplayer's own (made from player 1's); one object's update
+void SwapScreenRtPlayer(const LO* plo, int iplayer);
+void UpdateScreenObjOne(LO* plo);
 // Draws the shown ones into g_hud (between g_hud.Begin and Flush).
 void DrawScreenObjs(SW* psw);
 // (VR: game.cpp's binocucom talks) the last DrawScreenObjs drew a binocucom frame (0x35F..0x361: Sly's, Bentley's, Murray's)
 bool FBinocFrameDrawn();
+// (trophies.h) while kept: the boxes (canvas pixels) of what the last DrawScreenObjs drew, each screen object's; one of
+// them reaches into lo..hi
+void KeepHudBoxes(bool fKeep);
+bool FHudBoxIn(glm::vec2 lo, glm::vec2 hi);
 // A world loaded: the run-time states of the objects not in it dropped.
 void ResetScreenObjs(SW* psw);
 // orig: 0x001D9408: clear the shown-screen count, including the restart hold.

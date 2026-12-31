@@ -102,6 +102,9 @@ inline Review reviewInstall(zip::Contents& c, const fs::path& file, const fs::pa
         r.current=installed(root,r.info.id);
         r.previous=installed(backup(root,r.info.id),r.info.id);
         if (r.current) {
+            require(r.current->materialOnly()==r.info.materialOnly() &&
+                    (!r.previous || r.previous->materialOnly()==r.info.materialOnly()),
+                    "A different resource pack type needs its own id.");
             require(r.current->preset==r.info.preset, "A new pack must keep the previous shader name.");
             r.same=r.info.identity==r.current->identity;
             require(r.same || compareVersions(r.info.version,r.current->version)>0, "Select a newer pack version.");
@@ -129,6 +132,8 @@ inline Review reviewChange(const fs::path& mods, const std::string& id, Action a
     r.current=installed(root,id);
     r.previous=installed(backup(root,id),id);
     require(r.current && (action==Action::Remove || (action==Action::Restore && r.previous)), "No matching resource pack.");
+    require(!r.previous || r.previous->materialOnly()==r.current->materialOnly(),
+            "The backup belongs to a different resource pack type.");
     r.info=action==Action::Restore ? *r.previous : *r.current;
     if (action==Action::Restore && !r.info.preset.empty() && r.info.preset==r.current->preset) {
         const auto f=r.info.fragment();
@@ -158,7 +163,7 @@ inline void verifyInstalled(const fs::path& root, const Info& info, Progress& pr
             progress.check();
             auto path=entry.path();
             if (packs::plain(path,true)) {
-                require(path==dir/"Textures" || (info.materials && path==dir/"Materials"),changed);
+                require((info.textures && path==dir/"Textures") || (info.materials && path==dir/"Materials"),changed);
                 continue;
             }
             auto it=entries.find(portable(path.lexically_relative(root)));
@@ -332,7 +337,7 @@ inline void discardIndexed(const fs::path& base,const Info& info,const Index& in
         removeEmpty(base/info.shader());
     }
     const auto payload=base/info.resources();
-    removeEmpty(payload/"Textures");
+    if (info.textures) removeEmpty(payload/"Textures");
     removeEmpty(payload/"Materials");
     // Keep both receipts available across interruptions during payload cleanup.
     discardMatching(payload/indexName,info.indexHash,progress);
@@ -482,7 +487,7 @@ inline void apply(const fs::path& mods,const Review& r,Progress& progress,bool t
         const auto actual=installed(where,r.info.id);
         require(same(actual,expected),changed);
         if (actual) {
-            require(actual->preset==r.info.preset,changed);
+            require(actual->preset==r.info.preset && actual->materialOnly()==r.info.materialOnly(),changed);
         } else require(r.info.preset.empty() || !occupied(where/r.info.shader()),"This folder already contains a different pack.");
     };
     check(root,r.current);

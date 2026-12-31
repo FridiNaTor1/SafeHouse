@@ -7,6 +7,8 @@
 #include <imgui/imgui_internal.h>
 
 #include <atomic>
+#include <fstream>
+#include <map>
 #include <deque>
 #include <iostream>
 #include <mutex>
@@ -14,6 +16,9 @@
 #include <thread>
 
 #include "backend.h"
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+#include "private_ps3_launcher.h"
+#endif
 #include "collection/collection.h"
 #include "desktop_shortcut.h"
 #include "steam.h"
@@ -32,6 +37,7 @@
 #include "ui/job.h"
 #include "ui/osk.h"
 #include "ui/settings_page.h"
+#include "ui/shadownet_page.h"
 #include "ui/shell.h"
 #include "ui/touch_scroll.h"
 #include "ui/update_dialog.h"
@@ -132,8 +138,8 @@ void dumpLayout(const cane::fs::path& file, const ImRect& focus, const ui::Shell
     auto entries = cane::json::array();
     for (const auto& e : ui::layoutEntries())
         entries.push_back({{"label", e.label}, {"x", e.rect.Min.x}, {"y", e.rect.Min.y}, {"w", e.rect.GetWidth()}, {"h", e.rect.GetHeight()}});
-    static constexpr const char* views[] = {"game", "install", "settings", "about", "editor", "localisation", "mods"};
-    static_assert(std::size(views) == static_cast<size_t>(ui::View::Mods) + 1);
+    static constexpr const char* views[] = {"game", "install", "settings", "about", "editor", "localisation", "mods", "shadownet"};
+    static_assert(std::size(views) == static_cast<size_t>(ui::View::ShadowNet) + 1);
     cane::json out{{"entries", entries},
                    {"family", cane::input::familyId(cane::input::tracker().family())},
                    {"atlas", cane::input::promptAtlas().uploaded()},
@@ -182,6 +188,15 @@ std::string activityText(const std::string& label, const std::string& stage, flo
 // "a" and "b" are confirm and back, so they press the physical button the
 // prompt family uses (east and south for Nintendo). Runs between
 // FaceButtonSwap::begin() and end(), where ImGui sees physical positions.
+// ShadowNet: the games started from here read the session from this folder (shadownet/shadownet.h sessionDir); a
+// game started on its own has none and asks the player to sign in through the launcher.
+void setShadowNetEnvironment(const cane::fs::path& dir) {
+#ifdef _WIN32
+    _wputenv_s(L"SAFEHOUSE_SHADOWNET_DIR", dir.wstring().c_str());
+#else
+    setenv(shadownet::kDirEnv, dir.c_str(), 1);
+#endif
+}
 void replayNav(const ui::fixtures::Options& options, int frame, cane::launcher::PadEdges& pad) {
     auto& io = ImGui::GetIO();
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
@@ -363,6 +378,29 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         gameLogos.push_back(std::make_unique<Texture>(cane_game_logos[i].data, cane_game_logos[i].size, "game logo"));
         ui::images().games[i] = {gameLogos.back()->imgui(), gameLogos.back()->aspect()};
     }
+    // The trophies' pictures (ui/trophies_view.h): read on first use, kept for the run.
+    std::map<std::string, std::unique_ptr<Texture>> trophyIcons;
+    ui::trophyIconLoader() = [&trophyIcons](const std::string& file) -> ImTextureID {
+        auto it = trophyIcons.find(file);
+        if (it == trophyIcons.end()) {
+            std::unique_ptr<Texture> t;
+            std::string bytes;
+            if (file.rfind("sheet:", 0) == 0) {   // (Sly 1, 2 and 3: the set that comes with the launcher)
+                const cane::trophies::Set set = cane::trophies::SetOf(file.substr(6));
+                bytes.assign(reinterpret_cast<const char*>(set.sheet), set.sheetSize);
+            } else {
+                std::ifstream in(cane::path(file), std::ios::binary);
+                bytes.assign(std::istreambuf_iterator<char>(in), {});
+            }
+            try {
+                if (!bytes.empty() && bytes.size() < (8u << 20))
+                    t = std::make_unique<Texture>(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size(), "trophy icon");
+            } catch (const std::exception&) {
+            }
+            it = trophyIcons.emplace(file, std::move(t)).first;
+        }
+        return it->second ? it->second->imgui() : nullptr;
+    };
     // The developers' pictures (the About page; without their silhouettes).
     std::vector<std::unique_ptr<Texture>> developerPictures;
     ui::images().developers.clear();
@@ -380,9 +418,13 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     job.logging = &logging;
     ui::Shell shell;
     shell.game = fixture && fixture->game ? *fixture->game : backend.lastGame();
+    if (!(fixture && fixture->game) && !cane::listed(shell.game)) shell.game = GameId::Sly1;
     ui::GamePage page(backend, job);
     ui::InstallPage install(backend, job);
     ui::SettingsPage settings(backend, job, window);
+    // ShadowNet (ui/shadownet_page.h): the games this launcher starts find the session through SAFEHOUSE_SHADOWNET_DIR
+    ui::ShadowNetPage shadownetPage(backend);
+    if (!fixture || fixture->live) setShadowNetEnvironment(shadownetPage.sessionDir());
     ui::UpdateUi updates(backend);
     settings.updates = &updates;
     // Settings > Launcher > Start the Collection Style Launcher: it opens, this window closes (games quit back to it).
@@ -475,7 +517,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     // Drop and file-dialog imports use the same review, grant and install path.
     dropHandler() = [&](std::vector<std::string> files) {
         if (files.empty()) return;
-        if (job.busy || !GImGui->OpenPopupStack.empty()
+        if (job.busy || page.pickingSave() || !GImGui->OpenPopupStack.empty()
 #ifdef CANE_LAUNCHER_EDITOR
             || sly3Mods.importing() || editorPage.importing()
 #endif
@@ -499,6 +541,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         }
 #endif
         const auto& file=files.front();
+        if (shell.view == ui::View::Game && files.size() == 1 && page.dropSave(shell.game, file)) return;
         // (the install page shows the region and any problem with the image)
         const auto check = cane::checkDisc(cane::path(file));
         if (check.game && cane::installable(*check.game) && check.status != cane::DiscCheck::Status::NotSupportedYet) {
@@ -517,7 +560,8 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         // --live: the screens read the (private, XDG) profile as it is; only the screen and the nav are scripted.
         offscreen = std::make_unique<Offscreen>(fixture->width, fixture->height);
         const auto& s = fixture->screen;
-        if (s == "install") openInstall(shell.game, fixture->iso);
+        if (s == "game" && !fixture->dropMods.empty()) dropHandler()(fixture->dropMods);
+        else if (s == "install") openInstall(shell.game, fixture->iso);
         else if (s == "install-region") openInstall(shell.game, fixture->iso, true);
         else if (s == "reextract") page.showReextract(shell.game);
         else if (s == "desktop-shortcut") page.showDesktopShortcut(shell.game, false);
@@ -530,7 +574,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         else if (s.rfind("settings", 0) == 0) {
             shell.open(ui::View::Settings);
             if (auto colon = s.find(':'); colon != std::string::npos) settings.selectCategory(s.substr(colon + 1));
-        }
+        } else if (s == "shadownet") shell.open(ui::View::ShadowNet);
         ui::layoutRecording() = !fixture->layoutPath.empty();
     } else if (fixture) {
         offscreen = std::make_unique<Offscreen>(fixture->width, fixture->height);
@@ -572,6 +616,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             shell.open(ui::View::About);
             if (auto colon = s.find(':'); colon != std::string::npos) ui::aboutScrollTarget() = s.substr(colon + 1);
         }
+        else if (s == "speedrun") page.showSpeedrun(shell.game);
         else if (s == "crash")   // (the dialog after a game crashed: the message as the launcher makes it, process.h)
             page.showCrash(shell.game, "Sly2-Release crashed: access violation (reading 0x0) (0xC0000005) at Sly2-Release.exe+0x1a2b3c, thread 4242 (main) "
                                        "(Sly2-Release.exe, exit 0xC0000005, access violation)", true);
@@ -579,6 +624,11 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         else if (s == "mods" && page.openSly3Mods) page.openSly3Mods();
         else if (s == "localisation" && page.openLocalisation) page.openLocalisation();
         else if (s == "quit-confirm") shell.askQuit();
+        else if (s.rfind("shadownet", 0) == 0) {   // "shadownet[:signin|register|...]" (ui/shadownet_page.h fixture)
+            const auto colon = s.find(':');
+            shadownetPage.fixture(colon == std::string::npos ? std::string() : s.substr(colon + 1));
+            shell.open(ui::View::ShadowNet);
+        }
         else if (s == "desktop-shortcut") page.showDesktopShortcut(shell.game, false);
         else if (s == "desktop-shortcut-done") page.showDesktopShortcut(shell.game, true);
         else if (s.rfind("settings", 0) == 0) {
@@ -679,6 +729,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
                 replayPointer(*fixture, frames);
             }
         }
+        ui::liftFinger();
         faceSwap.end();
         ImGui::NewFrame();
         // Back: the button ImGui cancels with (south for Nintendo). Under a
@@ -754,6 +805,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
                 } else if (shell.view == ui::View::Editor || shell.view == ui::View::Localisation || shell.view == ui::View::Mods) {
                     shell.open(ui::View::Game);
                 } else if (shell.view == ui::View::Settings && settings.back()) {
+                } else if (shell.view == ui::View::ShadowNet && shadownetPage.back()) {
                 } else if (inPage)
                     shell.focusRail();
             }
@@ -770,6 +822,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         wasFocused = focusedNow;
         if (shell.changed) {
             if (shell.view == ui::View::Settings) settings.open(shell.game);
+            if (shell.view == ui::View::ShadowNet) shadownetPage.open();
             if (shell.view == ui::View::Install && install.game() != shell.game) install.open(shell.game);
             if (!fixture && shell.game != backend.lastGame()) try {
                     backend.setLastGame(shell.game);
@@ -826,6 +879,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             case ui::View::Install: install.draw(false); break;
             case ui::View::Settings: settings.draw(gameRunning || busy); break;
             case ui::View::About: ui::aboutPage(); break;
+            case ui::View::ShadowNet: shadownetPage.draw(gameRunning || busy); break;
 #ifdef CANE_LAUNCHER_EDITOR
             case ui::View::Editor: editorPage.draw(busy); break;
             case ui::View::Mods: sly3Mods.draw(busy); break;
@@ -871,6 +925,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
                 for (const auto& h : install.hints()) hints.push_back(h);
                 break;
             case ui::View::Settings: hints = settings.hints(); break;
+            case ui::View::ShadowNet: hints = shadownetPage.hints(); break;
             case ui::View::About:
             case ui::View::Localisation:
             case ui::View::Mods:
@@ -884,6 +939,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         ImGui::End();
         install.drawDialogs();
         settings.drawDialogs();
+        shadownetPage.drawDialogs();
         page.drawDialogs();
         updates.drawDialog(busy || gameRunning);
         cane::launcher::drawOnScreenKeyboard();
@@ -920,6 +976,10 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         processing = fixture && fixture->live && shell.view == ui::View::Mods && sly3Mods.processingImport();
         if (processing) glfwWaitEventsTimeout(0.01);
 #endif
+        if (fixture && fixture->live && page.scanningSave()) {
+            processing = true;
+            glfwWaitEventsTimeout(0.01);
+        }
         waitingForImport = processing && !fixture->dropMods.empty();
         if (fixture && !waitingForImport && ++frames >= 10 + 4 * static_cast<int>(fixture->nav.size()) + 2 * static_cast<int>(fixture->pointer.size()) && glfwGetTime() >= fixture->delay && !processing) {
             screenshot(fw, fh, screenshotPath);
@@ -957,6 +1017,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     ImGui::DestroyContext();
     glfwDestroyWindow(window);
     glfwTerminate();
+    shadownet::finishTasks();   // (the window is gone; the ShadowNet page, which its workers use, not yet)
     return 0;
 }
 // --pointer / --pointer-mouse: replay pointer events after the nav presses (fixtures.h).
@@ -969,9 +1030,16 @@ void replayPointer(const ui::fixtures::Options& options, int frame) {
     float x = 0, y = 0;
     if ((token[0] == 'd' || token[0] == 'm') && std::sscanf(token.c_str() + 1, "%f,%f", &x, &y) == 2) {
         io.AddMousePosEvent(x, y);
-        if (token[0] == 'd') io.AddMouseButtonEvent(0, true);
+        if (token[0] == 'd') {
+            cane::input::tracker().noteMouse();   // (as the window's callback does)
+            io.AddMouseButtonEvent(0, true);
+        }
     } else if (token[0] == 'u') {
         io.AddMouseButtonEvent(0, false);
+    } else if (token[0] == 't') {   // (typed into the field that was clicked)
+        io.AddInputCharactersUTF8(token.c_str() + 1);
+    } else if (token[0] == 'w') {   // (waits so many milliseconds: for a server's answer)
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::clamp(std::atoi(token.c_str() + 1), 0, 60000)));
     }
 }
 // The Collection Style Launcher's window (`safehouse --collection`, collection/collection.h). With a fixture: the hidden
@@ -1184,6 +1252,7 @@ int collectionDesktop(cane::LauncherBackend& backend, const ui::fixtures::Option
             for (ImGuiInputEvent& e : GImGui->InputEventsQueue)
                 if (e.Type == ImGuiInputEventType_MousePos && e.MousePos.PosX != -FLT_MAX)
                     e.MousePos.PosX -= offsetX, e.MousePos.PosY -= offsetY;
+        ui::liftFinger();
         faceSwap.end();
         ImGui::NewFrame();
         ui::layoutEntries().clear();
@@ -1297,7 +1366,7 @@ bool screenshotOptions(const std::vector<std::string>& args, ui::fixtures::Optio
             while (list >> token) options.pointer.push_back(token);
         }
         else if (a == "--iso" && i + 1 < args.size()) options.iso = args[++i];
-        else if (a == "--drop-mod" && i + 1 < args.size()) options.dropMods.push_back(args[++i]);
+        else if ((a == "--drop-mod" || a == "--drop-save") && i + 1 < args.size()) options.dropMods.push_back(args[++i]);
         else if (a == "--language" && i + 1 < args.size()) options.language = args[++i];
         else if (a == "--delay" && i + 1 < args.size()) options.delay = std::atof(args[++i].c_str());
         else if (a == "--frame-rate" && i + 1 < args.size()) {
@@ -1435,6 +1504,7 @@ int main(int argc, char** argv) {
                 std::cout << cane::l10n::current() << "\n";
                 return 0;
             }
+            cane::l10n::moreText = ui::trophyTexts;
             if (early.size() == 1 && early[0] == "--l10n-check") return l10nCheck();
 #ifdef CANE_LAUNCHER_EDITOR
             // --loc-selftest: the translation tool's checks (launcher/editor/loc_core.h)
@@ -1481,6 +1551,21 @@ int main(int argc, char** argv) {
                 }
                 backend.installHackpack(source, cancel, log);
                 std::cout << "hackpack installed: " << backend.hackpackLicense() << "\n";
+                return 0;
+            }
+#endif
+            if (!cane::sly4Open() && (args[0] == "--install-sly4" || (args[0] == "--play" && args.size() >= 2 && args[1] == "sly4"))) {
+                if (!cane::sly4Asked()) throw std::runtime_error(cane::trf("%s is still in development", cane::game(GameId::Sly4).title));
+                throw std::runtime_error(std::string(cane::game(GameId::Sly4).title) + ": " + cane::tr("Not in this version"));
+            }
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+            if (args[0] == "--install-sly4") {
+                if (args.size() != 2) throw std::runtime_error("Usage: safehouse --install-sly4 SOURCE");
+                cane::sly4::installFromLauncher(backend, args[1], cancel, log);
+                return 0;
+            }
+            if (args[0] == "--play" && args.size() == 2 && args[1] == "sly4") {
+                cane::sly4::play(backend, cancel, log);
                 return 0;
             }
 #endif
@@ -1704,7 +1789,7 @@ int main(int argc, char** argv) {
                           << (install.target.empty() ? "" : " " + cane::utf8(install.target)) << "\n";
                 if (!install.reason.empty()) std::cout << "reason " << install.reason << "\n";
                 const auto release = up::fetchLatest();
-                const bool newer = up::compareVersions(release.version, build.version) > 0;
+                const bool newer = up::isUpgrade(release.version, build.version);
                 std::cout << "latest " << release.version << " " << release.tag << " " << release.date << "\n"
                           << (newer ? "newer" : "up to date") << ", " << up::daysBehind(build.date, release.date) << " days\n";
                 const auto package = up::packageFor(release, install);

@@ -2,6 +2,8 @@
 // Bentley's Hackpack installer: AES (128/256: ECB, CBC, CTR), AES-CMAC, and the PS3 key file.
 //
 // The installer includes public PS3 format constants and accepts command-line overrides for diagnostics.
+#include "../../ape-common/bytes.h"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -27,7 +29,6 @@
 
 namespace hp {
 
-using Bytes = std::vector<uint8_t>;
 using Block = std::array<uint8_t, 16>;
 
 // ---------------------------------------------------------------- AES

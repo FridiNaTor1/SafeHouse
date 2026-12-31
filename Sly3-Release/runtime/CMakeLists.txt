@@ -127,6 +127,34 @@ if(SLY_RUNTIME_WASM)
 endif()
 
 if(BUILD_TESTING)
+  # Standalone v1 GLSL source and package tests. No WAMR, driver or game data.
+  add_executable(sly3_shader_pack_tests tests/shader_packs_unittest.cpp)
+  target_compile_features(sly3_shader_pack_tests PRIVATE cxx_std_20)
+  target_include_directories(sly3_shader_pack_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../Libraries/include")
+  add_test(NAME sly3-shader-packs COMMAND sly3_shader_pack_tests)
+  # CPU-only live shader preferences, independent of the desktop renderer.
+  add_executable(sly3_shader_live_profile_tests tests/shader_live_profile_unittest.cpp)
+  target_compile_features(sly3_shader_live_profile_tests PRIVATE cxx_std_20)
+  target_include_directories(sly3_shader_live_profile_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../Libraries/include")
+  add_test(NAME sly3-shader-live-profile COMMAND sly3_shader_live_profile_tests)
+  if(WIN32 AND SLY_RUNTIME_BEHAVIOR)
+    # Private scene types are provided by the desktop renderer. The fixture
+    # itself is CPU only and needs neither disc data nor a graphics driver.
+    add_executable(sly3_shader_motion_tests tests/shader_motion_unittest.cpp)
+    target_compile_features(sly3_shader_motion_tests PRIVATE cxx_std_17)
+    target_compile_definitions(sly3_shader_motion_tests PRIVATE NOMINMAX)
+    target_include_directories(sly3_shader_motion_tests PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_SOURCE_DIR}/../../Libraries/include"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../platform")
+    add_test(NAME sly3-shader-motion COMMAND sly3_shader_motion_tests)
+    add_executable(sly3_shader_camera_tests tests/shader_camera_unittest.cpp)
+    target_compile_features(sly3_shader_camera_tests PRIVATE cxx_std_17)
+    target_compile_definitions(sly3_shader_camera_tests PRIVATE NOMINMAX)
+    target_include_directories(sly3_shader_camera_tests PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_SOURCE_DIR}/../../Libraries/include"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../platform")
+    add_test(NAME sly3-shader-camera COMMAND sly3_shader_camera_tests)
+  endif()
   if(SLY_RUNTIME_WASM AND SLY3_GUEST_PLATFORM STREQUAL "android")
     add_executable(sly3_android_probe tests/android_probe.c)
     target_link_libraries(sly3_android_probe PRIVATE sly3_wamr)

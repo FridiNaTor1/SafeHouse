@@ -64,6 +64,9 @@ bool FillGlad(std::string& error) {
     CANE_FILL(glBindBufferBase, true) CANE_FILL(glBindBufferRange, true) CANE_FILL(glMapBufferRange, true)
     CANE_FILL(glUnmapBuffer, true) CANE_FILL(glFenceSync, true) CANE_FILL(glClientWaitSync, true) CANE_FILL(glDeleteSync, true)
     CANE_FILL(glDrawElementsBaseVertex, true) CANE_FILL(glRenderbufferStorageMultisample, true) CANE_FILL(glBlitFramebuffer, true)
+    // ES 3.2 exposes this query under its desktop name. GLAD loads it
+    // only for GL 4.2+, so explicitly resolve it for Sly 3's sample mask.
+    CANE_FILL(glGetInternalformativ, false)
     CANE_FILL(glUniform1ui, true) CANE_FILL(glGenQueries, false) CANE_FILL(glBeginQuery, false) CANE_FILL(glEndQuery, false)
     CANE_FILL(glClearDepth, true) CANE_FILL(glGetQueryObjectui64v, false)
     // (GL 4.1 / ES 2.0: the near-clip check (nearclipcheck.cpp) clears with it. Left null, the OpenGL ES start crashed

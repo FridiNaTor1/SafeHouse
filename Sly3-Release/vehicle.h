@@ -10,7 +10,7 @@
 #include <memory>
 #include <vector>
 
-struct ALO; struct LO; struct XF; struct XP; struct SMA; struct SM;
+struct ALO; struct LO; struct XF; struct XP; struct SMA; struct SM; struct ASEG; struct ASEGA;
 struct CTRLPOS; struct LOXPATH; struct LOXMESH; struct SOE; struct XP; struct BSPREF;
 
 struct VEHICLEWHEEL
@@ -63,14 +63,22 @@ struct VEHICLERC3
     LO* region = nullptr; float nextShot = 0;             // +0x3E0 / +0x3E4
     float heat = 0; bool saturated = false;               // +0x404 / +0x408
     int tracked = 0;                                      // +0x414
+    ASEG* punch[2]{}; ASEGA* punching[2]{};               // +0x418..+0x424 (left / right bumpers)
     bool realign = true; glm::vec3 realignCurve{4, 0, 0.5f};    // +0x428 / +0x42C
     glm::vec3 steerSpeed{1, 0, 0}; cmm::LM steerLimits{0, 1};   // +0x440 / +0x450
+    // Count failed self-righting attempts at the same spot, even when the
+    // suspension briefly touches the track between attempts.
+    unsigned stalledHops = 0;
+    float retryPitUntil = 0.0f;
+    bool guidedReturn = false;
+    glm::vec3 returnVelocity{0.0f};
     bool trailOn = true; float trailStamp = 0;            // +0x458 / +0xC60
     std::vector<std::pair<glm::vec3, glm::mat3>> trail;   // +0x45C.. (newest first, 32)
     glm::mat3 jumpBasis{1.0f}; glm::vec3 jumpTarget{0};   // +0xC70 / +0xCA0
     LO* dust[4]{};                                        // the wheels' +0x50 (options 1810..1813; the truck's 1618..1621)
     int engineId = -1, revId = -1;                        // +0x3EC / +0x3F8 (options 1836 / 1837)
     CSndRef engine, rev; float load = 0; bool air = false;   // +0x3E8 / +0x3F4, +0x3F0, +0x3FC
+    void StopAudio();
     float jumpDuration = 0; glm::mat3 jumpStart{1.0f};   // +0xCB0; the basis at the jump's start (orig: +0xCB4 / +0xCC0 its angle / axis)
 };
 // Sly 3 class 0x51, the Ep2 dump truck (orig3 0x279DD8..0x27CBE0, game/dumptruck3.cpp): the RC car's sibling (the
@@ -135,6 +143,7 @@ int VehiclePickupKind(LO*);
 int VehiclePickupState(LO*);
 // Sly 3's RC car (game/rccar3.cpp)
 bool FIsRcCar3(const LO*);
+bool FDrivingMissionRcCar3(const LO*);
 void InitRcCar3(VEHICLE&);                               // orig3 0x203C18
 void PostLoadRcCar3(VEHICLE&);                           // orig3 0x203D88
 void SetRcCarMode3(VEHICLE&, int);                       // orig3 0x2075E8

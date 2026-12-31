@@ -1,0 +1,24 @@
+# First ride, USA. Jump over the moving arm after two strikes, land and hit seven more times.
+# Addresses in chase commands use the same canonical IDs as the PAL tape.
+after-warp 0
+waittask 3797 1 9150
+aim 69 975 2478 run CROSS@15+6,CROSS@34+6,CIRCLE@42+8,CIRCLE@56+8
+input 90 CIRCLE@0+8,CIRCLE@18+8
+wait 348
+aim 86 -4240 1990 run CROSS@0+6,CROSS@34+6
+chase 0x2F 70109 80 305 0 17000 run follow press=CIRCLE@0+5,CIRCLE@10+5,CIRCLE@20+5,CIRCLE@30+5,CIRCLE@40+5,CIRCLE@50+5
+aim 55 -5435 -191 run CROSS@0+5,CIRCLE@10+6,CIRCLE@22+5,CIRCLE@34+5,CIRCLE@46+5,LX=106@37+2,LY=3@37+2 strength=0.713
+wait 2
+aim 55 -5265 -1258 run CROSS@0+5,CIRCLE@10+6,CIRCLE@22+5,CIRCLE@34+5,CIRCLE@46+5 strength=0.674
+wait 18
+aim 55 -5105 -2160 walk CROSS@0+5,CIRCLE@10+6,CIRCLE@22+5,CIRCLE@34+5,CIRCLE@46+5 strength=0.578
+wait 62
+aim 74 -5532 -3698 run CROSS@0+5,CIRCLE@10+6,CIRCLE@22+5,CIRCLE@34+5,CIRCLE@46+5 strength=0.69
+aim 58 -4506 -4528 run CROSS@0+6,CIRCLE@10+6,CIRCLE@24+6,CIRCLE@39+6 strength=0.62
+aim 15 -4900 -4800 run CROSS@6+5 strength=0.697
+aim 48 -4888 -4830 run - strength=0.67825
+chase 0x2F 90781 65 36 0 17000 walk follow strength=0.32 press=SQUARE@2+5,SQUARE@17+5
+aim 55 -3910 -6125 run CROSS@0+6 strength=0.708
+chase 0x2F 90781 65 159 0 17000 walk follow strength=0.32 press=SQUARE@2+5,SQUARE@18+5,SQUARE@34+5,SQUARE@50+5,SQUARE@66+5,SQUARE@82+5,SQUARE@98+5,SQUARE@114+5,SQUARE@130+5,SQUARE@146+5
+chase 0x2F 70109 20 57 0 17000 run follow press=CROSS@0+7,CROSS@13+5,CIRCLE@21+6,CIRCLE@33+5,CIRCLE@46+5
+wait 70

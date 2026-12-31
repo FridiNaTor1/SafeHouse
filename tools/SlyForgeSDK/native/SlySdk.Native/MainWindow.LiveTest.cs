@@ -42,7 +42,7 @@ public partial class MainWindow
                 : null;
         else if (activeInstallation != null && !project!.Regions.Contains(activeInstallation.Region))
             reason = T("Kies op Start de game-editie van deze mod.", "Select the matching game edition on Start.");
-        if (LevelBoundTest) reason = GuestLevelTestHint;
+        if (LevelBoundTest) reason ??= BoundPlaytestHint;
         if (inspectorBusy) reason = T("Teststatus ophalen…", "Reading test status…");
         if (guestCancellation != null) reason = T("Bouwen…", "Building…");
         GuestReloadCaption.Text = test == null ? "Live test" :

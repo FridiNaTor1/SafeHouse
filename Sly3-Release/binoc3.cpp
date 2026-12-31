@@ -268,6 +268,17 @@ void CloseBinocPanel3(LO* ploActor)
 }
 
 int NBinocPanelState3(LO* ploActor) { return ploActor ? Win(ploActor).state : -1; }
+LO* PloBinocFrameOwner3(const LO* frame, bool& talking)
+{
+    for (const auto& [owner, w] : s_mpwin)
+        if (w.ploFrame == frame && w.state >= 0 && w.state <= 5 && owner)
+        {
+            talking = w.kind == 1;
+            return owner;
+        }
+    return nullptr;
+}
+
 void ShutBinocPanel3(LO* ploActor)
 {
     if (!ploActor) return;

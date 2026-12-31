@@ -1,0 +1,112 @@
+<Window x:Class="SlySdk.Native.LogicVehicleWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner" UseLayoutRounding="True"
+        AutomationProperties.AutomationId="logic-vehicle"
+        Background="{StaticResource WindowBackground}" Foreground="{StaticResource Text}">
+    <Window.Resources>
+        <Style x:Key="Heading" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,6,0,0"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <Border Background="{StaticResource Panel}" DockPanel.Dock="Bottom" Padding="16,10">
+            <StackPanel>
+                <ScrollViewer MaxHeight="64" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <TextBlock Name="Problem" Foreground="{StaticResource Failure}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                </ScrollViewer>
+                <WrapPanel HorizontalAlignment="Right">
+                    <Button Name="Cancel" IsCancel="True" Margin="0,3,7,0" Padding="12,7"/>
+                    <Button Name="Create" Style="{StaticResource Primary}" Margin="0,3,0,0" Padding="13,7" AutomationProperties.AutomationId="create-vehicle-copy"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+        <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Name="Page" Margin="18,15" MaxWidth="1140">
+                <DockPanel Margin="0,0,0,10">
+                    <Image Width="28" Height="26" Source="{StaticResource BrandMark}" Margin="0,0,10,0"/>
+                    <TextBlock Name="TitleText" Style="{StaticResource Heading}" FontSize="22"/>
+                </DockPanel>
+                <Grid Name="Columns">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.16*"/>
+                        <ColumnDefinition x:Name="Right" Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Border Style="{StaticResource Dock}" Padding="14">
+                        <StackPanel>
+                            <TextBlock Name="SourceTitle" Style="{StaticResource Heading}"/>
+                            <DockPanel Margin="0,9,0,0">
+                                <Button Name="ImportModel" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="9,5"/>
+                                <ComboBox Name="SourceModel" MinHeight="31" AutomationProperties.AutomationId="vehicle-source"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=SourceTitle}"/>
+                            </DockPanel>
+                            <TextBlock Name="SourceInfo" Style="{StaticResource Hint}"/>
+                            <Border Name="Stage" Background="{StaticResource Viewport}" Margin="0,10,0,0" Height="222"
+                                    BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6"
+                                    Focusable="True" Cursor="Hand" ClipToBounds="True">
+                                <Grid>
+                                    <Viewport3D Name="Preview" IsHitTestVisible="False" Margin="0,0,0,23">
+                                        <ModelVisual3D>
+                                            <ModelVisual3D.Content>
+                                                <Model3DGroup>
+                                                    <AmbientLight Color="#9297A7"/>
+                                                    <DirectionalLight Color="#FFECCB" Direction="1,-3,-2"/>
+                                                    <DirectionalLight Color="#91A8D9" Direction="-1,-1,2"/>
+                                                </Model3DGroup>
+                                            </ModelVisual3D.Content>
+                                        </ModelVisual3D>
+                                        <ModelVisual3D x:Name="Vehicle"/>
+                                    </Viewport3D>
+                                    <TextBlock Name="PreviewHint" TextWrapping="Wrap" VerticalAlignment="Bottom"
+                                               Margin="9,0,9,6" Foreground="{StaticResource Muted}" TextAlignment="Center"/>
+                                </Grid>
+                            </Border>
+                            <DockPanel Margin="0,10,0,0" Name="Placement">
+                                <Button Name="Turn" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="10,5"/>
+                                <ComboBox Name="Fit" MinHeight="30" AutomationProperties.AutomationId="vehicle-placement"/>
+                            </DockPanel>
+                            <TextBlock Name="FitHint" Style="{StaticResource Hint}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Name="ControlsPanel" Style="{StaticResource Dock}" Margin="12,0,0,0"
+                            Grid.Column="1" Padding="14">
+                        <StackPanel>
+                            <TextBlock Name="RigTitle" Style="{StaticResource Heading}"/>
+                            <ComboBox Name="Chassis" MinHeight="31" Margin="0,9,0,0" AutomationProperties.AutomationId="vehicle-chassis"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=RigTitle}"/>
+                            <DockPanel Margin="0,14,0,7">
+                                <Button Name="Defaults" DockPanel.Dock="Right" Padding="8,4"/>
+                                <TextBlock Name="TuningTitle" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <StackPanel Name="TuningPanel"/>
+                            <TextBlock Name="DriveHint" Style="{StaticResource Hint}"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <Border Style="{StaticResource Dock}" Padding="14,12" Margin="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Name="NameCaption" Style="{StaticResource Heading}"/>
+                        <DockPanel Margin="0,8,0,0">
+                            <Button Name="Browse" DockPanel.Dock="Right" Padding="9,5" Margin="6,0,0,0"/>
+                            <TextBox Name="ProjectName" MinHeight="32" Padding="7,5" VerticalContentAlignment="Center"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=NameCaption}"/>
+                        </DockPanel>
+                        <TextBlock Name="Destination" Style="{StaticResource Hint}"/>
+                        <TextBlock Name="NextStep" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource Good}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

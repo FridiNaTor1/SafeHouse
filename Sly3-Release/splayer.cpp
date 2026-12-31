@@ -22,6 +22,7 @@
 
 #include "hud.h"
 #include "sw.h"
+#include "clock.h"
 #include "sound.h"
 extern int g_iframeMain;  // (game.cpp: debug prints)
 
@@ -881,7 +882,7 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 orange.offset = glm::vec4(255.0f, 150.0f, 36.0f, st.offset.a);
                 g_hud.DrawSprite(el, orange);
             }
-            else g_hud.DrawSprite(el, st);
+            else g_hud.DrawSprite(el, st, g_hud.fWideEdgesObj && y.mask == 0);
             break;
         case SELEMK_Quad:
             // PAL language wheel: the five animated rows end at y=348.
@@ -890,6 +891,23 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             {
                 HUDSTATE logo = st;
                 logo.m[9] += 44.0f * UI_KY;
+                g_hud.DrawQuad(el, logo);
+            }
+            // The disc's logo lies on the pause wheel's two entries below the chosen
+            // one. It keeps its size where those stand above it too (a page of up to
+            // three entries goes round), and gives way where they are seen nowhere
+            // else and on the PC's own pages: two thirds of the size, on the same
+            // bottom edge, is clear.
+            else if (pso && pso->oid == 1056)   // (its only picture; another element on the PAL disc)
+            {
+                static float size = 0.0f;
+                const float to = FMenuLogoSmall3() ? 0.66f : 1.0f, d = 2.0f * g_clock.dtReal;
+                size = size ? std::clamp(to, size - d, size + d) : to;
+                HUDSTATE logo = st;
+                const float x = (el.x0 + el.x1) / 32.0f, y = std::max(el.y0, el.y1) / 16.0f;
+                logo.m[8] += (1.0f - size) * (st.m[0] * x + st.m[4] * y);
+                logo.m[9] += (1.0f - size) * (st.m[1] * x + st.m[5] * y);
+                for (int i : {0, 1, 4, 5}) logo.m[i] *= size;
                 g_hud.DrawQuad(el, logo);
             }
             else g_hud.DrawQuad(el, st);
@@ -1081,11 +1099,24 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 td.ptext = &text;
                 if (g_pfnTextDrawHook(td)) break;
             }
-            // Keep the five animated Test World wheel entries above the logo.
-            // Retain the native horizontal box and the disc's font and highlight.
-            const bool sandboxWheel = scriptText && el.n3 >= 815 && el.n3 <= 824 && sly3::FModTestWorld(psw);
-            float top = sandboxWheel ? .72f * yText - 14.f : yText;
-            float size = sandboxWheel ? .72f * el.ag3[0] : el.ag3[0];
+            float top = yText;
+            float size = el.ag3[0];
+            // The Grapple-Cam's four control hints share the lower left
+            // corner with a round charge indicator. Fit translated bindings
+            // inside that column, including the keyboard and mouse glyphs.
+            if (g_hud.oidObj == 6674 && !scriptText && el.ab3[0] == 0 &&
+                xText >= 0.f && xText < 100.f && yText > 250.f && sxText > 0.f && sy > 0.f)
+            {
+                const float room = 228.f - xText;
+                const float width = DxTextUi(*pfont, pfontIcons, text, size / 51.2f) * sxText;
+                if (width > room)
+                {
+                    const float oldSize = size;
+                    size *= room / width;
+                    top += (oldSize - size) * sy * .5f;
+                    fWrap = false;
+                }
+            }
             // Loot card 7331 is behind the actor and prize. Keep translated
             // names above the rule and the value clear of Murray's raised hand.
             if (scriptText && el.n3 == 849 && wBox > 0.f)

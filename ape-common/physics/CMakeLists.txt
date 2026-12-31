@@ -1,0 +1,11 @@
+add_library(ape-physics STATIC bphys_shapes.cpp bphys_collide.cpp bphys_world.cpp)
+target_include_directories(ape-physics PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(ape-physics PUBLIC cxx_std_20)
+if(MSVC)
+  target_compile_options(ape-physics PRIVATE /W3)
+else()
+  target_compile_options(ape-physics PRIVATE -Wall -Wextra)
+endif()
+
+add_library(ape-physics-native STATIC bphys_native.cpp)
+target_link_libraries(ape-physics-native PUBLIC ape-physics)

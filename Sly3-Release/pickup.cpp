@@ -5,6 +5,7 @@
 #include "vehicle_host.h"
 #include "worldaccess.h"
 #include "game/sly3.h"
+#include "game/ship3.h"
 #include "game/suck3.h"
 #include "worldglobals.h"
 
@@ -116,18 +117,18 @@ namespace
 
 // orig 0x00161798 / 0x001617E0: the coins (as shop.cpp's); setting them shows the counter (0x161868) (orig3: 0x1852E0, the same C in the Sly 3 decomp)
 int CCoins() { CRef r = RefGetProgress({"loot", "ccoin"}); return r.m_tagk == TAGK_S32 ? r.m_n : r.m_tagk == TAGK_F32 ? int(r.m_g) : 0; }
+// (orig3 0x185328 keeps the balance within 0..999999, whatever adds to it)
 void SetCoins(int n)
 {
     CRef r;
-    r.SetS32(n);
+    r.SetS32(std::clamp(n, 0, 999999));
     FSetProgress({"loot", "ccoin"}, r);
     ShowCoinCounter();
 }
-// orig: 0x001C67A0 (a coin counted). (The reference with the 100% card stays at 9999 after a coin: the progress value's
-// limit, not in 0x1C67A0 / 0x1617E0 themselves; natively kept here.)
+// orig3 0x1F7C78 (a coin counted: 0x1852E0 + 1 through 0x185328)
 void AddCoin()
 {
-    SetCoins(std::min(CCoins() + 1, 9999));
+    SetCoins(CCoins() + 1);
     if (std::getenv("SLY2N_PICKUPPRINT")) std::printf("pickup: coin credited, balance %d\n", CCoins());
 }
 
@@ -319,7 +320,12 @@ PICKUP& InitPickup(LO* plo)
 {
     PICKUP& p = s_mppickup[plo];
     p = PICKUP{};
-    if (FIsLoDerivedFrom(plo, S3CID(0x5C)))  // 0x1C6AB8
+    if (plo->Cid() == 0x6C)  // PAL 0x1F96F0 / USA 0x1F9278: floating repair and treasure crates
+    {
+        p.sCollect = 3000.0f;
+        p.g1A0 = 0.0f;
+    }
+    else if (FIsLoDerivedFrom(plo, S3CID(0x5C)))  // 0x1C6AB8
     {
         p.sRadius = 35.0f; p.sCollect = 35.0f; p.g1D0 = 500.0f; p.g1D4 = 250.0f; p.g1E4 = 0.6f; p.g1E0 = 0.6f; p.g1A0 = 0.75f;
     }
@@ -328,8 +334,11 @@ PICKUP& InitPickup(LO* plo)
         p.sRadius = 45.0f; p.sCollect = 75.0f; p.g1D0 = 250.0f; p.g1D4 = 50.0f; p.g1E4 = 0.2f; p.g1E0 = 0.65f; p.g1A0 = 0.25f;
         p.dtRestLow = 4.0f; p.dtRestHigh = 5.0f;
     }
-    else if (FIsLoDerivedFrom(plo, S3CID(0x5F)))  // 0x1C7E38
-        p.sCollect = 50.0f;
+    else if (plo->Cid() == 0x6B)  // 0x1F9130: the plane's ammo crate
+    {
+        p.sCollect = 450.0f;
+        p.g1A0 = 0.75f;
+    }
     else if (FIsLoDerivedFrom(plo, S3CID(0x5E)))  // 0x1C7648
     {
         p.sRadius = 35.0f; p.sCollect = 40.0f; p.g1D0 = 250.0f; p.g1D4 = 50.0f; p.g1E4 = 0.6f; p.g1E0 = 0.75f;
@@ -724,7 +733,7 @@ void SetOtherPickupState(LO* plo, PICKUP& p, int n)
             if (index >= 0 && index < 64)
             {
                 const int amount = int(g_disc.U32Elf(0x349070 + 12u * static_cast<uint32_t>(index)));
-                if (amount > 0) SetCoins(std::min(CCoins() + amount, 9999));
+                if (amount > 0) SetCoins(CCoins() + amount);
             }
             StartPickupPe(p.ppeCollect);  // orig3 +0x194
             if (p.ploCollect)
@@ -742,19 +751,25 @@ void SetOtherPickupState(LO* plo, PICKUP& p, int n)
     SetPickupStateBase(plo, p, n);
 }
 
-// orig: 0x001C5B20 (a player's touch: its record +0x15C {on, -, radius +0x164, the object +0x168}: within 300 of its
+// orig: 0x001C5B20 (a player's touch: its record +0x15C {on, -, radius +0x164, the object +0x168}: within range of its
 // centre, then inside its radius, or a sphere entry within the pickup's radius +0x1DC plus its own, or the sphere
 // against an entry's geometry (0x1A93C8); entries with bit 50 skipped)
 bool FPickupTouched(LO* plo, PICKUP& p, LO* pplayer)
 {
     if (!pplayer || !FCidDerivedFrom(pplayer->Cid(), S3CID(0x30))) return false;
+    // During deck combat the active player can be a crew member. Only
+    // the ship can receive a crate's slot-88 reward.
+    if (plo->Cid() == 0x6C && !FShip3(pplayer)) return false;
     ALO* pa = static_cast<ALO*>(pplayer);
     const glm::vec3 pos = PosAloCenter(static_cast<ALO*>(plo));
     if (FIsLoDerivedFrom(plo, S3CID(0x5B)) && sly3::FModVehicleTouchesCoin(g_psw, pplayer, pos, p.sCollect))
         return true;
     const glm::vec3 d = pos - PosAloCenter(pa);
     const float dd = glm::dot(d, d);
-    if (300.0f * 300.0f < dd) return false;  // D_002C0D7C
+    // Sly 3 uses MAX.S here (PAL 0x1F74E0, USA 0x1F7068). A ship or
+    // plane can touch its pickup well before its centre gets within 300.
+    const float range = std::max(300.0f, p.sCollect);
+    if (range * range < dd) return false;
     const float rPlayer = 0.0f;               // (+0x164: 0 for the players seen)
     if (dd < rPlayer * rPlayer) return true;
     for (const SOE& e : pa->asoe)
@@ -1413,6 +1428,29 @@ void ResetCluePlacement(LO* plo, LO* pproxy)
     p->pproxy = pproxy;
     p->fWritten = false;
     SetPickupState(plo, 0);
+    // 0x1F9188: each placement rolls the amount read by TakePickupPlane3.
+    // EOPID 976 overrides the default interval (h_dogfight sets both ends to 1000).
+    if (plo->Cid() == 0x6B)
+    {
+        const float lo = std::bit_cast<float>(plo->U32Field3(0, 0x1A0, std::bit_cast<uint32_t>(50.0f)));
+        const float hi = std::bit_cast<float>(plo->U32Field3(0, 0x1A4, std::bit_cast<uint32_t>(150.0f)));
+        const int rounds = static_cast<int>(lo == hi ? lo : GRandInRange(lo, hi));
+        plo->SetField3(0, 0x1A8, static_cast<uint32_t>(rounds));
+    }
+}
+
+// The sea crate inherits slot 31 from the base pickup (PAL 0x1F6C10).
+// Its row may have been collected and returned to the pool on an earlier pass.
+void ResetSeaCratePlacement(LO* plo, LO* pproxy)
+{
+    if (plo->Cid() != 0x6C) return;
+    PICKUP* p = Ppickup(plo);
+    if (!p) p = &InitPickup(plo);
+    p->pproxy = pproxy;
+    p->ploCollector = nullptr;
+    p->fWritten = false;
+    p->tCollect = FLT_MAX;
+    SetPickupState(plo, 0);
 }
 
 // orig: 0x001C7EA8: the inherited 0x1CB5D0 resets an installed physics pose
@@ -1484,6 +1522,8 @@ NATIVEFN(0x1C68F0, SetPickupStateVt);
 NATIVEFN(0x1C77E8, SetPickupStateVt);
 NATIVEFN(0x1C7EE8, SetPickupStateVt);
 NATIVEFN(0x1C7E68, ResetCluePlacement);
+NATIVEFN3(0x1F9188, ResetCluePlacement);  // Ammo slot 31. The inferred Sly 2 pair scores below the dispatch threshold.
+NATIVEFN3(0x1F6798, ResetSeaCratePlacement);
 NATIVEFN(0x1C7EA8, DetachCluePlacement);
 
 // orig: 0x001C4F60 (the post-load: the child 0x12 out, the sparkle's links (TODO), then the state +0x158; the update
@@ -1520,4 +1560,4 @@ int IlootIndexOfPickup(LO* plo)
     return p && p->iloot >= 0 && p->iloot < static_cast<int>(p->aloot.size()) ? p->aloot[p->iloot].index : -1;
 }
 
-void AddCoins3(int n) { SetCoins(std::clamp(CCoins() + n, 0, 9999)); }   // (orig3 0x185328(G, 0x1852E0(G) + n): ship3.cpp)
+void AddCoins3(int n) { SetCoins(CCoins() + n); }   // (orig3 0x185328(G, 0x1852E0(G) + n): ship3.cpp)

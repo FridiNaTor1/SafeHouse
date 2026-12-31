@@ -28,6 +28,7 @@ internal sealed record GuestModuleReport(
     {
         private ReadOnlySpan<byte> remaining = bytes;
         internal bool Empty => remaining.IsEmpty;
+        internal int Left => remaining.Length;
 
         internal ReadOnlySpan<byte> Take(int length)
         {
@@ -72,6 +73,43 @@ internal sealed record GuestModuleReport(
             var args = new string[Number(32)];
             for (int i = 0; i < args.Length; i++) args[i] = Scalar();
             return $"({string.Join(", ", args)}) -> {(Number(1) == 1 ? Scalar() : "void")}";
+        }
+    }
+
+    // Called after the standalone ABI validator, which enforces mutually
+    // exclusive versioned sections. Review the same data the renderer uses.
+    internal static void CheckShaderPipeline(byte[] module, GuestLibrary.Info info)
+    {
+        var file = new Reader(module);
+        file.Take(8);
+        bool shaders = false, images = false;
+        int profiles = 0;
+        while (!file.Empty) {
+            int kind = file.Byte();
+            int size = file.Number(8 * 1024 * 1024);
+            var data = new Reader(file.Take(size));
+            if (kind!=0) continue;
+            var key = data.Take(data.Number(128));
+            if (key.StartsWith("slyforge.images."u8)) {
+                Require(key.SequenceEqual("slyforge.images.1"u8) && !images && profiles == 1,
+                    "images require a preceding v2 section with one shader profile and no earlier images");
+                GuestShaderImages.ValidatePayload(data.Take(data.Left));
+                images = true;
+                continue;
+            }
+            if (!key.StartsWith("slyforge.shaders."u8)) continue;
+            bool pipeline = key.SequenceEqual("slyforge.shaders.2"u8);
+            Require(!shaders && (pipeline || key.SequenceEqual("slyforge.shaders.1"u8)),
+                "duplicate or unsupported shader section");
+            shaders = true;
+            // Legacy v1 readers allowed 64 KiB of JSON plus the section name.
+            // Keep these modules readable without enlarging the writer's cap.
+            Require(!data.Empty && (pipeline ? size : data.Left) <= GuestShaders.MaxSectionBytes,
+                "invalid shader section size");
+            if (!pipeline) continue;
+            Require(info.Id==GuestShaders.Id && info.Kind=="hud" && info.Permissions.Contains("world.read"),
+                "Shader pipelines require shader-engine, HUD and world.read.");
+            profiles = GuestShaderPipeline.ValidatePack(data.Take(data.Left));
         }
     }
 

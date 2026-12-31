@@ -120,12 +120,16 @@ public partial class ModelBuilderWindow
         bool empty = parts.Length == 0;
         bool mounts = AttachmentFields.Visibility == Visibility.Visible;
         InspectorEmpty.Visibility = part is null && !mounts && (!IsDoorPreview || empty) ? Visibility.Visible : Visibility.Collapsed;
-        EmptyPartTitle.Text = empty ? T("Nog geen onderdelen", "No parts yet") : T("Geen onderdeel gekozen", "No part selected");
+        EmptyPartTitle.Text = empty ? T("Kies je eerste vorm", "Choose your first shape") : T("Geen onderdeel gekozen", "No part selected");
         EmptyPartHelp.Text = empty
-            ? T("Begin met een vorm of kies een model uit de bibliotheek.", "Start with a shape or choose a model from the library.")
+            ? T("De vorm verschijnt in het midden van het werkvlak.", "The shape appears at the center of the grid.")
             : T("Kies een onderdeel links of klik erop in de 3D-weergave.", "Choose a part in the list or click it in the 3D view.");
-        SelectOrCreatePart.Content = empty ? T("Blok toevoegen", "Add box") : T("Kies eerste onderdeel", "Select first part");
-        BrowseModelParts.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        StarterShapes.Columns = empty ? 2 : 1;
+        FirstWedge.Visibility = FirstCylinder.Visibility = FirstPlane.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        var selectFirst = T("Kies eerste onderdeel", "Select first part");
+        AutomationProperties.SetName(SelectOrCreatePart, empty ? T("Blok", "Box") : selectFirst);
+        SelectOrCreatePart.ToolTip = empty ? AddBox.ToolTip : selectFirst;
+        BrowseModelParts.Visibility = empty && ReadLibrary != null ? Visibility.Visible : Visibility.Collapsed;
         CreateJetpack.Visibility = empty && !localPreview ? Visibility.Visible : Visibility.Collapsed;
         AttachmentList.Visibility = RemoveAttachment.Visibility = attachmentPoints.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         MotionControls.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
@@ -147,7 +151,7 @@ public partial class ModelBuilderWindow
         var current = ActiveInspectorTab;
         if (parts.Length == 0)
         {
-            AddPrimitive(AddBox, e);
+            AddPrimitive(sender, e);
             if (SelectedPart is not null) SelectInspectorTab(current, e);
         }
         else PartList.SelectedIndex = 0;

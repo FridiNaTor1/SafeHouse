@@ -12,10 +12,11 @@ internal static class GuestLevelParts
 {
     internal const string Permission = "level.patch";
     internal const int MaxCount = 16;
-    internal const int MaxBytes = 8 * 1024 * 1024;
-    private const int PlacementBytes = 10 * 1024 * 1024;
+    // A transform change replaces the entire extracted object group. Keep
+    // the same bounds as Studio and runtime/level_parts.h for one edition.
+    private const int MaxBytes = 64 * 1024 * 1024;
     private const int TableBytes = 256 * 1024;
-    internal const int MaxTotalBytes = 12 * 1024 * 1024;
+    internal const int MaxTotalBytes = 256 * 1024 * 1024;
     private const string Root = "editor/native-worlds/";
     internal sealed record Part(int Record, string Index, string Fnv64, string Path, int Format);
 
@@ -27,12 +28,21 @@ internal static class GuestLevelParts
 
     internal static bool IsLevelFile(string name) => IsObjectFile(name) || IsTable(name);
 
-    internal static int FileLimit(string name, IEnumerable<string>? names)
+    internal static int FileLimit(string name) => IsTable(name) ? TableBytes : MaxBytes;
+
+    // Check the uncompressed length before allocating a ZIP entry or installed
+    // file. The same check applies to in-memory editor snapshots.
+    internal static void CheckSize(string name, long length, int remaining)
     {
-        if (IsTable(name)) return TableBytes;
-        int split = name.LastIndexOf("/World/", StringComparison.Ordinal);
-        return split >= 0 && names?.Contains(name[..split] + "/World/Groups.bin", StringComparer.Ordinal) == true
-            ? PlacementBytes : MaxBytes;
+        if (length < 2)
+            throw new InvalidDataException($"Truncated level part ({length} {(length == 1 ? "byte" : "bytes")}, minimum 2 bytes): {name}");
+        if (length > FileLimit(name))
+            throw new InvalidDataException(IsTable(name)
+                ? $"Group table exceeds {TableBytes / 1024} KiB ({length} bytes): {name}"
+                : $"Object file exceeds {MaxBytes / (1024 * 1024)} MiB ({length} bytes): {name}");
+        if (length > remaining)
+            throw new InvalidDataException($"Level data exceeds {MaxTotalBytes / (1024 * 1024)} MiB " +
+                $"({MaxTotalBytes - remaining + length} bytes with this {length}-byte file): {name}");
     }
 
     private static int I16(byte[] data, int index) => BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(index));
@@ -104,9 +114,9 @@ internal static class GuestLevelParts
                 Require(world.Count() == 2, "A shared placement requires exactly one Objects.bin and one Groups.bin per edited level.");
             foreach (var part in world)
             {
-                var bytes = files["files/" + part.Path];
-                int limit = part == table ? TableBytes : table == null ? MaxBytes : PlacementBytes;
-                Require(bytes.Length >= 2 && bytes.Length <= Math.Min(remaining, limit), $"Invalid level part size: {part.Path}");
+                string name = "files/" + part.Path;
+                var bytes = files[name];
+                CheckSize(name, bytes.Length, remaining);
                 remaining -= bytes.Length;
                 if (part != table)
                     Require(I16(bytes, 0) >= 0 && I16(bytes, 0) <= (bytes.Length - 2) / 13, $"Invalid Objects.bin count: {part.Path}");
@@ -123,8 +133,12 @@ internal static class GuestLevelParts
     internal static Part[] Parse(JsonObject doc, string[] regions)
     {
         if (!doc.TryGetPropertyValue("levelParts", out var value)) return [];
-        if (regions.Length != 1 || value is not JsonArray { Count: >= 1 and <= MaxCount } array)
-            throw new InvalidDataException("Level edits require one region and 1 to 16 level parts.");
+        if (regions.Length != 1)
+            throw new InvalidDataException("This reviewer supports level edits for one region. Use the current Studio for a combined PAL and USA package.");
+        if (value is not JsonArray array)
+            throw new InvalidDataException("Expected a levelParts array for the selected region.");
+        if (array.Count is < 1 or > MaxCount)
+            throw new InvalidDataException($"Expected 1 to {MaxCount} level parts, found {array.Count}.");
         var result = new List<Part>(array.Count);
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var node in array)
@@ -159,7 +173,7 @@ internal static class GuestLevelParts
         var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         var parts = new List<Part>();
         string? region = null;
-        int total = 0;
+        int remaining = MaxTotalBytes;
         if (project.Entries.Any(item => item.Key.StartsWith("files/Worlds/", StringComparison.OrdinalIgnoreCase)
             || item.Key.Equals("data/NativeWorldEdits.json", StringComparison.OrdinalIgnoreCase)
                 && item.Value.Length != 0 && JsonNode.Parse(item.Value) is not JsonArray { Count: 0 }))
@@ -199,8 +213,10 @@ internal static class GuestLevelParts
                 string relative = name[folder.Length..];
                 if (!IsLevelFile(relative) || !files.TryAdd(relative, bytes))
                     throw new InvalidDataException($"Unexpected or duplicate level file: {name}");
-                if (files.Count > MaxCount || (total += bytes.Length) > MaxTotalBytes)
-                    throw new InvalidDataException("A C++ mod supports at most 16 level parts and 12 MiB of level data.");
+                if (files.Count > MaxCount)
+                    throw new InvalidDataException($"Expected at most {MaxCount} level parts, found {files.Count}.");
+                CheckSize(relative, bytes.Length, remaining);
+                remaining -= bytes.Length;
                 parts.Add(new(record, Text(source, "path"), Text(source, "fnv64").ToLowerInvariant(), relative["files/".Length..], 3));
             }
         }

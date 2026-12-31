@@ -1502,8 +1502,8 @@ void DrawPcCarmCrosshair()
     constexpr float z = 0.9995f;
     g_hud.DrawRing(c.x, c.y, r + 1.5f, r - w - 1.5f, 1.0f, rgbaDark, z - 1e-4f);
     g_hud.DrawRing(c.x, c.y, r, r - w, 1.0f, rgba, z);
-    // four ticks out of the ring (the width of a canvas pixel of height corrected as DrawRing does: 480 / 448)
-    const float kx = 448.0f / 480.0f;
+    // four ticks out of the ring (their width corrected as DrawRing does)
+    const float kx = 480.0f / 448.0f;
     const float g0 = r + 3.0f, g1 = r + 9.0f;
     const glm::vec2 adir[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     for (const glm::vec2& d : adir)
@@ -1679,6 +1679,8 @@ int NPcCharDrawOverride(const ALO* palo)
     if (s_pup.ploPlayer && FLoInParentChain(palo, s_pup.ploPlayer)) return s_fBeside ? -1 : 0;
     return -1;
 }
+
+void RequestPcSceneRebuild() { s_fSceneRebuild = true; }
 
 bool FPcCharTakeSceneRebuild()
 {

@@ -23,9 +23,12 @@
             <Setter Property="Margin" Value="3"/>
         </Style>
         <Style x:Key="OverviewFactValue" TargetType="TextBlock">
-            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         </Style>
+        <DataTemplate x:Key="OverviewActionText">
+            <TextBlock Text="{Binding}" TextAlignment="Center" TextWrapping="Wrap"/>
+        </DataTemplate>
         <DataTemplate x:Key="OverviewWrappedFact">
             <Grid Margin="0,1">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -57,7 +60,7 @@
                 </StackPanel>
             </Border>
         </Border>
-    <ScrollViewer IsTabStop="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="OverviewScroll" IsTabStop="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <Grid Margin="4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -92,7 +95,7 @@
                                 <Border Style="{StaticResource OverviewChip}">
                                     <StackPanel Orientation="Horizontal">
                                         <Path Style="{StaticResource Glyph}" Data="{StaticResource FolderIcon}" Width="13" Height="13" Margin="0,0,5,0"/>
-                                        <TextBlock x:Name="ProjectFile" MaxWidth="340" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="ProjectFile" MaxWidth="340" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource OverviewChip}">
@@ -106,11 +109,27 @@
                     </Grid>
                 </Grid>
             </Border>
-            <WrapPanel x:Name="DevelopmentStrip" Margin="0,0,0,8" Visibility="Collapsed"/>
+            <Border x:Name="NextStepPanel" Visibility="Collapsed" Margin="3,0,3,5" Padding="12,9,10,9"
+                    BorderBrush="{StaticResource AccentHover}" BorderThickness="3,0,0,0" CornerRadius="3">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#25283F" Offset="0"/>
+                        <GradientStop Color="#161F32" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+                <StackPanel>
+                    <TextBlock x:Name="NextHeading" FontWeight="SemiBold" Foreground="{StaticResource AccentHover}"
+                               TextWrapping="Wrap" AutomationProperties.AutomationId="ProjectStepHeading"/>
+                    <TextBlock x:Name="NextDetail" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="NextLinks" Margin="0,5,0,0" TextWrapping="Wrap" FontWeight="SemiBold"
+                               AutomationProperties.AutomationId="ProjectStepLinks"/>
+                </StackPanel>
+            </Border>
+            <WrapPanel x:Name="DevelopmentStrip" Margin="3,0,3,2" Visibility="Collapsed"/>
                     <Border x:Name="ModulePanel" Style="{StaticResource OverviewPanel}">
                         <DockPanel>
                             <Border DockPanel.Dock="Top" Style="{StaticResource Heading}">
-                                <TextBlock x:Name="ModuleHeading" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="ModuleHeading" FontWeight="SemiBold" TextWrapping="Wrap"/>
                             </Border>
                             <ItemsControl x:Name="ModuleCards" Margin="3">
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate>
@@ -118,7 +137,7 @@
                                 </ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate><DataTemplate>
                                     <Button Style="{StaticResource OverviewCard}" Tag="{Binding Action}" Click="SendAction" IsEnabled="{Binding Enabled}"
-                                            AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Subtitle}">
+                                            AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Subtitle}" ToolTipService.ShowOnDisabled="True">
                                         <DockPanel>
                                             <Path DockPanel.Dock="Left" Style="{StaticResource Glyph}" Data="{Binding Icon}" Stroke="#C7A7FF"
                                                   Width="24" Height="24" Margin="0,0,8,0"/>
@@ -141,6 +160,8 @@
                                 <TextBlock x:Name="BuildTarget" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,3" Visibility="Collapsed"/>
                                 <TextBlock x:Name="BuildPayload" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,4" Visibility="Collapsed"/>
                                 <TextBlock x:Name="BuildSource" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,4" Visibility="Collapsed"/>
+                                <TextBlock x:Name="PlayHint" Foreground="{StaticResource AccentHover}" TextWrapping="Wrap" Margin="0,0,0,4"
+                                           Visibility="Collapsed" AutomationProperties.AutomationId="OverviewPlayHint"/>
                                 <TextBlock x:Name="BuildIssue" Foreground="{StaticResource Failure}" TextWrapping="Wrap" Margin="0,0,0,4" Visibility="Collapsed"/>
                                 <DockPanel Margin="0,2,0,4">
                                     <Border x:Name="ValidationDot" DockPanel.Dock="Left" Width="8" Height="8" CornerRadius="4"
@@ -153,9 +174,9 @@
                                     <TextBlock x:Name="PackageFile" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
                                 </DockPanel>
                                 <WrapPanel x:Name="BuildActions" Margin="0,8,0,0">
-                                    <Button x:Name="ValidateAction" Tag="validate" Click="SendAction" Margin="0,0,4,0"/>
-                                    <Button x:Name="PlaytestAction" Tag="playtest" Click="SendAction" Margin="0,0,4,0"/>
-                                    <Button x:Name="ExportAction" Tag="export" Click="SendAction" Style="{StaticResource Primary}" Margin="0,0,4,0"/>
+                                    <Button x:Name="ValidateAction" Tag="validate" Click="SendAction" Margin="0,0,5,4" ContentTemplate="{StaticResource OverviewActionText}"/>
+                                    <Button x:Name="PlaytestAction" Tag="playtest" Click="SendAction" Margin="0,0,5,4" ContentTemplate="{StaticResource OverviewActionText}"/>
+                                    <Button x:Name="ExportAction" Tag="export" Click="SendAction" Style="{StaticResource Primary}" Margin="0,0,5,4" ContentTemplate="{StaticResource OverviewActionText}"/>
                                 </WrapPanel>
                             </StackPanel>
                         </DockPanel>
@@ -164,7 +185,7 @@
                 <StackPanel x:Name="OverviewInspector" Grid.Column="1">
                     <Border Style="{StaticResource OverviewPanel}">
                         <DockPanel>
-                            <Border DockPanel.Dock="Top" Style="{StaticResource Heading}"><TextBlock x:Name="InspectorHeading" FontWeight="SemiBold"/></Border>
+                            <Border DockPanel.Dock="Top" Style="{StaticResource Heading}"><TextBlock x:Name="InspectorHeading" FontWeight="SemiBold" TextWrapping="Wrap"/></Border>
                             <StackPanel Margin="8,5,8,7">
                                 <Border x:Name="ProjectCoverFrame" Height="82" Background="{StaticResource Input}"
                                         BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Margin="0,1,0,6" Visibility="Collapsed">
@@ -172,13 +193,13 @@
                                 </Border>
                                 <ItemsControl x:Name="ProjectFacts" ItemTemplate="{StaticResource OverviewWrappedFact}"/>
                                 <TextBlock x:Name="ProjectDescription" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,7,0,0"/>
-                                <Button x:Name="MetadataAction" Tag="metadata" Click="SendAction" HorizontalAlignment="Stretch" Margin="0,7,0,0"/>
+                                <Button x:Name="MetadataAction" Tag="metadata" Click="SendAction" HorizontalAlignment="Stretch" Margin="0,7,0,0" ContentTemplate="{StaticResource OverviewActionText}"/>
                             </StackPanel>
                         </DockPanel>
                     </Border>
                     <Border Style="{StaticResource OverviewPanel}">
                         <DockPanel>
-                            <Border DockPanel.Dock="Top" Style="{StaticResource Heading}"><TextBlock x:Name="StatisticsHeading" FontWeight="SemiBold"/></Border>
+                            <Border DockPanel.Dock="Top" Style="{StaticResource Heading}"><TextBlock x:Name="StatisticsHeading" FontWeight="SemiBold" TextWrapping="Wrap"/></Border>
                             <ItemsControl x:Name="StatisticsFacts" ItemTemplate="{StaticResource OverviewFact}" Margin="8,5,8,7"/>
                         </DockPanel>
                     </Border>

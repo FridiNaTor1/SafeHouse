@@ -113,8 +113,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64, runner: ubuntu-22.04, appimagetool: 46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1 }
-          - { arch: aarch64, runner: ubuntu-22.04-arm, appimagetool: 04f45ea45b5aa07bb2b071aed9dbf7a5185d3953b11b47358c1311f11ea94a96 }
+          # (Sly 4 is in development: the launcher offers it only with SAFEHOUSE_SLY4=1. It builds without any game file.)
+          - { arch: x86_64, runner: ubuntu-22.04, sly4: 'ON', appimagetool: 46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm, sly4: 'OFF', appimagetool: 04f45ea45b5aa07bb2b071aed9dbf7a5185d3953b11b47358c1311f11ea94a96 }
     timeout-minutes: 120
     env:
       SAFEHOUSE_VERSION: ${{ needs.version.outputs.version }}
@@ -129,7 +130,7 @@ jobs:
       - name: Build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache file desktop-file-utils libgl1-mesa-dev mesa-vulkan-drivers libxrandr-dev libxinerama-dev \
+          sudo apt-get install -y ninja-build ccache file desktop-file-utils libgl1-mesa-dev libgl1-mesa-dri xvfb xauth mesa-vulkan-drivers libxrandr-dev libxinerama-dev \
             libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols nasm glslang-tools
           # (glslang-tools: Sly 2's Vulkan renderer compiles its SPIR-V at build time; without it Sly 2 builds OpenGL-only)
           # SDL2 is built from source (Ubuntu 22.04's is too old for FAudio). Without these headers it builds with no
@@ -156,7 +157,7 @@ jobs:
       - name: Configure (as the local Ubuntu 22.04 packaging build, plus the tests)
         run: >-
           cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCANE_LTO=OFF -DCANE_BUILD_SLY2=ON -DCANE_BUILD_SLY3=ON -DCANE_BUILD_BENTLEY=ON
-          -DBUILD_TESTING=ON -DGLFW_BUILD_WAYLAND=ON -DGLFW_BUILD_X11=ON -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg"
+          -DCANE_BUILD_SLY4=${{ matrix.sly4 }} -DBUILD_TESTING=ON -DGLFW_BUILD_WAYLAND=ON -DGLFW_BUILD_X11=ON -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg"
           -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DSAFEHOUSE_VERSION="$SAFEHOUSE_VERSION" -DSAFEHOUSE_BUILD_DATE="$SAFEHOUSE_BUILD_DATE" -DCANE_GIT_HASH="$CANE_GIT_HASH"
       - name: Build
@@ -170,7 +171,10 @@ jobs:
             grep -Eq "^#define $d 1" "$cfg" || { echo "::error::SDL was built without $d ($cfg)"; exit 1; }
           done
       - name: Tests
-        run: ctest --test-dir build/linux --output-on-failure --timeout 600
+        run: |
+          ctest --test-dir build/linux --output-on-failure --timeout 600 -E '^mobile-mods$'
+          # Give just the compact launcher test a virtual display so it exercises touch and gamepad input.
+          xvfb-run -a ctest --test-dir build/linux --output-on-failure --no-tests=error --timeout 600 -R '^mobile-mods$'
       - name: Package (AppImage and tar.gz)
         run: |
           set -euo pipefail
@@ -509,6 +513,16 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           submodules: true   # Sly1/ (the Sly 1 game, cmake/sly1.cmake)
+      - name: Check Android converter memory limits and movie streams
+        run: |
+          set -eu
+          "$JAVA_HOME_21_X64/bin/javac" --release 17 -d "$RUNNER_TEMP" \
+            android/app/src/main/java/org/safehouse/android/ConversionBudget.java scripts/android/ConversionBudgetTest.java
+          "$JAVA_HOME_21_X64/bin/java" -cp "$RUNNER_TEMP" org.safehouse.android.ConversionBudgetTest
+          for game in Sly2-Release Sly3-Release; do
+            c++ -std=c++20 -pthread -I"$game" scripts/android/test_conversion.cpp -o "$RUNNER_TEMP/test-conversion"
+            "$RUNNER_TEMP/test-conversion"
+          done
       - name: glslang (Sly 2's Vulkan SPIR-V)
         run: sudo apt-get update && sudo apt-get install -y glslang-tools
       # (build-package.py builds Sly 2 and Sly 3 into the one APK and checks the APK has every library and both game

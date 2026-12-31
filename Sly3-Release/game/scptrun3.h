@@ -373,6 +373,7 @@ struct RUN3
     void* ploPending = nullptr;  // +0x4C   run by FinishRunPending 0x226700 each step until it passes) and its actor
     void* pasega = nullptr;      // +0x54 the ASEG handle 0x16 waits on
     SCPT3* pscptWait = nullptr;  // +0x58 the script 0x17 started with the wait flag (stopped by RetireRun)
+    uint64_t cStopsWait = 0;    // stop count of the script invocation awaited by 0x17
     bool f17Last = false;        // (native, without 0x17's wait: that 0x17 was the last command the run executed)
     bool f17WaitNow = false;     // (native: the run came back to that 0x17 at its end to wait for the script)
     int icmd17 = -1;             // (native: that 0x17)
@@ -411,6 +412,8 @@ struct SCPT3
     std::string name;
     std::vector<SCPTCMD3> acmd;      // +0x40 / +0x44
     uint32_t grf = 0;                // +0x3C (0x200: real time; 0x2: set while it runs)
+    uint64_t cStops = 0;             // the same pooled SCPT can be started again before a waiter polls
+    bool fStopping = false;
     bool fRunning = false;           // +0x60 bit 0
     bool fF2 = false;                // +0x60 bit 1
     void* ploStarter = nullptr;      // +0x58

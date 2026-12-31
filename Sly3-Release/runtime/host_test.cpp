@@ -1,4 +1,5 @@
 #include "host.h"
+#include "player_events.h"
 #include "held_ability.h"
 #include "work_budget.h"
 #include <cstdio>
@@ -317,6 +318,41 @@ int main()
     CHECK(another.getEntityState(first, 0, entity) == Status::Stale && entity.oid == 99);
     CHECK(another.getEntityState(first, a, entity) == Status::Ok);
     CHECK(entity.flags == 1 && !entity.oid && !entity.cid && entity.position.z == 6);
+    {
+        using E = PlayerEvents;
+        static_assert(sizeof(EntityState) == 36 && E::Available == 8u && E::Pulses == 0xff0u);
+        E window{true};
+        window.observe(0, E::Death);
+        CHECK(window.flags(20) == E::Available && !window.flags(0));
+        window.observe(20, E::Jump | E::Land);
+        window.observe(20, E::WaterEnter | E::Hit | 0x80000000u);
+        window.observe(20, E::Hit);
+        const auto snapshot = window.finish(true);
+        const auto pulses = E::Jump | E::Land | E::WaterEnter | E::Hit;
+        CHECK(snapshot.flags(20) == (E::Available | pulses) && snapshot.flags(21) == E::Available);
+        CHECK(!window.flags(20));
+        window.observe(20, E::Burn);
+        CHECK(!window.finish(true).flags(20));
+        window = {true};
+        window.observe(20, E::Burn);
+        CHECK(!window.finish(false).flags(20) && !window.flags(20));
+        window = {true};
+        window.observe(21, E::Hit);
+        window.observe(20, E::Death | E::Drown);
+        CHECK(window.flags(21) == E::Available && window.flags(20) == (E::Available | E::Death | E::Drown));
+        CHECK(another.samplePlayerState(20, {24,52,pulses,{4,5,6},{}}) == Status::Ok);
+        CHECK(another.getEntityState(first, a, entity) == Status::Ok && entity.flags == 1);
+        CHECK(another.samplePlayerState(20, {24,52,snapshot.flags(20) | 0x80000000u,{4,5,6},{}}) == Status::Ok);
+        const auto observed = 1u | E::Available | pulses;
+        CHECK(another.getEntityState(first, a, entity) == Status::Ok && entity.flags == observed);
+        CHECK(another.getEntityState(second, b, entity) == Status::Ok && entity.flags == observed);
+        entity.flags = 0;
+        CHECK(another.getEntityState(playerOnly, restricted, entity) == Status::Denied && !entity.flags);
+        CHECK(another.getEntityState(second, a, entity) == Status::Stale && !entity.flags);
+        CHECK(another.endFrame() == Status::Ok && another.beginFrame() == Status::Ok);
+        CHECK(another.getEntityState(first, a, entity) == Status::Ok && entity.flags == 1);
+        std::puts("player event coalescing, controls, pause, independent reads, grants and expiry passed");
+    }
     CHECK(another.samplePlayerState(20, {24,52,EntityState::HasVelocity,{6,7,8},{-1.25f,0,9}}) == Status::Ok);
     CHECK(another.getEntityState(first, a, entity) == Status::Ok);
     CHECK(entity.flags == 5 && entity.oid == 24 && entity.cid == 52);

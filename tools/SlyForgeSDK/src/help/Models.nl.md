@@ -1,16 +1,34 @@
 # Modellen, personages en voertuigen
 
-De native Windows-versie van Sly SDK opent zelfstandige glTF 2.0-bestanden (`.glb`). Je bekijkt geometrie, UV's en albedo in de assetbibliotheek en plaatst modellen in een bewerkbare projectscène. De SDK bewaart de GLB en zijn plaatsing in je `.slyn`. Voor een nieuw speelbaar personage, voertuig of object in Sly 3 is een afzonderlijke koppeling met de SafeHouse-runtime nodig.
+SlyForge Studio voor Windows opent zelfstandige glTF 2.0-bestanden (`.glb`). Je bekijkt geometrie, UV's en albedo in de assetbibliotheek en plaatst modellen in een bewerkbare projectscène. De SDK bewaart de GLB en zijn plaatsing in je `.slyn`. Voor een nieuw speelbaar personage, voertuig of object in Sly 3 is een afzonderlijke koppeling met de SafeHouse-runtime nodig.
+
+## Bouw een blok en controleer de afmetingen
+
+1. Open **Modelbouwer** vanuit dit hoofdstuk. Een nieuw model begint leeg. Voeg een blok toe en selecteer het. Vul in de Inspector de afmetingen in meters in.
+2. Breng het model in beeld. Draai eromheen om alle zijden te bekijken. Verander één afmeting en controleer met **Ctrl+Z** of je de oude waarde terugkrijgt.
+3. Bewaar je model in een project. Sla het project op, open het opnieuw en controleer de afmetingen. Zo weet je dat de wijziging bewaard is.
+
+**Voor een speeltest** — Open een ondersteund voertuig- of objectvoorbeeld en bewerk het gekoppelde model. Een losse GLB in de projectscène heeft nog geen spelkoppeling. [Kies een voorbeeld en test de bediening](./GameSamples.nl.md).
 
 ## Een pose, animatie of materiaal bewerken
 
-**Start → Animatiestudio** opent Orbit, een oefenlamp met beweegbare delen. Selecteer voor je eigen model een GLB in **Assets** en kies **Tools → Model- en animatiestudio**. Controleer de bestandsnaam en clip. Je kunt in de studio ook een GLB openen.
+Open **Animatiestudio** en kies een bron. Gebruik een GLB uit je project of kies een personage of object uit gekoppelde gamegegevens. Om sleutelframes te bewerken kies je een model met een skelet en een clip. Controleer de bestandsnaam en clip voor je begint. Een statisch model kun je ook zonder animatiespoor bekijken.
 
 1. Kopieer de clip om het origineel te behouden. Kies een gewricht in de 3D-weergave of zoek links op naam. Draai de camera met de rechtermuisknop en zoom met het wiel.
 2. Kies een tijdstip op de tijdlijn. Kies lokale positie, rotatie of schaal. Wijzig de drie assen en werk het sleutelframe bij. Sleep een ruitje om het tijdstip te veranderen. Speel de clip in een lus om de tussenliggende poses te controleren.
 3. Pas de basiskleur aan via het materiaal. Draai de wijziging terug als meerdere onderdelen hetzelfde materiaal gebruiken. Exporteer een aparte GLB of bewaar het model in je project en sla het project op.
 
-Een opgeslagen clip heeft afspeellogica in de mod nodig. De editor koppelt de clip niet automatisch aan een bestaande spelanimatie.
+Voor een losse GLB regel je zelf wanneer de clip afspeelt. Kies voor het vervangen van een bestaande spelanimatie de bron uit je eigen spelgegevens.
+
+## Een bestaande animatie vervangen
+
+1. Kies **Animatiestudio → Spelpersonages → Alle animaties…**. Zoek op personage, level of ASEG-nummer. Controleer de spelversie, het level en de outfit. Voor losse objecten gebruik je **Losse objecten**. Sommige brongegevens zijn alleen te bekijken.
+2. Open een gekoppelde clip en pauzeer op de gewenste tijd. Sleep een gewricht in de 3D-weergave. Met **Vrij** beweeg je parallel aan het scherm. **X**, **Y** en **Z** beperken de verplaatsing tot één as. Kies **Draai · R** om de botlengte te behouden. Sleep bijvoorbeeld de elleboog om de schouder te draaien. De onderarm en hand volgen. Alleen de schouder krijgt een rotatiesleutel. Dit vereist twee direct verbonden botten. Druk opnieuw op **R** voor vrij slepen. Met **Auto-key** leg je de wijziging vast zodra je loslaat. Zonder Auto-key bekijk je eerst de pose en druk je op **I** om de sleutel te plaatsen.
+3. **Bereik** staat op **1 sleutel**. Kies bijvoorbeeld **±200 ms** voor een vloeiendere beweging. De wijziging is het grootst op de gele lijn en loopt aan beide kanten af tot nul. Dat werkt alleen op vloeiende sporen. **Ctrl+Z** herstelt het hele gebaar. Controleer vóór en na de bewerking hoe de beweging overgaat in de omliggende poses.
+4. Met **Ctrl+S** bewaar je je werk als `.slyn`. Open dit project later opnieuw met dezelfde spelgegevens. **Ctrl+Shift+S** maakt een nieuwe projectkopie in deze editor.
+5. Met **Ctrl+E** exporteer je de huidige clip als `.sly3mod`. Met **Ctrl+Shift+E** bundel je 2 tot 64 clips van één personage. Controleer welke edities en welke versie van Motion Overlay het pakket nodig heeft. Open het bestand in SafeHouse via **Mods**, bekijk de inhoud en kies zelf of je de mod inschakelt. Speel de situatie die de originele animatie gebruikt.
+
+De duur, de botstructuur en de koppeling aan het personage moeten behouden blijven. De editor toont de reden wanneer export niet beschikbaar is. Houd het bij maximaal 512 gewijzigde sporen en 16.384 sleutels per clip. Schakel het pakket uit om de oorspronkelijke beweging terug te krijgen.
 
 ## Begin met de havendemo
 
@@ -42,7 +60,7 @@ Kies **Bewaar in project** om de bewerkbare onderdelen en de GLB samen te beware
 
 ## Bouw een bestuurbare auto
 
-1. Kies **Nieuwe mod → Eigen bestuurbaar voertuig**. Open **Model bewerken** in het projectoverzicht. De Canal Coupe heeft een open interieur met twee stoelen en afzonderlijke carrosseriedelen.
+1. Kies **Ctrl+N → Alle sjablonen → Voertuigen → Eigen bestuurbaar voertuig**. Open **Model bewerken** in het projectoverzicht. De Canal Coupe heeft een open interieur met twee stoelen en afzonderlijke carrosseriedelen. Voor een eigen C++-project zonder voertuig kies je **Project → Nieuwe C++-mod** of **Ctrl+N → C++-mod**.
 2. Gebruik voor een eigen model `chassis`, `wheel_front_left`, `wheel_front_right`, `wheel_rear_left` en `wheel_rear_right`. Plaats elk wiel rond zijn as en schakel **Behoud onderdelen en draaipunten** in. Rechtsklik op de GLB in **Assets** en kies **Maak bestuurbaar voertuig**. De game gebruikt de afmetingen van de GLB in meters voor de deelschaal, wielbasis en carrosseriebotsing.
 3. Maak bij **Koppelpunten** een zitpunt `driver_seat` en interactiepunt `driver_entry` naast de bestuurdersdeur. Koppel de bestuurdersdeur in **Deuranimatie** aan `left_door_hinge`. Plaats optioneel `driver_handle` op de deurklink. Plaats `driver_left_grip` en `driver_right_grip` als interactiepunten op het stuur, aan de linker- en rechterhand van de zittende Sly. Geef de koplampen de punten `headlight_left` en `headlight_right`, met lokaal +Z naar voren. Stel rijgedrag, volgcamera, koplampen, zinken en schade in bij **Voertuiginstellingen**.
 4. Open **Testwereld**. Druk tijdens het rondlopen standaard **L3 + R3** voor het voertuigmenu en bevestig met **Kruis**. Bij de bestuurdersdeur toont de game de knop voor instappen. Tijdens het rijden toont de game de knop voor uitstappen. Het icoon volgt de ingestelde invoer en de tekst volgt de speltaal. **F5** kan het project ook in een origineel speelbaar level testen.

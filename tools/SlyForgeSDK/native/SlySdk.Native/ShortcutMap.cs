@@ -12,7 +12,7 @@ internal sealed class ShortcutMap
 {
     internal static readonly IReadOnlyList<ShellShortcut> Commands = Array.AsReadOnly<ShellShortcut>(
     [
-        new("new", "Ctrl+N", "Nieuwe mod", "New mod", "project"),
+        new("new", "Ctrl+N", "Nieuw project", "New project", "project"),
         new("open", "Ctrl+O", "Project of pakket openen", "Open project or package", "project"),
         new("save", "Ctrl+S", "Opslaan", "Save", "project"),
         new("buildGuest", "Ctrl+Shift+B", "C++-mod bouwen", "Build C++ mod", "project"),

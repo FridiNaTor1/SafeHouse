@@ -43,6 +43,7 @@ struct INTERACT
     float s20 = 0.0f;              // +0x20 its distance / the description's parameter (kind 0)
     int f24 = 0;                   // +0x24 (kind 3: against the curve's direction)
     int n28 = -1;                  // +0x28 (kind 3: the lean, -1 / 0 / 1)
+    float vRail = 0.0f;            // Sly 3 +0x2C, signed speed along the rail
     int hfdk = -1;                 // +0x2C (0x1940B0: Sly 1's HFDK, -1 none, 0 match, 1 left, 2 right, 3 stand)
     float tHfdk = 0.0f;            // +0x30
     int n34 = 0;                   // +0x34

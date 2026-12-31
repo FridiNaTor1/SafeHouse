@@ -7,24 +7,43 @@ namespace SlySdk.Native;
 
 public partial class MainWindow
 {
-    partial void OpenBlenderWorkspace()
+    partial void OpenBlenderWorkspace() => ShowModelStudio(SelectedStudioModel(), false);
+
+    // A project in the background is not a request to open its sample model.
+    private BlenderStudioWindow.Draft? SelectedStudioModel()
+    {
+        if (current != "assets" || project == null ||
+            AssetTiles.SelectedItem is not BrowserItem { FromProject:true, Usage:null } item ||
+            !item.Value.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || LinkedTile(item) ||
+            !project.Entries.TryGetValue(item.Value, out var data)) return null;
+        var name = Path.GetFileNameWithoutExtension(item.Value);
+        return BlenderStudioWindow.Draft.Model(name, data, project.Entries.GetValueOrDefault(ModelBuilderSourcePath(item.Value)));
+    }
+
+    private void OpenJetpackStudio() => ShowJetpackStudio(create: true);
+    private void EditJetpackStudio() => ShowJetpackStudio(create: false);
+    private void ShowJetpackStudio(bool create)
+    {
+        if (guestCancellation != null || playtestRunning)
+        {
+            LogBuild(T("Rond je build of speltest af om het model te bewerken.",
+                "Finish the current build or playtest before editing the model."), OutputLevel.Warning);
+            return;
+        }
+        PauseRigPlayback();
+        Try(() =>
+        {
+            if (!create && project is { } opened && IsGuestProject && JetpackProject.Read(opened) is { } recipe)
+                ShowModelStudio(new(JetpackProject.Source(opened), recipe, JetpackProject.BuilderDocument(opened), Jetpack: true), true);
+            else ShowModelStudio(BlenderStudioWindow.Starter(), false);
+        });
+    }
+
+    private void ShowModelStudio(BlenderStudioWindow.Draft? start, bool existing)
     {
         if (platformDeveloperMode) throw new InvalidOperationException(T(
             "Sluit de platformeditor om een model te bewerken.","Exit the platform editor to edit a model."));
         var previous = project;
-        bool existing = IsGuestProject && JetpackProject.Read(previous!) != null;
-        BlenderStudioWindow.Draft? start = null;
-        if (existing)
-            start = new(JetpackProject.Source(previous!),JetpackProject.Read(previous!)!, JetpackProject.BuilderDocument(previous!));
-        else if (current == "assets" && previous != null &&
-            AssetTiles.SelectedItem is BrowserItem { FromProject:true, Usage:null } item &&
-            item.Value.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) && !LinkedTile(item) &&
-            previous.Entries.TryGetValue(item.Value,out var data))
-        {
-            var name = Path.GetFileNameWithoutExtension(item.Value);
-            start = new(data, new JetpackRecipe { Name = name[..Math.Min(name.Length,48)], Flames = false },
-                previous.Entries.GetValueOrDefault(ModelBuilderSourcePath(item.Value)));
-        }
 
         // Resolve the local reference only if requested. No reference geometry is
         // ever passed to the Blender worker, saved to the project or exported.
@@ -38,6 +57,7 @@ public partial class MainWindow
 
         bool SaveDesign(BlenderStudioWindow owner,BlenderStudioWindow.Draft draft,bool copy)
         {
+            if (!draft.Jetpack || draft.Glb.Length == 0) return false;
             if (project != previous) throw new InvalidOperationException(T("Het geopende project is gewijzigd.","The open project changed."));
             if (existing && !copy)
             {
@@ -83,7 +103,9 @@ public partial class MainWindow
                 "Model Studio", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
                 return false;
             var target = FreeModelAsset(draft.Recipe.Name);
-            added = StoreModelEdit(new BrowserItem(draft.Recipe.Name,target,FromProject:true),draft.Glb);
+            var source = draft.EditableSource() is { } document
+                ? (document with { ArtifactSha256 = ArtifactHash(draft.Glb) }).Encode() : null;
+            added = StoreModelEdit(new BrowserItem(draft.Recipe.Name,target,FromProject:true),draft.Glb,source);
             UpdateTree();
             Log(T($"Model toegevoegd · {added} · Bewaar met Ctrl+S.",
                 $"Model added · {added} · Press Ctrl+S to save."));
@@ -92,7 +114,7 @@ public partial class MainWindow
 
         var editor = new BlenderStudioWindow(this,settings.Language == "en",start,existing,
             CreateSurfaceBrush,Place,SaveDesign,previous == null || existing ? null : StoreAsset);
-        if (editor.ShowDialog() != true) return;
+        if (MainWindow.WithAssistant(editor) != true) return;
         if (added != null) ShowEditedMesh(added,false);
         if (editor.PlaytestRequested)
             Dispatcher.BeginInvoke(new Action(() => StartPlaytest(testWorld:true)));

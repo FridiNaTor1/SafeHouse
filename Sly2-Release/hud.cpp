@@ -667,7 +667,7 @@ void CHud::DrawRing(float cx, float cy, float rOuter, float rInner, float u, glm
     if (u <= 0.0f) return;
     if (m_abatch.empty() || m_abatch.back().mode != m_mode || m_fBreakBatch)
         { m_abatch.push_back({m_mode, m_atri.size(), 0, m_aline.size(), 0}); m_fBreakBatch = false; }
-    const float kx = 448.0f / 480.0f;   // (a canvas pixel is 480 / 448 as wide as high)
+    const float kx = 480.0f / 448.0f;   // (a canvas pixel is 448 / 480 as wide as high: 640 x 448 on a 4:3 picture)
     const int cseg = std::max(2, int(std::ceil(64.0f * u)));
     auto pt = [&](float a, float r) { return glm::vec2(cx + std::sin(a) * r * kx, cy - std::cos(a) * r); };
     for (int i = 0; i < cseg; ++i)
@@ -823,6 +823,15 @@ void CHud::ShiftSince(const MARK& mark, float dx)
     for (size_t i = mark.cline; i < m_aline.size(); ++i) m_aline[i].pos.x += dx;
     for (size_t i = mark.cquad; i < m_aquad.size(); ++i)
         for (VTX& v : m_aquad[i].av) v.pos.x += dx;
+}
+
+void CHud::TransformSince(const MARK& mark, float s, glm::vec2 pivot, glm::vec2 d)
+{
+    auto f = [&](VTX& v) { v.pos = pivot + (v.pos - pivot) * s + d; };
+    for (size_t i = mark.ctri; i < m_atri.size(); ++i) f(m_atri[i]);
+    for (size_t i = mark.cline; i < m_aline.size(); ++i) f(m_aline[i]);
+    for (size_t i = mark.cquad; i < m_aquad.size(); ++i)
+        for (VTX& v : m_aquad[i].av) f(v);
 }
 
 void CHud::Fade(glm::vec4 rgba)

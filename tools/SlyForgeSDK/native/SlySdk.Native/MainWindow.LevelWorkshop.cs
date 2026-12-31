@@ -50,7 +50,9 @@ public partial class MainWindow
                 "Connect game data and verify the 3D editor installation."), OutputLevel.Warning);
             return;
         }
-        if (activeWorld != null && WorldLiveTab.IsEnabled) ShowNativeWorldTab();
+        // Opening the workshop is not a request to change the current camera.
+        if (activeWorld != null && WorldLiveTab.IsEnabled && (!LiveWorldVisible || nativeWorldSession == null))
+            ShowNativeWorldTab();
         if (workshop != null) { workshop.Activate(); return; }
         var w = workshop = new LevelWorkshop { Owner = this, FontSize = FontSize };
         w.Height = Math.Clamp(SystemParameters.WorkArea.Height - 40, w.MinHeight, w.Height);
@@ -93,7 +95,11 @@ public partial class MainWindow
         };
         w.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && !workshopBusy) w.Close();
+            if (ShortcutAction(e) == "playtest")
+            {
+                if (!e.IsRepeat) PlayWorkshop(w);
+            }
+            else if (e.Key == Key.Escape && !workshopBusy) w.Close();
             else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F) { w.Query.Focus(); w.Query.SelectAll(); }
             else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S && !workshopBusy) Run("save");
             else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Z or Key.Y &&
@@ -119,9 +125,34 @@ public partial class MainWindow
     private NativeWorldSession? CurrentWorkshop() => workshopSession is { Ready:true } session &&
         session == nativeWorldSession && session.Scene.Snapshot == workshopGraph && !session.Stop.IsCancellationRequested ? session : null;
 
+    private string? WorkshopPlayBlocker(LevelWorkshop w)
+    {
+        if (workshopBusy || savingNativeWorld || preparingEditorPlay || playtestRunning)
+            return T("Wacht tot de huidige bewerking klaar is.", "Wait for the current operation to finish.");
+        if (w.Levels.SelectedItem is not WorldChoice row || row.World != activeWorld || CurrentWorkshop() is not { } currentView ||
+            currentView.World != row.World || !LiveWorldVisible || current != "worlds")
+            return T("Open het gekozen level eerst in 3D.", "Open the selected level in 3D first.");
+        if (PlayableEditor != currentView)
+            return T("Dit project gebruikt een eigen testwereld. Start de test in Studio.",
+                "This project has its own test world. Start it from Studio.");
+        return GameToolbarButton.IsEnabled ? null : GameToolbarButton.ToolTip as string ?? MissingPlaytestRuntime;
+    }
+
+    private void PlayWorkshop(LevelWorkshop w)
+    {
+        if (w != workshop || !w.IsVisible) return;
+        if (WorkshopPlayBlocker(w) is { } problem)
+        {
+            w.Status.Foreground = (Brush)FindResource("Warning");
+            w.Status.Text = problem;
+            return;
+        }
+        Run("playtest");
+    }
+
     private void RefreshWorkshop()
     {
-        if (workshop is not { } w || workshopBusy) return;
+        if (workshop is not { } w || workshopBusy || (preparingEditorPlay && !w.IsVisible)) return;
         var session = nativeWorldSession;
         var graph = session?.Scene.Snapshot;
         var selection = graph != null && session!.Scene.Selection?.Epoch == graph.Epoch ? session.Scene.Selection : null;
@@ -173,6 +204,9 @@ public partial class MainWindow
                 Tool(w.FileTools,"environment",T("Water en licht…","Water and lighting…"),()=>EditEnvironment(w));
                 Tool(w.FileTools,"save",T("Opslaan","Save"),()=>Run("save"),true);
                 Tool(w.FileTools,"export",T("Exporteer…","Export…"),()=>Run("world-edit-export"));
+                var play = Tool(w.FileTools,"play",T("Spelen","Play"),()=>PlayWorkshop(w));
+                play.Style = (Style)FindResource("PlaytestAction");
+                ToolTipService.SetShowOnDisabled(play,true);
                 w.Status.Foreground=(Brush)FindResource("Muted");
                 w.Status.Text=T("Dubbelklik om een object in 3D te centreren.","Double-click to frame an object in 3D.");
             }
@@ -186,11 +220,24 @@ public partial class MainWindow
         else if (selectionChanged) SyncWorkshopSelection();
         if (selectionChanged) DrawWorkshopProperties(w);
         foreach (var b in w.FileTools.Children.OfType<Button>())
+        {
+            if (b.Tag is "play")
+            {
+                var key = ShortcutKey("playtest");
+                var blocker = WorkshopPlayBlocker(w);
+                b.Content = T($"Spelen ({key})", $"Play ({key})");
+                AutomationProperties.SetAcceleratorKey(b,key);
+                b.ToolTip = blocker ?? T("Test dit level met je SafeHouse-besturing. Shift+F5 brengt je terug.",
+                    "Play this level with your SafeHouse controls. Shift+F5 takes you back.");
+                b.IsEnabled = graph != null && blocker == null;
+                continue;
+            }
             b.IsEnabled = graph!=null && !savingNativeWorld && b.Tag switch
             {
                 "undo"=>selection?.Details?.Undo==true, "redo"=>selection?.Details?.Redo==true,
                 "environment"=>CanEditEnvironment, "export"=>WorldEditBuild.IsEnabled, _=>true
             };
+        }
     }
 
     private void FilterWorkshop()

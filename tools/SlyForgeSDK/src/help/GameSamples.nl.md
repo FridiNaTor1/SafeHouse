@@ -2,7 +2,7 @@
 
 ## Begin met een werkend project
 
-Open **Spelvoorbeelden → C++-mods** en kies Canal Coupe, Canal Taxi of Survey Jetpack. Studio maakt een bewerkbare kopie voor je spelregio. Geef je eigen uitgave een eigen mod-ID. Met hetzelfde ID kan je pakket als update van de voorbeeldmod worden behandeld.
+Kies **Project → Spelvoorbeelden → C++-mods**. Selecteer een beschikbaar voorbeeld, zoals Canal Coupe, Canal Taxi of Survey Jetpack. De bewerkbare kopie behoudt de pakket-ID en de vermelde edities. Een pakket met dezelfde ID kan als update worden behandeld. Voor een aparte mod-ID begin je via **Project → Modvoorbeelden** met de bron **Zelfstandig · PAL + USA**.
 
 
 Kies **Project → Spelvoorbeelden → C++-objecten** en klik op **Project maken**. Elk voorbeeld krijgt een eigen map met een .slyn, broncode en een bewerkbaar model. Krijg je alleen de .slyn, open die dan en kies waar SlyForge een nieuwe bronmap mag maken. Bewaar wijzigingen in de SDK voordat je het project deelt.

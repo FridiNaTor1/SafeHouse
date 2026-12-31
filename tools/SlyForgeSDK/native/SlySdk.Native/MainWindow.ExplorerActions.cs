@@ -21,6 +21,7 @@ public partial class MainWindow
     private string? PinProject => projectPath is { Length: >0 } path
         ? GuestWorkspace.Hash(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToUpperInvariant())) : null;
     private HashSet<string> explorerPinned = new(StringComparer.Ordinal);
+    private readonly Button explorerContext = new();
 
     private void ReadExplorerPins()
     {
@@ -33,8 +34,19 @@ public partial class MainWindow
     {
         if (row.Header is ExplorerEntry header && ExplorerFile(row) is { } path)
         {
+            if (project?.Entries.TryGetValue(path, out var data) == true)
+            {
+                string size = data.Length switch
+                {
+                    >= 1024 * 1024 => $"{data.Length / 1048576d:0.#} MiB",
+                    >= 1024 => $"{data.Length / 1024d:0.#} KiB",
+                    _ => $"{data.Length} B"
+                };
+                if (detail == "" && row.Tag is ExplorerAsset) detail = size;
+                row.ToolTip = $"{row.ToolTip}\n{size}";
+            }
             row.Header=header with { Pinned=explorerPinned.Contains(path), Detail=detail };
-            row.Padding=new Thickness(3,2,2,2);
+            row.Padding=new Thickness(4,3,3,3);
         }
     }
 
@@ -77,18 +89,72 @@ public partial class MainWindow
         return candidates.FirstOrDefault(project.Entries.ContainsKey);
     }
 
+    private void InstallExplorerFooter()
+    {
+        explorerContext.Style = (Style)FindResource("ExplorerTool");
+        explorerContext.Content = new System.Windows.Shapes.Path
+        {
+            Style = (Style)FindResource("Glyph"), Data = (Geometry)FindResource("ExplorerDotsIcon"),
+            StrokeThickness = 3, Width = 16, Height = 5
+        };
+        DockPanel.SetDock(explorerContext, Dock.Right);
+        ((DockPanel)ExplorerFooter.Child).Children.Insert(0, explorerContext);
+        explorerContext.Click += (_, _) => Try(() =>
+        {
+            if (ProjectTree.SelectedItem is not TreeViewItem node || !node.IsVisible) return;
+            var menu = node.ContextMenu ?? new ContextMenu();
+            if (node.ContextMenu == null)
+            {
+                if (ExplorerFile(node) is { } path) AddExplorerFileActions(menu, path, node.Tag is string);
+                else AddExplorerActions(menu, node);
+            }
+            if (!menu.HasItems) return;
+            var target = menu.PlacementTarget;
+            var placement = menu.Placement;
+            menu.PlacementTarget = explorerContext;
+            menu.Placement = PlacementMode.Top;
+            menu.Closed += RestorePlacement;
+            menu.IsOpen = true;
+            void RestorePlacement(object sender, RoutedEventArgs e)
+            {
+                menu.Closed -= RestorePlacement;
+                menu.PlacementTarget = target;
+                menu.Placement = placement;
+            }
+        });
+    }
+
     private void UpdateExplorerFooter()
     {
         ExplorerFooter.Visibility=Visibility.Collapsed;
-        if (ProjectTree.SelectedItem is not TreeViewItem node || ExplorerFile(node) is not { } path ||
-            !InExplorerScope(node) || ExplorerResults.Visibility==Visibility.Visible) return;
+        if (ProjectTree.SelectedItem is not TreeViewItem node || !InExplorerScope(node) ||
+            ExplorerResults.Visibility == Visibility.Visible || IsLiveExplorerNode(node)) return;
+        explorerContext.ToolTip = T("Acties voor selectie", "Selection actions") + " · Shift+F10";
+        AutomationProperties.SetName(explorerContext, (string)explorerContext.ToolTip);
+        if (ExplorerFile(node) is not { } path)
+        {
+            if (node.Header is not ExplorerEntry header) return;
+            ExplorerPin.Visibility = ExplorerCompanion.Visibility = Visibility.Collapsed;
+            ExplorerSelectionPath.Text = node.Tag switch
+            {
+                "overview" when project != null => $"{project.Author} · v{project.Version}",
+                SafeHouseInstallations.World world => $"{world.Record:D2} · {world.Code}",
+                SceneItem instance => instance.Asset,
+                _ when node.HasItems => header.Label + " · " + node.Items.Count,
+                _ => header.Label
+            };
+            ExplorerSelectionPath.ToolTip = node.ToolTip ?? header.Label;
+            ExplorerFooter.Visibility = Visibility.Visible;
+            return;
+        }
         ExplorerFooter.Visibility=Visibility.Visible;
+        ExplorerPin.Visibility=Visibility.Visible;
         var pinned=explorerPinned.Contains(path);
         string label=path.StartsWith("files/",StringComparison.Ordinal) ? Path.GetFileName(path) :
             path.StartsWith(SdkHeaders.Prefix, StringComparison.Ordinal) ? path[SdkHeaders.Prefix.Length..] : path;
         ExplorerSelectionPath.Text=path==project?.Cover ? T("Modafbeelding","Mod cover") : label;
         ExplorerSelectionPath.ToolTip=path;
-        ExplorerPin.ToolTip=PinText(path);
+        ExplorerPin.ToolTip=PinText(path) + T(" · Spatie", " · Space");
         AutomationProperties.SetName(ExplorerPin, PinText(path));
         ExplorerPinGlyph.Stroke=(Brush)FindResource(pinned ? "Warning" : "Muted");
         var pair=CompanionPath(path);
@@ -109,10 +175,26 @@ public partial class MainWindow
 
     private void ExplorerTreeKeys(object sender,KeyEventArgs e)
     {
-        if (ProjectTree.SelectedItem is not TreeViewItem node) return;
+        if (sender != ProjectTree || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) return;
+        if (ProjectTree.SelectedItem is not TreeViewItem node || !node.IsVisible)
+        {
+            if (e.Key is Key.Down or Key.Up or Key.Home)
+            {
+                FocusExplorerSelection();
+                e.Handled = true;
+            }
+            return;
+        }
+        if (IsLiveExplorerNode(node)) return;
+        if (Keyboard.Modifiers == ModifierKeys.None && MoveExplorerSelection(node, e.Key))
+        {
+            e.Handled = true;
+            return;
+        }
         if (Keyboard.Modifiers==ModifierKeys.None && e.Key==Key.Enter)
         {
             e.Handled=true;
+            if (e.IsRepeat) return;
             if(node.Tag==null) node.IsExpanded=!node.IsExpanded;
             else NavigateExplorer(node);
         }
@@ -121,12 +203,20 @@ public partial class MainWindow
             e.Handled=true;
             Try(()=>Clipboard.SetText(path));
         }
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Space && ExplorerFile(node) is { } pin)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) ToggleExplorerPin(pin);
+        }
     }
 
     private void OpenExplorerTools(object sender,RoutedEventArgs e)
     {
+        if (ShaderExplorerOnly) { ShowShaderExplorerMenu(ExplorerOverflow); return; }
         var menu=new ContextMenu { PlacementTarget=ExplorerOverflow,Placement=PlacementMode.Bottom };
         AddExplorerAction(menu, ShortcutTip("Alle gereedschappen…   Ctrl+K", "All tools…   Ctrl+K"), "SearchIcon", FindWorkspaceCommand);
+        AddExplorerAction(menu,"Shader Studio", "LightIcon", () => Run("shader-studio"));
+        AddExplorerAction(menu,"Blender / VFX", "MeshIcon", () => Run("blender-studio"));
         AddExplorerAction(menu,T("Startprojecten…","Starter projects…"),"ObjectsIcon",()=>OpenExplorerPalette(PaletteArea.Starters));
         menu.Items.Add(new Separator());
         if (project!=null)
@@ -223,6 +313,7 @@ public partial class MainWindow
     private void AddExplorerShortcuts(ContextMenu menu,string path,bool source)
     {
         AddExplorerAction(menu,PinText(path),"ExplorerPinIcon",()=>ToggleExplorerPin(path));
+        if (menu.Items[^1] is MenuItem pin) pin.InputGestureText = T("Spatie", "Space");
         if (!source || !IsGuestProject) return;
         if (GuestWorkspace.Source(path) || SdkHeaders.Is(path) || path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             AddExplorerAction(menu,T("Zoek symbool in dit bestand…","Find symbol in this file…"),"SearchIcon",() => {

@@ -118,12 +118,9 @@ int CClueNeeded() { return 30; }
 // elements: the episode's levels), and for each one counts the bits of its afClue leaf's 32-bit word. The levels
 // are the world records sharing the current record's key but for its last element. (Ep1's vault is in an interior,
 // world 4, while its bottles are saved under the hub's level: counting only the current level gave 0.)
-int CClueCollected()
+int CClueOfEpisode(const std::vector<uint16_t>& anCur)
 {
     const auto& awrec = AwrecWorlds();
-    const int i = g_transition.iwrecCur;
-    if (i < 0 || i >= static_cast<int>(awrec.size()) || awrec[i].an.empty()) return 0;
-    const std::vector<uint16_t>& anCur = awrec[i].an;
     const int16_t symClue = static_cast<int16_t>(NSymProgress("afClue"));
     std::vector<std::vector<uint16_t>> aanDone;
     int c = 0;
@@ -132,28 +129,17 @@ int CClueCollected()
         if (w.an.size() != anCur.size() || !std::equal(anCur.begin(), anCur.end() - 1, w.an.begin())) continue;
         if (std::find(aanDone.begin(), aanDone.end(), w.an) != aanDone.end()) continue;
         aanDone.push_back(w.an);
-#ifdef __SWITCH__
-        // (the Switch: one key built per level, its last element set to each bit: the HUD's counter and the markers ask
-        // every frame)
         std::vector<int16_t> akey(w.an.begin(), w.an.end());
         akey.push_back(symClue);
-        akey.push_back(0);
-        for (int n = 0; n < 32; ++n)
-        {
-            akey.back() = static_cast<int16_t>(n);
-            if (FRef(RefGetProgressKey(akey))) ++c;
-        }
-#else
-        for (int n = 0; n < 32; ++n)
-        {
-            std::vector<int16_t> akey(w.an.begin(), w.an.end());
-            akey.push_back(symClue);
-            akey.push_back(static_cast<int16_t>(n));
-            if (FRef(RefGetProgressKey(akey))) ++c;
-        }
-#endif
+        c += CProgressBits(akey, 32);
     }
     return c;
+}
+int CClueCollected()
+{
+    const auto& awrec = AwrecWorlds();
+    const int i = g_transition.iwrecCur;
+    return i < 0 || i >= static_cast<int>(awrec.size()) || awrec[i].an.empty() ? 0 : CClueOfEpisode(awrec[i].an);
 }
 
 // orig: 0x001C8110 / 0x001C8188 (the world's fVault)
@@ -507,3 +493,18 @@ struct INITVAULT
 // orig: 0x001C7D08 / 0x001C7D00 (for the bottle counter's string 0x2D0, screenrt.cpp: SW +0x4764 / +0x4768)
 int CClueCollectedCur() { return CClueCollected(); }
 int CClueNeededCur() { return CClueNeeded(); }
+// (trophies.cpp) the most bottles that the record has of one episode
+int CClueMostOfEpisodes()
+{
+    int c = 0;
+    std::vector<std::vector<uint16_t>> aanDone;   // (the episodes: the worlds' keys but for the last element)
+    for (const WREC& w : AwrecWorlds())
+    {
+        if (w.an.empty()) continue;
+        const std::vector<uint16_t> an(w.an.begin(), w.an.end() - 1);
+        if (std::find(aanDone.begin(), aanDone.end(), an) != aanDone.end()) continue;
+        aanDone.push_back(an);
+        c = std::max(c, CClueOfEpisode(w.an));
+    }
+    return c;
+}

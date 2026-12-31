@@ -11,6 +11,7 @@
 
 #include "game/sly3.h"
 #include "game/scptgame3.h"
+#include "game/task3.h"
 #include "game/trigger3.h"
 #include "interact.h"
 #include "jtthrow.h"
@@ -150,7 +151,7 @@ void ListJt3(SW* psw)
                     std::printf(" <- %d (cid 0x%X inworld %d removed %d)", q->oid, q->Cid(), q->fInWorld, q->fRemoved);
                 std::printf("\n");
             }
-    static const char* c_aszJtl[JTL_Max] = {"point", "pipe", "rail", "spire", "hide", "ledge", "wall", "swing", "use", "response", "climbsurf", "crawlhook"};
+    static const char* c_aszJtl[JTL_Max] = {"point", "pipe", "rail", "spire", "hide", "ledge", "wall", "swing", "use", "response", "climbsurf", "crawlhook", "ride"};
     for (int j = 0; j < JTL_Max; ++j)
         for (LO* p : AploJtList(psw, static_cast<JTL>(j)))
         {
@@ -215,6 +216,20 @@ void ResetActorAfterPlace3(LO* plo)
     if (!pa->jump.pactor) return;
     SetJumpKind(&pa->jump, 0xB, 0, nullptr);   // 0x1B7268
     if (pa->palo) DetachAloContactsAll(pa->palo);   // 0x23DF78
+}
+
+// Battery's rooftop route (3693..3696) alternates 0x34 runs and 0x36 leaps
+// while Carmelita has the player's pad. Sly needs his own script-only pad
+// for the walk job and jump transitions, including a direct checkpoint start.
+bool FScriptedBatteryRun3(ACTOR* pa)
+{
+    if (!g_psw || g_psw->filter != 23 || !dynamic_cast<SLY*>(pa) || !pa->palo || pa->jump.pactor != pa) return false;
+    const LO* current = PloPoCurrent(g_psw);
+    if (!current || current->Cid() != CID_CARMELITA) return false;
+    const TASK3* charge = PtaskFind3(3688);
+    if (!charge || charge->nState != 1) return false;
+    if (NPoEnabled(pa->palo) < 0) EnablePo(g_psw, pa->palo, 0);
+    return NPoEnabled(pa->palo) == 0;
 }
 
 namespace
@@ -291,7 +306,11 @@ void ActorStepTo3(LO* ploActor, const float pos[3], float g1, int b2, float g3, 
     if (!pa) return;
     ClearJobs(pa);
     NotifyActorJumpKind(pa, 0);   // (orig3 0x226D00 case 52: as case 51)
-    if (FSlyNotPlayed(pa)) { PlaceNotPlayed(pa, glm::vec3(pos[0], pos[1], pos[2])); return; }
+    if (!FScriptedBatteryRun3(pa) && FSlyNotPlayed(pa))
+    {
+        PlaceNotPlayed(pa, glm::vec3(pos[0], pos[1], pos[2]));
+        return;
+    }
     auto* pwalk = static_cast<JOBACTORWALK*>(PjobPush(pa, 0xC1));
     pwalk->fSly3 = 1;     // (Sly 3's 0xF4: 0x157970's region rule)
     pwalk->fRun = f104;   // (case 52: the job's +0x30)
@@ -713,6 +732,11 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
         w.frame = -10;
         return false;
     }
+    // The Guru can enter a cutscene as a companion before he ever becomes
+    // playable. UpdateActor applies 0x30 to a controller record, even when
+    // that record is not receiving input from a physical pad.
+    if (ploActor->Cid() == CID_GURU && ploActor != PloPoCurrent(g_psw) && NPoEnabled(ploActor) < 0)
+        EnablePo(g_psw, ploActor, 0);
     w.pos = goal;
     w.frame = g_iframeMain;
     w.gSpeed = gSpeed;

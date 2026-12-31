@@ -13,7 +13,7 @@
 //   Title    the collection's logo                                Cross: on to Sly 1
 //   Sly 1, Sly 2, Sly 3                                           Cross: play. Not installed: the logo in the dark with
 //                                                                 the menu's padlock and a note; Sly 3: a note
-//   More     (PS3: the minigames, four round icons, locked)       the four icons, locked: Sly 4 and Bentley's Hackpack
+//   More     (PS3: the minigames, four round icons, locked)       the four icons, locked: Bentley's Hackpack
 //                                                                 (nothing to install yet) and the PS3's own minigames
 // SafeHouse's additions use the menu's own pieces: its bordered buttons, its note frame, its banner, its padlock, its
 // letters (the launcher's typeface where a language has letters the menu's font lacks).
@@ -199,13 +199,19 @@ public:
         // page width further on each side (where the PS3 menu has its credits, minigame and player pages).
         const float title = m_scene.cameraX("Camera_Title"), first = m_scene.cameraX("Camera_Sly1"), last = m_scene.cameraX("Camera_Sly3");
         const float width = m_scene.cameraX("Camera_Sly2") - first;
-        m_pages = {{Page::Extras, title - width},   {Page::Title, title},          {Page::Sly1, first},
-                   {Page::Sly2, first + width},     {Page::Sly3, last},            {Page::Sly4, last + width},
-                   {Page::Hackpack, last + 2 * width}, {Page::Developers, last + 3 * width}};
+        m_pages = {{Page::Extras, title - width}, {Page::Title, title}, {Page::Sly1, first},
+                   {Page::Sly2, first + width},   {Page::Sly3, last}};
+        // (Sly 4 only when it is open: platform/games.h)
+        const bool sly4 = listed(GameId::Sly4);
+        if (sly4) m_pages.push_back({Page::Sly4, last + width});
+        const int more = sly4 ? 3 : 2;  // the pages after Sly 3
+        const float hackpack = last + float(more - 1) * width;
+        m_pages.push_back({Page::Hackpack, hackpack});
+        m_pages.push_back({Page::Developers, hackpack + width});
         // The game pages share the night drive: its strips repeat on under Sly 4 and the Hackpack, and Paris begins
         // halfway between the Hackpack and the developers, cross-faded over a third of a page (the PS3 menu's dark bars
         // between the halves are not shown).
-        m_scene.setTransition(last + 2.5f * width, width / 6.0f);
+        m_scene.setTransition(hackpack + 0.5f * width, width / 6.0f);
         // What the scene has no art for: the launcher's own logos (SafeHouse on the title, the two games in
         // development), placed and shadowed as the scene's logos are; and arrows for the pages after Sly 3 (copies of
         // the title's).
@@ -217,8 +223,8 @@ public:
             m_scene.addImage(name, image, x, logoY, logoZ, h * aspect, h);
         };
         picture("SAFEHOUSE_Title", ui::images().logo, ui::images().logoAspect, title, 1.3f, 0.95f);
-        picture("SAFEHOUSE_Sly4", ui::images().games[int(GameId::Sly4)].texture, ui::images().games[int(GameId::Sly4)].aspect, last + width, 1.3f, 0.8f);
-        picture("SAFEHOUSE_Hackpack", ui::images().games[int(GameId::Hackpack)].texture, ui::images().games[int(GameId::Hackpack)].aspect, last + 2 * width, 1.3f, 0.8f);
+        if (sly4) picture("SAFEHOUSE_Sly4", ui::images().games[int(GameId::Sly4)].texture, ui::images().games[int(GameId::Sly4)].aspect, last + width, 1.3f, 0.8f);
+        picture("SAFEHOUSE_Hackpack", ui::images().games[int(GameId::Hackpack)].texture, ui::images().games[int(GameId::Hackpack)].aspect, hackpack, 1.3f, 0.8f);
         std::string leftArrow, rightArrow;
         for (auto& n : m_scene.nodes()) {
             if (n.parent >= 0 || !starts(n.name, "STATIC_ScreenArrow") || std::fabs(n.pos[0] - title) > width * 0.4f) continue;
@@ -226,9 +232,9 @@ public:
         }
         if (auto* l = m_scene.node(leftArrow), *r = m_scene.node(rightArrow); l && r) {
             const float lx = l->pos[0] - title, rx = r->pos[0] - title;
-            for (int i = 1; i <= 3; ++i) {
+            for (int i = 1; i <= more; ++i) {
                 m_scene.clone(leftArrow, "SAFEHOUSE_ArrowLeft" + std::to_string(i), last + float(i) * width + lx);
-                if (i < 3) m_scene.clone(rightArrow, "SAFEHOUSE_ArrowRight" + std::to_string(i), last + float(i) * width + rx);
+                if (i < more) m_scene.clone(rightArrow, "SAFEHOUSE_ArrowRight" + std::to_string(i), last + float(i) * width + rx);
             }
         }
         m_scene.ride("STATIC_SlyVan"), m_scene.ride("STATIC_Sly");
@@ -257,7 +263,7 @@ public:
             m_page = indexOf(Page::Sly1);
             m_cameraX = (m_pages[size_t(indexOf(Page::Title))].x + m_pages[size_t(m_page)].x) * 0.5f;
             m_frozen = true;
-        } else if (m_fixture.screen.rfind("glide:", 0) == 0) {  // "glide:5.5": the camera that far along the pages (5.5: between Sly 4 and the Hackpack)
+        } else if (m_fixture.screen.rfind("glide:", 0) == 0) {  // "glide:5.5": the camera that far along the pages (5.5: between the Hackpack and the developers)
             const float at = std::clamp(float(std::atof(m_fixture.screen.c_str() + 6)), 0.0f, float(m_pages.size() - 1));
             const int below = std::min(int(at), int(m_pages.size()) - 2);
             m_page = std::min(int(std::ceil(at)), int(m_pages.size()) - 1);

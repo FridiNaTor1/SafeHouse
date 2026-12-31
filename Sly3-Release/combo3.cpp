@@ -612,6 +612,24 @@ CMBR3* PcmbrOf(ACTOR* p, bool fCreate)
     return pr;
 }
 
+// During the treetop duel these aerial overlays loop after their hit volume
+// closes, without a cancel mask or a second attack window. Release them on
+// the next spire catch, preserving the swing throughout the double jump.
+bool FTsaoSpireLanding(const CMBR3& c)
+{
+    if (!c.psly || !c.p || c.state != 1 || c.fWindow || State3OfSly(c.psly) != jts::Interact ||
+        c.p->n4C8 != 4 || c.p->nSub4CC != 0 || !c.pdef || !c.pdef->plo ||
+        !c.pasega || !c.pasega->paseg || c.pasega->paseg != c.pdef->pclipMove)
+        return false;
+    const int def = c.pdef->plo->oid;
+    const int clip = c.pasega->paseg->oid;
+    if (!((def == 7533 && clip == 8222) || (def == 7531 && clip == 8224))) return false;
+    const TASK3* task = g_tasks3.ptaskActive;
+    return task && task->oid == 3603 && task->nState == 1 &&
+           task->pjob && task->pjob == g_tasks3.pjobCur &&
+           task->pjob->oid == 3584 && task->pjob->nEnd == 0;
+}
+
 // orig3 0x139928: one of its abilities owned (none listed: yes)
 bool FDefAbilities(const CMBDEF3* pd)
 {
@@ -769,7 +787,7 @@ void UpdateCombo3(ACTOR* p)
             const CMBDEF3* pd = c.pdef;
             const bool fCancel = (grf & pd->grfCancel) || (grfHeld & pd->grfCancelHeld) || (~grfHeld & pd->grfCancelNotHeld) ||
                                  (ppad && pd->btnCancel && GrfPadctlPressedWithin(ppad, pd->btnCancel, pd->dtPress));
-            if (fCancel) EndCombo(c);
+            if (fCancel || FTsaoSpireLanding(c)) EndCombo(c);
             else if (c.pasega && FAsegaRetracted(c.pasega)) EndCombo(c);
         }
         else if (c.pasega && FAsegaRetracted(c.pasega)) EndCombo(c);

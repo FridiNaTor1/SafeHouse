@@ -2,8 +2,8 @@
 
 ## Make your first card
 
-1. Choose **Project → C++ mod from sample → Import Canal Coupe**. Select the original version 1 Canal Coupe .sly3mod for PAL or USA. To continue a project, open its .slyn instead.
-2. Give the project a fresh name, such as **Harbor Racer**. That gives the vehicle its own mod ID. Pick an icon and enter a category. Choose **Car** and **Cars** for this example.
+1. Open **Project → Game samples → C++ mods → Canal Coupe** when bundled. Choose a new parent folder for an editable copy. If you already have the project, open its `.slyn`. The separate vehicle importer requires the supported original sample package.
+2. Open `src/main.cpp` and find `GarageProfile`. Change only the label passed to `garage::car`, for example to **Harbor Racer**. Keep the existing registration and category. Before sharing a separate mod, assign it a unique mod ID to avoid replacing the original.
 3. Press **Ctrl+Shift+B**. Check the build log, then press **F5** for a street test. **Test World** opens the practice floor. Start on foot, outside dialogue or cutscenes.
 4. Hold **L3** and tap **R3**. On a PC these are the two stick-click actions in SafeHouse controls. With default bindings, hold **Tab** and click the **right mouse button**. Release both, then use the displayed confirm button to place the vehicle.
 

@@ -18,8 +18,8 @@ BINARIES = {
     "wasm-ld.exe": "9A5B8E6B5D8DF6DFFDD8736610EA00892EB66C1D64B35E76FEB1112E914AAD0D",
     "libxml2.dll": "4C47528E309B2995DFEB1F652296823E72F25324B6FCF472F096FE2DE1F3D988",
 }
-# Text notices for the exact WASI SDK components and the two NuGet packages
-# whose .nupkg references the license instead of including its full text.
+# Text notices for the WASI SDK and packages that reference an upstream
+# license instead of shipping its text. Pin the source revision and raw bytes.
 NOTICES = {
     "LLVM": ("llvm/llvm-project/5b10d2d74929eae78912771222c9855af97496f4/llvm/LICENSE.TXT",
              "8D85C1057D742E597985C7D4E6320B015A9139385CFF4CBAE06FFC0EBE89AFEE"),
@@ -29,6 +29,11 @@ NOTICES = {
                    "7CFE74F11EAEF7A239E7C63D33595F924E7922FB3E3F3651014389620B228A07"),
     "MoonSharp": ("moonsharp-devs/moonsharp/3154416e535ab96c0d52bf12e3e472985a1532f4/LICENSE",
                   "0D42AEDD4C41975A7C4E616703DB9423C4BEA0E5108E57E045809A2CB9FB386C"),
+}
+# Require a fresh review when a package version changes.
+MANAGED_NOTICES = {
+    "AvalonEdit": ("6.3.1.120", "AvalonEdit"),
+    "MoonSharp": ("2.0.0", "MoonSharp"),
 }
 
 
@@ -68,14 +73,26 @@ def get_wasi(work):
         fetch("https://raw.githubusercontent.com/" + source, checksum, work / (package + ".txt"))
 
 
-def package_files(files, nuget, name, version):
+def package_files(files, nuget, name, version, *, managed_root=None):
     package = nuget / name.lower() / version
     if not package.exists():
         package = Path(os.environ["DOTNET_ROOT"]) / "packs" / name / version
     checked(package.is_dir(), name)
     notices = [p for p in package.iterdir() if p.is_file() and
                p.name.lower().startswith(("license", "third-party-notices", "thirdpartynotices"))]
-    checked(notices, f"license for {name}")
+    if managed_root is None:
+        checked(notices, f"license for {name}")
+    elif name in MANAGED_NOTICES:
+        expected, notice = MANAGED_NOTICES[name]
+        checked(version == expected, f"unreviewed license for {name} {version}")
+        source = managed_root / (notice + ".txt")
+        checked(source.is_file() and not source.is_symlink() and digest(source) == NOTICES[notice][1],
+                f"license for {name}")
+        files[f"licenses/{notice}.txt"] = source
+    else:
+        # A third-party notice alone does not supply the package's own license.
+        checked(any(p.name.lower().startswith("license") and p.stat().st_size for p in notices),
+                f"license for {name}")
     for path in notices:
         files[f"licenses/{name}/{path.name}"] = path
     return package
@@ -90,8 +107,7 @@ def managed_dependencies(files, app, nuget):
         if not runtime:
             continue
         library, version = name.split("/")
-        if library not in ("MoonSharp", "AvalonEdit"):
-            package_files(files, nuget, library, version)
+        package_files(files, nuget, library, version, managed_root=app.parent)
         for filename in runtime:
             files[filename] = app / filename
 
@@ -162,7 +178,7 @@ def stage(app, sdk, nuget, validator, rid, desktop):
             key = "Toolchain/wasm32/bin/" + binary
             checked(digest(app / key) == expected, key)
             files[key] = app / key
-        for notice in NOTICES if desktop else ("LLVM", "libxml2"):
+        for notice in ("LLVM", "libxml2"):
             files[f"licenses/{notice}.txt"] = app.parent / (notice + ".txt")
     key = "GuestSDK/" + validator.name
     checked(digest(app / key) == digest(validator), key)

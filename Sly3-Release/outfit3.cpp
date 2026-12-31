@@ -5,7 +5,7 @@
 //   525 the default change animation and 527 (0x106F88 -> 0x1727C8) the animation slots per record,
 //   528 / 530 (0x107030 / 0x107160 -> 0x1727F8 kinds 0 / 1) an object taken out of the world while it is worn,
 //   529 / 531 (0x1070B8 / 0x1071E8 -> kinds 2 / 3) an object's glob tag shown (2) / hidden (3) while it is worn.
-// The post-load (0x1728F0) finds the player it dresses (the nearest class-0x33 object) and the items' objects (oid 0 /
+// The post-load (0x1728F0) finds the player it dresses (the nearest PLAYER ancestor) and the items' objects (oid 0 /
 // -1: the player). Wearing (0x172E60): the record worn so far undone (kinds 0 / 1 AddLo, 2 hidden, 3 shown), the new
 // one done (RemoveLo / shown / hidden); the game's player entry takes its id (the guards' disguise test: not natively).
 // The meshes the tags show are streamed first (0x172C30 -> 0x16F2B0): the linked class-0x97 object's group of the record's
@@ -251,14 +251,13 @@ void Resolve(LO* plo, OUTFIT& o)
 {
     if (o.fResolved) return;
     o.fResolved = true;
-    // (0x17E5D8(game, 3, 0x33, the object): the nearest player; natively Sly's class first, else the first player)
-    if (g_psw)
+    // orig3 0x17E5D8, kind 3: follow +0x10 from this outfit, even for inactive actors.
+    // Sly, Bentley and Murray each own an outfit with oid 1880 in h_hotel.
+    for (LO* parent = plo->paloParent; parent; parent = parent->paloParent)
     {
-        for (LO* p : g_psw->mpcidaplo[S3CID(0x35)])
-            if (p) { o.ploPlayer = p; break; }
-        for (int cid = S3CID(0x34); !o.ploPlayer && cid < CID_Max && FCidDerivedFrom(cid, S3CID(0x34)); ++cid)
-            for (LO* p : g_psw->mpcidaplo[cid])
-                if (p) { o.ploPlayer = p; break; }
+        if (!FCidDerivedFrom(parent->Cid(), S3CID(0x34))) continue;
+        o.ploPlayer = parent;
+        break;
     }
     for (REC& r : o.arec)
     {

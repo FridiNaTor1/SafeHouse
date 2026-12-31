@@ -26,14 +26,42 @@ inline bool sly3HasKey(std::string_view section, std::string_view key) {
 }
 
 // Sly 3's Camera Options pages (the menu's 0x88..0x8E, one per camera kind: orig3 0x345F90), each with Left/Right
-// and Up/Down Default / Reversed (0x8F..0x92). The PS2 kept them in each save; here in [Controller].
+// and Up/Down Default / Reversed (0x8F..0x92). The game resolves linked axes before mirroring them into a save.
 inline constexpr const char* kSly3CameraKinds[7] = { "Camera", "Binocucom", "Grapple-Cam", "Turret", "Strafe", "Swimming", "Harpoon" };
+
+// The PS2's own choices per axis are 0 and 1; "Camera" (2) follows the normal view on that axis. The default is the
+// PS2's (0), for new profiles too.
+inline constexpr int kSly3FollowCamera = 2;
+inline constexpr bool sly3CanFollowCamera(int kind) { return kind == 1 || kind == 4; }
+
+inline bool sly3CameraReversed(const int prefs[8][2], int kind, int axis, bool padInvert) {
+    if (prefs[kind][axis] != kSly3FollowCamera || !sly3CanFollowCamera(kind)) return prefs[kind][axis] == 1;
+    const bool reversed = prefs[0][axis] == 1;
+    // Strafe shares the follow camera's orbit and stick inversion. Binocucom
+    // uses the left stick directly and pans the view instead of orbiting it.
+    if (kind == 4) return reversed;
+    return (reversed != padInvert) != (axis == 0);
+}
+
+// Sly 3 can skip the cel pass entirely. Keep the Sly 2 minimum unchanged.
+inline constexpr int kSly3OutlineThicknessMin = 0;
 
 inline const std::vector<Sly2Key>& sly3Schema() {
     static const std::vector<Sly2Key> schema = [] {
         std::vector<Sly2Key> k;
-        for (const Sly2Key& key : sly2Schema())
-            if (sly3HasKey(key.section, key.key)) k.push_back(key);
+        for (const Sly2Key& key : sly2Schema()) {
+            if (!sly3HasKey(key.section, key.key)) continue;
+            k.push_back(key);
+            if (std::string_view(key.section) == "Graphics" && std::string_view(key.key) == "Outline Thickness") {
+                k.back().comment = "0 turns off outlines. 25 to 300% adjusts their thickness. The original width is 100%.";
+                k.back().read = [read = key.read](Sly2Settings& s, const std::string& value) {
+                    int n = -1;
+                    if (!names::parseInt(value, n) || n != 0) return read(s, value);
+                    s.outlineThickness = 0;
+                    return true;
+                };
+            }
+        }
 #ifdef _WIN32
         k.push_back(detail::gameBoolKey("Audio", "Controller Speaker",
                                         "Play dialogue through a compatible PlayStation controller speaker over USB or Bluetooth",
@@ -45,15 +73,23 @@ inline const std::vector<Sly2Key>& sly3Schema() {
             for (int axis = 0; axis < 2; ++axis) {
                 names.push_back(std::string(kSly3CameraKinds[kind]) + (axis ? " Up/Down" : " Left/Right"));
                 k.push_back({ "Controller", names.back().c_str(),
-                              kind == 0 && axis == 0 ? "The original's Camera Options for each camera: Default or Reversed" : nullptr,
-                              [kind, axis](const Sly2Settings& s) { return std::string(s.game.camReverse[kind][axis] ? "Reversed" : "Default"); },
+                              kind == 0 && axis == 0 ? "Default or Reversed. Use Camera for Binocucom or Strafe to follow the normal view per axis." : nullptr,
+                              [kind, axis](const Sly2Settings& s) {
+                                  const int choice = s.game.camReverse[kind][axis];
+                                  return std::string(choice == kSly3FollowCamera ? "Camera" : choice ? "Reversed" : "Default");
+                              },
                               [kind, axis](Sly2Settings& s, const std::string& v) {
                                   const std::string f = ini::keyForm(v);
+                                  if (sly3CanFollowCamera(kind) && f == "camera") return s.game.camReverse[kind][axis] = kSly3FollowCamera, true;
                                   if (f == "reversed" || f == "on") return s.game.camReverse[kind][axis] = 1, true;
                                   if (f == "default" || f == "off") return s.game.camReverse[kind][axis] = 0, true;
                                   return false;
                               } });
             }
+        k.push_back(detail::gameBoolKey("Controller", "Tunnel Left Stick Swims",
+                                        "The dive through the tunnel at Kaine Island. Off: as on the PS2 (the left stick aims, a button press is one stroke).\n"
+                                        "On: the left stick swims, the right stick aims, held buttons go on swimming",
+                                        &Sly2GameOptions::tunnelStick));
         k.push_back(detail::sly1PercentKey("Controller", "Dead Zone", "5 to 50 (%): how far a stick moves before it counts",
                                            &Sly1Options::deadZone, 5, 50));
         k.push_back(detail::sly1PercentKey("Graphics", "Brightness", "50 to 150 (%): the picture's gamma; 100 is the original's",

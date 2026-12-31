@@ -1,6 +1,6 @@
 # Jetpack HUD and translations
 
-Open **Edit Jetpack** in the project overview or choose **Tools → Gameplay and HUD → Custom gadgets…**. The first block previews the fuel gauge. Toggle **Fuel percentage** and **Heat meter** to decide what players see. The gauge shows the control assigned in the game and follows keyboard remapping.
+Open **Project → Mod examples → Outback Survey Jetpack**. In the project overview select **Variants and HUD**, or choose **Tools → Gameplay and HUD → Custom gadgets…**. The first block previews the fuel gauge. Toggle **Fuel percentage** and **Heat meter** to decide what players see. The gauge shows the control assigned in the game and follows keyboard remapping.
 
 The other fields tune fuel capacity, fuel use and recovery, heat and cooldown, lift, maximum climb speed and optional sounds. Sound IDs refer to the current level’s sound bank.
 

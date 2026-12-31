@@ -22,6 +22,7 @@
 #include "projectile.h"
 #include "so.h"
 #include "sound.h"
+#include "vehiclehooks.h"
 #include "vtnative.h"
 
 #include "bis.h"
@@ -66,6 +67,12 @@ namespace
 constexpr float S_STOP = 500.0f;  // orig D_002BD450: the distance the viewpoints move before every root is rechecked
 
 bool FAlo(const LO* plo) { return FCidDerivedFrom(plo->Cid(), S3CID(0x30)); }
+
+constexpr uint32_t kAttachProxyMember = 0x1CA8C0;
+bool FStreamingProxy(SW* psw, LO* plo)
+{
+    return plo->pcls && plo->pcls->PfnOrig(23) == 0x1CA8E0 && psw->mpproxy.count(plo) && plo->U32Field(0, 0xE4) == 0;
+}
 
 // The parent's list keeps its added children first, its removed ones after (orig 0x1A5448: the list +0x64 and
 // the first removed +0x70)
@@ -349,8 +356,8 @@ void RegisterLoTree(SW* psw, LO* plo)
     // PROXY's slot 23 (0x1CA8E0): a streaming proxy (+0xE4 0) asks for an instance (0x149AB8: once, 0x1CA8C0)
     if (std::getenv("SLY3_PROXYREG") && psw->mpproxy.count(plo))
         std::fprintf(stderr, "register proxy %d: slot23 0x%X e4 %u\n", plo->oid, plo->pcls ? plo->pcls->PfnOrig(23) : 0, plo->U32Field(0, 0xE4));
-    if (plo->pcls && plo->pcls->PfnOrig(23) == 0x1CA8E0 && psw->mpproxy.count(plo) && plo->U32Field(0, 0xE4) == 0)
-        PostDeferredCall(plo, 0x1CA8C0, [](void* object, int) { PloAttachProxy(g_psw, static_cast<LO*>(object), 2); });
+    if (FStreamingProxy(psw, plo))
+        PostDeferredCall(plo, kAttachProxyMember, [](void* object, int) { PloAttachProxy(g_psw, static_cast<LO*>(object), 2); });
     if (plo->pcls && plo->pcls->PfnOrig(23) == 0x12ED20) OnAmbientRegistered(plo);  // (sound.h)
     // (Sly 3: the stand's registration 0x14EAB0 (USE's 0x1A1ED0, then the attach 0x14E9F0 posted, D_00320360) is not in
     // BOOTYSTAND's vtable slot 23 (0x1C85E8, LO's) but in the class's other table before it: by the class)
@@ -364,8 +371,12 @@ void RegisterLoTree(SW* psw, LO* plo)
 void UnregisterLoTree(SW* psw, LO* plo)
 {
     OnLoUnregisterPhys(plo);  // the ALO's 0x1F3E00 physics part (physworld.cpp)
+    if (plo->pcls && FIsLoDerivedFrom(plo, 0x55)) OnVehicleUnregistered(plo);
     if (plo->pcls && plo->pcls->PfnOrig(22) == 0x12EDE8) OnAmbientUnregistered(plo);  // (sound.h)
     RemoveLoFromUpdateTable(psw, plo);
+    // USA 0x1FB580 / PAL 0x1FB9E0: cancel only this pending attach (mask 3).
+    // Otherwise an inactive proxy can still spawn its object and attached waypoint.
+    if (FStreamingProxy(psw, plo)) CancelDeferredCalls(plo, kAttachProxyMember);
     if (FAlo(plo))
         for (LO* pc : std::vector<LO*>(static_cast<ALO*>(plo)->aploChild))
             if (!pc->fRemoved) UnregisterLoTree(psw, pc);
@@ -981,8 +992,18 @@ int AttachProxy(SW* psw, LO* pproxy, int nMin)
             slot26(plo);
         }
         // CID24 references after the instance's binding options and placement, including owned child uses.
+        std::vector<LO*> boundBreakables;
         std::function<void(LO*)> postCarryUse = [&](LO* p) {
             PostLoadCarryUse(p);
+            // A streamed row can bind a placed child, not just its root. The
+            // Jollyboat galleons each give their rudder a different event 17
+            // that resolves its task for event 5. The world-start pass skips
+            // spare rows, so run that bind after placement and reset here.
+            if (p != plo && p->pframe && FIsLoDerivedFrom(p, S3CID(0x62)) &&
+                std::any_of(ps.abind.begin(), ps.abind.end(), [p](const PROXYBIND& bind) {
+                    return bind.ploBound == p && bind.pframe == p->pframe;
+                }))
+                boundBreakables.push_back(p);
             for (LO* child : p->aploOwned) postCarryUse(child);
         };
         postCarryUse(plo);
@@ -997,6 +1018,8 @@ int AttachProxy(SW* psw, LO* pproxy, int nMin)
         {
             CRef refProxy;
             refProxy.SetBasic(pproxy);
+            for (LO* child : boundBreakables)
+                HandleLoSpliceEvent(child, SPLICEEV3_ATTACH, false, 1, &refProxy);
             HandleLoSpliceEvent(plo, SPLICEEV3_ATTACH, false, 1, &refProxy);
             CRef refObj;
             refObj.SetBasic(plo);

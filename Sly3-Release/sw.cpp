@@ -10,9 +10,12 @@
 #include "duel3.h"
 #include "galleon3.h"
 #include "runtime/crew.h"
+#include "debug_cast.h"
+#include "debug_ride.h"
 #include "game/task3.h"
 #include "game/items3.h"
 #include "worldparts.h"
+#include "wr.h"
 
 #include "game/cond3.h"
 #include "game/sly3.h"
@@ -66,6 +69,7 @@ SW* g_psw = nullptr;
 // character world beside the game's, before the next world loads)
 void ReleaseSwRuntimeTables()
 {
+    ReleaseSwFloats(g_psw);
     ResetVehicles();  // unlink vehicle controllers and contacts before their XFs disappear
     // Guard animation listeners must be released before their world's objects and target records.
     ResetGuards();
@@ -92,6 +96,7 @@ void ReleaseSwRuntimeTables()
 SW::~SW()
 {
     if (g_psw == this) ReleaseSwRuntimeTables();
+    else ReleaseSwFloats(this);
     ReleaseMurrayScaleControllers(this);
     DeleteSwNavLinks(this);
     aploAll.clear();
@@ -423,6 +428,16 @@ void LoadOptionSetsFromBrx3(SW* psw, CBinaryInputStream* pbis)
     g_condset3.gContrast = 1.2f;
     g_condset3.gSaturation = 1.4f;
     psw->ioptsetChosen = n3 > 0 ? iblock : -1;
+    // The chosen block only writes the colour options it actually contains.
+    // A previous world's palette (notably c_flashback) must not change the
+    // texels or their resource-pack names when loading this world later.
+    // Start these curves exactly as a direct load would, then honour
+    // any authored values below. Leave the other camera/game state alone.
+    const CONDSET3 defaults{};
+    g_condset3.gLightness = defaults.gLightness;
+    g_condset3.gContrast = defaults.gContrast;
+    g_condset3.gSaturation = defaults.gSaturation;
+    g_condset3.gDesaturate = defaults.gDesaturate;
     g_condset3.cond = n3 > 0 ? int32_t(psw->aidOptset[std::size_t(iblock)]) : value;  // CM +0x10
     g_condset3.acond.clear();
     for (int i = 0; i < n3; ++i)
@@ -453,6 +468,15 @@ void LoadOptionSetsFromBrx3(SW* psw, CBinaryInputStream* pbis)
         for (WE& we : psw->awe)
             if (we.x10 == slyforge::crew::murray && we.cinst == 0 && we.StrName() == "FK$Xmurray")
                 we.cinst = 1;
+    if (debugcast::detail::sourceBeingRead == psw)
+        for (WE& we : psw->awe)
+        {
+            if (we.cinst != 0) continue;
+            const auto group = we.StrName();
+            if (sly3::debugprops::needsGroup(psw->filter, group)) we.cinst = 1;
+            for (const auto& role : debugcast::detail::roles)
+                if (we.x10 == role.oid && group == role.group) we.cinst = 1;
+        }
     if (value != -1 && !FConditionMatches3(value)) g_condset3.acond.push_back(value);  // 0x1694D8
     // (debug: SLY3_CMOPTPRINT=1: the keys, the blocks and the chosen block's options with their descriptors, orig3 0x32CA80)
     if (std::getenv("SLY3_CMOPTPRINT"))

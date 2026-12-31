@@ -34,6 +34,11 @@ def floating(target=ACTOR, joint=1, disabled=False, end=8.0):
     return motion([channel], 4)
 
 
+def held(x=2.0, y=3.0, z=5.0, *, disabled=False, target=ACTOR):
+    # One authored constant vector, no keyed channel or scalar.
+    return motion([pack("IHb3fbB", target, 1, 2, x, y, z, -1, int(disabled))], 7)
+
+
 def packed(slot, scale, magnitude):
     # Kind 6 with one animated axis. Two zero endpoints, opposite signed slopes.
     header = pack("IHbIHHBB", ACTOR, slot, 6, 16, 0, 2, 1, scale)
@@ -50,16 +55,18 @@ def fixture():
     channels = [packed(i + 1, i // 16, i % 16) for i in range(48)]
     nested = record(0x82, CLIP, motion(channels, 60))
     graph = record(0x84, 193, pack("H", 1) + nested)
+    fixed = record(0x82, CLIP + 100, held())
     rejected = [
         record(0x82, CLIP + i + 1, body) for i, body in enumerate((
             floating(disabled=True), floating(target=ACTOR + 1), floating(joint=len(joints)),
             floating(end=0), motion([packed(1, 3, 5)], 60), floating(end=float("nan")),
+            held(0, 0, 0), held(1e-8, 0, 0), held(disabled=True), held(target=ACTOR + 1), motion([], 4),
         ))
     ]
-    children = [direct, graph, *rejected]
+    children = [direct, graph, fixed, *rejected]
     body = rig + pack("H", len(children)) + b"".join(children) + pack("H", 4) + b"Test"
     data = pack("H", 1) + record(CLASS, ACTOR, body)
-    return data, data.index(direct), data.index(nested), [data.index(row) for row in rejected]
+    return data, data.index(direct), data.index(nested), data.index(fixed), [data.index(row) for row in rejected]
 
 
 def single(value):
@@ -81,7 +88,7 @@ def require(condition, message):
 
 def verify(reader, folder):
     path = folder / "generated motion.bin"
-    data, direct, nested, rejected = fixture()
+    data, direct, nested, fixed, rejected = fixture()
     path.write_bytes(data)
 
     def invoke(offset=None, *, oid=ACTOR, cid=CLASS, invalid=False):
@@ -100,11 +107,34 @@ def verify(reader, folder):
     require(index["parents"] == [-1] + [0] * 48, "Unexpected joint hierarchy")
     require(index["rest"] == [list(BASIS) + [0, 0, 0]] * 49, "Unexpected rest transforms")
     require(index["skipped"] == len(rejected), "Wrong skip count")
-    require(index["clips"] == [
+    notices = index["notices"]
+    require([n["offset"] for n in notices] == rejected and
+            [n["id"] for n in notices] == list(range(CLIP + 1, CLIP + 1 + len(rejected))),
+            "Unsupported records must retain their identifiers and offsets")
+    require([n["reason"] for n in notices] == [1, 7, 5, 2, 5, 5, 11, 12, 1, 7, 8],
+            "Unresolved keys, rest, precision, disabled and other tracks need distinct explanations")
+    require([row["graph"] for row in index["clips"]] == [0, 193, 0], "Direct and nested clips confused")
+    require([row.get("pose", False) for row in index["clips"]] == [False, False, True], "Incorrect pose classification")
+    for row in index["clips"]:
+        origin = row["offset"]
+        if data[origin] == 1:
+            origin += 2 + 2 * data[origin + 1] + 4 * data[origin + 2]
+        body = origin + 13
+        refs = row["references"]
+        require(len(refs) == (1 if row["graph"] == 0 else 48), "Missing reference offsets")
+        require(all(struct.unpack_from("<I", data, body + ref)[0] == ACTOR for ref in refs), "Typed reference mismatch")
+    require([{k: row[k] for k in ("id", "ticks", "rate", "offset")} for row in index["clips"]] == [
         dict(id=CLIP, ticks=4, rate=1.25, offset=direct),
         dict(id=CLIP, ticks=60, rate=1.25, offset=nested),
+        dict(id=CLIP + 100, ticks=7, rate=1.25, offset=fixed),
     ], "The two clips must retain their distinct offsets")
 
+    held_pose = invoke(fixed)
+    require(held_pose.get("pose") and held_pose["ticks"] == 7 and held_pose["rate"] == 1.25,
+            "Authored hold lost duration or playback rate")
+    expected_hold = index["rest"].copy()
+    expected_hold[1] = list(BASIS) + [2, 3, 5]
+    require(held_pose["frames"] == [expected_hold] * 8, "Unexpected rest frame or unrelated movement in hold")
     frames = invoke(direct)["frames"]
     require(len(frames) == 5, "Incorrect inclusive sampling interval")
     for frame, x in zip(frames, (0, 1.25, 4, 6.75, 8)):
@@ -133,7 +163,7 @@ def verify(reader, folder):
     for bad in (data[:-1], data + b"x", pack("H", 2) + data[2:] * 2):
         path.write_bytes(bad)
         invoke(invalid=True)
-    print("PASS generated rig, scripted and nested clips, 48 tangent magnitudes, invalid inputs")
+    print("PASS generated rig, scripted and nested clips, timed authored pose, 48 tangent magnitudes, invalid inputs")
 
 
 if __name__ == "__main__":

@@ -15,10 +15,10 @@ public partial class MainWindow
                 .Where(card => card.Key.StartsWith("mod.", StringComparison.Ordinal)).ToArray();
             var starters = BundledStarters(null).Select(entry => entry.Sample).ToArray();
             if (cards.Length != starters.Length || cards.Select(card => card.Title).Distinct().Count() != cards.Length ||
-                starters.Select(sample => sample.Id).Distinct().Count() != 4 ||
+                starters.Select(sample => sample.Id).Distinct().Count() != 5 ||
                 starters.GroupBy(sample => sample.Id).Any(group => !group.SelectMany(sample => sample.Regions)
                     .Order(StringComparer.Ordinal).SequenceEqual(["Europe", "USA"])))
-                throw new InvalidDataException("Each of the four starter projects must support PAL and USA without duplicate entries.");
+                throw new InvalidDataException("Each of the five starter projects must support PAL and USA without duplicate entries.");
         }
         finally { offline.Browser.Close(); }
 
@@ -43,7 +43,8 @@ public partial class MainWindow
                 // The selected category must survive both asynchronous catalog updates.
                 await view.Load();
                 var cards = browser.Examples.Items.OfType<ExampleCard>().ToArray();
-                if (cards.Length != 4 || !cards.Any(card => card.Key.StartsWith("mod.npc-arena.")) || !browser.Examples.IsVisible)
+                if (cards.Length != 5 || !cards.Any(card => card.Key.StartsWith("mod.npc-arena.")) ||
+                    !cards.Any(card => card.Key == "mod.pip-vs-cinder.all") || !browser.Examples.IsVisible)
                     throw new InvalidDataException($"Missing C++ mod cards for {region}.");
                 foreach (var card in cards)
                 {
@@ -90,6 +91,11 @@ public partial class MainWindow
                     throw new InvalidOperationException("The same target accepted a second copy.");
                 }
                 catch (IOException) { }
+                bool arena = sample.Folder is "npc-arena" or "pip-vs-cinder";
+                if (ArenaTestWorld != arena || arena && (PreferFreeRoam || FreeRoamMenu.IsEnabled ||
+                    File.Exists(SafeHouseInstallations.GuestRuntime(game).RuntimePath) &&
+                    (!ModTestWorldButton.IsEnabled || !DescribePlaytestAction().ToolTip.Contains(ArenaHint))))
+                    throw new InvalidDataException($"Wrong F5 destination for {sample.CopyFolder}.");
                 var build = await BuildActiveGuest()
                     ?? throw new InvalidOperationException($"Build failed for {sample.CopyFolder}. {Status.Text}");
                 var info = GuestLibrary.InspectBuild(build);

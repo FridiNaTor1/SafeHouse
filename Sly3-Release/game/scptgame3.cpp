@@ -68,6 +68,7 @@
 #include "../trigger.h"
 #include "../sw.h"
 #include "../update.h"
+#include "../vtnative.h"
 #include "../cmworld.h"
 #include "../jtthrow.h"
 #include "../regionids.h"
@@ -106,8 +107,7 @@ void SetPlayer0Character3(SW* psw, LO* plo)
     {
         // (Sly 3: any SO takes the pad here (vt slot 82 with the player's index, 0x1F4548 -> slot 83: its input
         // +0x134), e.g. v_canal's police boat SO 2003, whose script reads the pad by its option 943; natively a
-        // plain SO (not a PO, whose own code enables it) gets its controller state by the enable, and the old one
-        // that was a plain SO gives it back (slot 82 with -1))
+        // plain SO (not a PO, whose own code enables it) gets its controller state by the enable)
         auto fPlainSo = [](LO* p) { return p && FCidDerivedFrom(p->Cid(), sly3::CID_SO) && !FCidDerivedFrom(p->Cid(), sly3::CID_PO); };
         LO* pold = PloPoCurrent(psw);
         // (s3-ai: a guard class takes the pad by its slot 83 (Carmelita 0x162810: +0x130 the player index, her
@@ -116,7 +116,12 @@ void SetPlayer0Character3(SW* psw, LO* plo)
         if (PguardFromLo(plo) && FCidDerivedFrom(plo->Cid(), S3CID(0x3F))) SetCarmPlayer3(plo, 0);
         if (fPlainSo(plo)) EnablePo(psw, plo, 1);
         else SetPoCurrent(psw, plo);
-        if (fPlainSo(pold) && NPoEnabled(pold) == 1) EnablePo(psw, pold, 0);
+        // SetPoCurrent above already changed the owner, so EnablePo on the new
+        // actor cannot release its predecessor. SCPT 3412 -> 3421 leaves both
+        // Sly and Bentley in the scene. Their scripted drives must still work,
+        // but only the Guru should receive player zero's physical input.
+        if (pold && NPoEnabled(pold) == 1 && split3::IExtraPlayerOf(pold) < 0)
+            EnablePo(psw, pold, 0);
     }
     // (the new character takes the pad: its vt slot 83 with the player's +0x1040. A player made current without its
     // pad (e.g. Ep4's get_job after the reload at checkpoint 68635: no player selected at the world start, then SCPT
@@ -148,17 +153,31 @@ std::map<int, WDIALOG3> s_mpwdialog;   // the world option 508's table (cleared 
 bool s_fActive = false;
 int s_cframe = 0;   // the frames since the world start (the interim binocucom's timing, the debug requests)
 
+// Jollyboat intro, SCPT 4040 [27]: Murray owns the pad while Sly jumps
+// onto the lowered boat. [28] swaps Sly out for the on-board model.
+bool FBoardingJollyboat(const ACTOR* pa)
+{
+    if (!pa || pa != PslyGlobal() || !s_psw || pa->palo == PloPoCurrent(s_psw)) return false;
+    const TASK3* intro = PtaskFind3(4039);
+    return intro && intro->nState == 1;
+}
+
 // SCPT 0x36's leap (0x1C0538 -> jump kind 0xA) for this actor: its jump set up (InitJump) and its transitions run,
-// which end the leap: Bentley's and Murray's always (as the original), Sly's only as the current player (natively his
-// transitions run only with the pad). Else the actor is placed at the goal. SLY3_ACTORPLACE36=1: the placement for
+// which end the leap for the crew and for Sly during scripted boarding and pursuit.
+// Otherwise place the actor at the goal. SLY3_ACTORPLACE36=1 uses placement for
 // every actor but the current player (as before).
 bool FActorLeaps36(ACTOR* pa)
 {
-    if (!pa || pa->jump.pactor != pa || !s_psw) return false;
+    if (!pa || !pa->palo || pa->jump.pactor != pa || !s_psw) return false;
     if (pa->palo == PloPoCurrent(s_psw)) return true;
     static const bool s_fOld = std::getenv("SLY3_ACTORPLACE36") != nullptr;
     if (s_fOld) return false;
-    return PbentleyFromLo(pa->palo) || PmurrayFromLo(pa->palo);
+    if (sly3::FScriptedBatteryRun3(pa) || FBoardingJollyboat(pa)) return true;
+    // Both use UpdateGuru. SCPT 3597/3600 leap onto and off the ride link,
+    // and 2509[23,49,113] moves Penelope between the dragon, Sly and ground.
+    // A direct placement here both skips the arc and finishes the wait early.
+    const CID cid = pa->palo->Cid();
+    return PbentleyFromLo(pa->palo) || PmurrayFromLo(pa->palo) || cid == sly3::CID_GURU || cid == sly3::CID_PENELOPE;
 }
 
 bool FPrint()
@@ -726,6 +745,11 @@ struct GAMESCPTHOST3 : SCPTHOST3
         // jump kind may be a stale one from before another character was played (ep1_heist_end's SCPT 2489 [80]: Sly
         // while Bentley is played, the run waited at [85] until the task was forced))
         if (pa && !FActorLeaps36(pa)) return -1;
+        // The padless Sly doesn't run UpdateSlyInput. His flight controller
+        // still follows the complete arc to the marker. At its endpoint hand
+        // off to [28] without waiting for a floor on the moving model.
+        if (FBoardingJollyboat(pa) && pa->jump.kind == 0xA && pa->jump.state == 21 && g_clock.t >= pa->jump.tEnd21)
+            NotifyActorJumpKind(pa, 0);
         return pa ? pa->jump.kind : -1;
     }
     void FaceObject(void* a, void* plo) override { if (g_scpthooks3.pfnFaceObject) g_scpthooks3.pfnFaceObject(Plo(a), Plo(plo)); }
@@ -1118,7 +1142,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
         ctm.ploReceiver = Plo(pto);
         ctm.grfFilter = uint32_t(grf);
         ctm.nState = nAmount;
-        ctm.fKill3 = fKill;
+        ctm.nKill3 = fKill;
         ctm.fFromScript3 = true;
         ctm.pos = sly3::PosLoWorld3(Plo(pfrom));
         if (FPrint()) std::printf("scpt3: frame %d contact %d -> %d filter 0x%X amount %d kill %d\n", s_cframe, Plo(pfrom)->oid, Plo(pto)->oid, grf, nAmount, fKill);
@@ -1303,6 +1327,9 @@ struct GAMESCPTHOST3 : SCPTHOST3
         if (!p) return;
         RUN3*& pold = mpactorrun[p];
         if (pold == prun) return;
+        // A cancelled cutscene must release the controller and contacts too.
+        if (pold && !prun && p->jump.kind == 0xA && p->jump.state == 21 && FBoardingJollyboat(p))
+            NotifyActorJumpKind(p, 0);
         static const bool s_fOff = std::getenv("SLY3_RUNNOINTERACTRESET") != nullptr;
         if (pold && !s_fOff && (p->n4C8 == 5 || p->n4C8 == 6))
         {
@@ -1408,6 +1435,16 @@ bool FActorRunFaceHeading3(const ACTOR* pa, float* prad)
 
 namespace
 {
+
+// A pooled SCPT owns one run per attachment. Its alarm and delayed
+// commands must finish with that instance, before the next attach event.
+// USA 0x225100 / PAL 0x2255C0, slot 32: base message 3, then StopScpt.
+void DetachScpt3(LO* plo, LO*)
+{
+    NotifyLoListeners(plo, 3, plo);
+    if (SCPT3* ps = PscptOfLo3(plo)) StopScpt3(ps);
+}
+NATIVEFN3(0x225100, DetachScpt3);
 
 // ---------------------------------------------------------------- the SCPT / TASK splice methods
 // orig3: thunks 0x108918..0x108C20 (EOPIDs 747..754: RefSetArgsFromSplice, then the executor's function)
@@ -1690,11 +1727,11 @@ struct INITCONTACTMETHOD3
             ctm.ploReceiver = plo;
             ctm.grfFilter = uint32_t(NArg(a, 0));
             ctm.nState = NArg(a, 1);
-            ctm.fKill3 = a.size() > 2 && (a[2].FTrue() || (a[2].m_tagk == TAGK_S32 && a[2].m_n != 0)) ? 1 : 0;
+            ctm.nKill3 = a.size() > 2 && (a[2].FTrue() || (a[2].m_tagk == TAGK_S32 && a[2].m_n != 0)) ? 1 : 0;
             ctm.fFromScript3 = true;
             ctm.pos = sly3::PosLoWorld3(pfrom ? pfrom : plo);
             if (FPrint()) std::printf("scpt3: method 130 contact %d -> %d filter 0x%X amount %d kill %d\n", pfrom ? pfrom->oid : -1, plo->oid,
-                                      ctm.grfFilter, ctm.nState, ctm.fKill3);
+                                      ctm.grfFilter, ctm.nState, ctm.nKill3);
             PaloAcceptContact(&ctm);
             return CRef(TAGK_Void);
         });

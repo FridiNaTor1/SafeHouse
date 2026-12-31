@@ -9,7 +9,8 @@
     <DefineConstants>$(DefineConstants);SLYFORGE_DESKTOP_GLSL</DefineConstants>
     <AssemblyName>SlySdk</AssemblyName>
     <ApplicationIcon>../../src/media/slyforge-app.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
+    <InformationalVersion>1.2.0</InformationalVersion>
     <Product>SlyForge Studio</Product>
     <AssemblyTitle>SlyForge Studio</AssemblyTitle>
     <Description>SlyForge Studio for Sly 3</Description>
@@ -34,6 +35,7 @@
     <Resource Include="Json.xshd" />
     <Resource Include="Cpp.xshd" />
     <Resource Include="Glsl.xshd" />
+    <Resource Include="Assets/Studio/quay.png" />
     <Resource Include="Markdown.xshd" />
     <EmbeddedResource Include="../../blender/slyforge_bridge.py" LogicalName="SlyForge.Modeling.Blender.py" />
     <EmbeddedResource Include="../../blender/AstraJetpack.glb" LogicalName="SlyForge.Modeling.Astra.glb" />
@@ -59,6 +61,12 @@
     <Content Include="../../docs/SlyForge-Design-Kit/assets/textures/*.png" Link="Assets/Textures/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" Condition="'$(IncludeSlyForgeAuthoringSamples)' != 'false'" />
     <Content Include="../../src/help/*.md" Link="Assets/Help/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- A connected app (MCP) reads only the build's manuals. Keep both languages in the main assembly. -->
+    <EmbeddedResource Include="../../src/help/*.md" WithCulture="false" LogicalName="SlyForge.Knowledge.help.%(Filename).md" />
+    <EmbeddedResource Include="../../../../downloads/slyforge-sdk/guide/*.md;../../docs/*.md" WithCulture="false" LogicalName="SlyForge.Knowledge.sdk.%(Filename).md" />
+    <Content Include="../../../../downloads/slyforge-sdk/samples/sdk/Levels.md" Link="Samples/sdk/Levels.md"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="Exists('../../../../downloads/slyforge-sdk/samples/sdk/Levels.md')" />
     <Content Include="$(SafeHouseBridgePath)" Link="SlySafeHouseBridge.dll"
              CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(SafeHouseBridgePath)')"/>
     <Content Include="$(WorldEditorDirectory)/*.dll" Link="WorldEditor/%(Filename)%(Extension)"

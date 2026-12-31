@@ -69,6 +69,7 @@ bool FPkMovedNow3(LO* plo);             // its part before the base: the last mo
 bool FGuruCanDo3(LO* plo, int n);        // orig3 0x22D1F8 (vt slot 113: may the action n start)
 GURU* PguruFromLo(LO* plo);
 STEP* PstepNewGuru3(ALO* palo);          // (gang.cpp's PstepNewGang)
+void InitGuruMember3(LO* plo);   // one newly cloned Guru, Penelope or Panda King
 void InitWorldGuru3(SW* psw);            // the init 0x22C188 and the post-load 0x22C2B0 of each Guru (gang.cpp's InitWorldGang)
 void SetGuruState3(GURU* p, int n);      // orig3 0x22CA70
 void GuruJumpOff3(LO* plo);              // orig3 0x22D318 (SCPT 0x6D)
@@ -84,5 +85,5 @@ LO* PloRideGuard3(LO* plink);
 // orig3 0x1A29B0: the link's rider (+0x178; null none)
 LO* PloLinkRider3(LO* plink);
 // orig3 0x1BD520 case 17 (the leap's end): the Guru (D_0046FF30) +0x15E0 = the link, his state 6 (0x22CA70)
-void ArriveRideLink3(LO* plink);
+void ArriveRideLink3(ACTOR* rider, LO* plink);
 }  // namespace sly3

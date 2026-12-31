@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace SlySdk.Native;
 
@@ -62,7 +63,22 @@ public partial class MainWindow
             .GroupBy(item => item.Oid)
             .First(group => group.Select(item => item.Instance).Distinct().Count() >= 2)
             .DistinctBy(item => item.Instance).Take(2).ToArray();
+        search.Text = "#" + shared[0].Id.ToString(CultureInfo.InvariantCulture);
+        if (!state.SearchOrder.SequenceEqual(new[] {shared[0].Id}) || !MoveSceneTreeSelection(session, -1, Key.Enter))
+            throw new InvalidOperationException("The selected search result does not resolve to exactly one placement.");
+        await WaitForNativeWorld(session, () => state.Selection?.Primary == shared[0].Id, TimeSpan.FromSeconds(15));
         search.Text = shared[0].Oid.ToString(CultureInfo.InvariantCulture);
+        int start = state.SearchOrder.IndexOf(shared[0].Id);
+        if (start < 0 || state.SearchOrder.Count < 2)
+            throw new InvalidOperationException("The two placements are not reachable from search.");
+        bool forward = start + 1 < state.SearchOrder.Count;
+        int target = state.SearchOrder[start + (forward ? 1 : -1)];
+        if (!MoveSceneTreeSelection(session, shared[0].Id, forward ? Key.NumPad2 : Key.NumPad8))
+            throw new InvalidOperationException("Keypad navigation failed.");
+        await WaitForNativeWorld(session, () => state.Selection?.Primary == target, TimeSpan.FromSeconds(15));
+        if (!MoveSceneTreeSelection(session, target, forward ? Key.Up : Key.Down))
+            throw new InvalidOperationException("Arrow navigation failed.");
+        await WaitForNativeWorld(session, () => state.Selection?.Primary == shared[0].Id, TimeSpan.FromSeconds(15));
         var first = RevealLiveSceneRow(state, shared[0].Id)
             ?? throw new InvalidOperationException("Searching the live hierarchy by OID could not reveal the first instance.");
         first.IsSelected = true;

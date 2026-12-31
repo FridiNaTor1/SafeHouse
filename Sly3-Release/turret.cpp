@@ -152,7 +152,23 @@ void UpdateTurretAim(ALO* palo, TURRET& t)
     }
     t.radPan = cmm::GLimitLm(&t.lm1A4, t.radPan);
     t.radTilt = cmm::GLimitLm(&t.lm19C, t.radTilt);
-    if (t.fRotate && t.pctrl) SetCtrlPos(t.pctrl, glm::vec4(0.0f, -t.radTilt, t.radPan, 0.0f));  // 0x12D108
+    if (t.fRotate && t.pctrl)
+    {
+        const glm::vec4 aim(0.0f, -t.radTilt, t.radPan, 0.0f);
+        const bool changed = t.pctrl->pos != aim;
+        SetCtrlPos(t.pctrl, aim);  // 0x12D108
+        // A scripted volley can sample the barrel and its aim LOX before the
+        // normal transform pass. The unsmoothed camera sees the new angle in
+        // that same frame. Publish only our active snap rotation here so the
+        // shot uses that angle too, without advancing animation or physics.
+        XF* rot = t.pctrl->pxf;
+        if (changed && !t.fSmooth && !t.pmount && ppc && ppc->nControl == 1 && PloPoCurrent(g_psw) == palo &&
+            rot && rot->pctrlFirst == t.pctrl && rot->mode == XFM_Snap && rot->state == 3)
+        {
+            rot->mat = MatXfWithValue(rot, VecXfTarget(rot));
+            UpdateAloHierarchyWorlds(palo);
+        }
+    }
 }
 
 // orig: 0x00225E98 (the zoom: framing the target, or the right stick)

@@ -2,6 +2,8 @@
 // state machine checked against the reference: the slots it creates are byte-identical to the original's).
 
 #include "card3.h"
+#include "cloudsave.h"
+#include "region.h"
 #include "../platform/platform.h"
 
 #include "clock.h"
@@ -40,7 +42,7 @@ constexpr int OID_CARD_SCREEN = 1466;   // the card widget's screen object (+0x3
 
 float TReal() { return g_clock.tReal; }
 
-bool FFolder() { return g_aslot[0].fFile || g_aslot[1].fFile || g_aslot[2].fFile; }
+bool FFolder() { return FHasSaveFolder(); }
 
 // the create thread (orig3 0x323BE8): the folder and save1..3, each an empty block stamped with the current progress
 // layout's identity (ValidateGameSave on zeros: the original's fresh slots)
@@ -149,6 +151,13 @@ void UpdateCardStatus3()
 void UpdateCardInput3()
 {
     if (!s_card.fShown || TReal() - s_card.tShown <= 0.1f) return;
+    if (s_card.msg == kMsgCloud)
+    {
+        // (cloudsave.h: the card's own Yes / No buttons; Back while waiting drops the request)
+        const uint32_t grf = GrfbtnTakePressed(0x80 | 0x10 | BtnMenuBack() | 0x100);
+        if (!cloudsave::FUpdate((grf & 0x80) != 0, (grf & (0x10 | BtnMenuBack())) != 0, (grf & 0x100) != 0)) CloseCardMessage3();
+        return;
+    }
     switch (NCardPrompt3(s_card.msg))
     {
     case 1:

@@ -58,6 +58,7 @@ void InventoryIcon(ImDrawList* dl, ImVec2 start, float size, ImU32 color, int ic
 
 bool CEditor::DrawSceneTools()
 {
+    if (!m_fDockOpen || (m_tab ? m_tab : m_tabCur)!=6 || m_paletteAdvanced) CancelInventory();
     const auto& view = m_forgeLayout.viewport;
     // The title menu supplies UI resources, not playable terrain. Explain
     // why the camera has no scene instead of leaving a black loading screen.
@@ -264,6 +265,9 @@ bool CEditor::DrawSceneTools()
         choice(SceneMarkers::Triggers,T("Triggers / volumes"),23);
         choice(SceneMarkers::Sound,T("Sound"),24);
         choice(SceneMarkers::Water,T("Water"),7);
+        choice(SceneMarkers::Runtime,EnvText("Laadpunten","Load points"),9);
+        EdTip(EnvText("Het spel kan hier objecten laden.\nWijs een markering aan voor de naam.",
+                      "The game can load objects here.\nHover over a marker to see its name."));
         ImGui::Separator();
         choice(SceneMarkers::All,T("All nearby"),9);
         ImGui::EndPopup();
@@ -273,14 +277,40 @@ bool CEditor::DrawSceneTools()
     {
         ImGui::BeginDisabled(!m_plSel);
         if (icon(10,false,T("Focus selection (F)"))) FrameSelected();
-        if (icon(11,false,T("Duplicate selection (Ctrl+D)"))) DuplicateSelection();
-        if (icon(12,false,std::string(T("Delete"))+"  (Del)")) DeleteSelection();
+        ImGui::EndDisabled();
+        const auto places=PlacesOfSelection();
+        const bool duplicate=EDFEAT_STRUCT && !StudioPreviewActive() && !places.empty() &&
+            places.size()==m_asel.size() && std::all_of(places.begin(),places.end(),[](const PLACE& p) {
+                return p.iobjrec>=0;
+            });
+        const bool remove=!StudioPreviewActive() && TreeCanDelete();
+        ImGui::BeginDisabled(!duplicate);
+        if (icon(11,false,duplicate ? T("Duplicate selection (Ctrl+D)") :
+            EnvText("Selecteer afzonderlijke plaatsingen om te dupliceren.",
+                    "Select independent placements to duplicate."))) DuplicateSelection();
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(!remove);
+        if (icon(12,false,remove ? std::string(T("Delete"))+"  (Del)" :
+            EnvText("Selecteer een verwijderbare plaatsing in de Inspector.",
+                    "Select a removable placement in the Inspector."))) DeleteSelection();
         ImGui::EndDisabled();
     }
     const float endOfTools=ImGui::GetItemRectMax().x;
     ImGui::SameLine();
     ImGui::SetCursorScreenPos({w-11.f-playWidth,5.f});
-    const bool canPlay=m_axisDrag<0 && m_paletteDrag==-1 && m_prefabDrag==-1 && !m_fBoxDrag;
+    // Inspector changes land on deactivation, after this toolbar is drawn.
+    // The Play button itself may capture the pointer, hence the separate
+    // keyboard gate instead of disabling an already-pressed button.
+    const bool canPlay=!StudioPreviewActive();
+    const bool keyReady=canPlay && !ImGui::IsAnyItemActive() && !io.MouseDown[ImGuiMouseButton_Left];
+    if (f5 && !keyReady)
+    {
+        Status(EnvText("Rond de wijziging af en druk opnieuw op F5.",
+                       "Finish the edit, then press F5 again."));
+        if (m_fScripted)
+            std::printf("editor: F5 blocked inspector=%d preview=%d active=%d\n",
+                        int(m_detailPreviewFrame>=0),int(!canPlay),int(ImGui::IsAnyItemActive()));
+    }
     const bool play=DrawSdkPlayButton(playLabel,playTip,playWidth,playKey,canPlay);
     if (m_fScripted)
     {
@@ -346,6 +376,10 @@ bool CEditor::DrawSceneTools()
             dl->AddText({label.x-4,label.y-ImGui::GetTextLineHeight()*.5f},colors[i],names[i]);
         }
     }
-    return canPlay && (play || f5);
+    const bool requested=(canPlay && play) || (keyReady && f5);
+    if (m_fScripted && requested)
+        std::printf("editor: play dispatched key=%d preview=%d revision=%llu\n",int(f5),int(!canPlay),
+                    static_cast<unsigned long long>(m_proj.revision()));
+    return requested;
 }
 #endif

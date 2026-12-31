@@ -37,7 +37,7 @@ void CEditor::PumpSdkSceneHierarchy(const cane::fs::path& directory)
     auto capabilities = [&](LO* p, OBJTYPE type) {
         PLACE place;
         int bits = Workshop;
-        if (FPlace(p, place)) bits |= Movable | (place.fProxy ? Proxy : 0);
+        if (FDirectPlace(p, place)) bits |= Movable | (place.fProxy ? Proxy : 0);
         if (FIsLoDerivedFrom(p, sly3::CID_GUARD)) bits |= Guard | Ai;
         if (type == OT_Spawner || type == OT_Swarmer || type == OT_Guard) bits |= Ai;
         if (FIsLoDerivedFrom(p, EDCID(0x23))) bits |= Use;
@@ -108,7 +108,14 @@ void CEditor::PumpSdkSceneHierarchy(const cane::fs::path& directory)
                 {"workshop", workshop}, {"mesh", FIsLoDerivedFrom(object, EDCID(0x30))}, {"meshEditable", FCanEditSdkModel(object)}
             });
             // Keep the ordinal intact for selection and script dispatch.
-            if (FActorTemplate(object)) objects.back()["actorTemplate"] = true;
+            auto& row = objects.back();
+            if (FUnplacedTemplate(object) || FActorTemplate(object)) row["actorTemplate"] = true;
+            LO* target = EditTarget(object);
+            const auto placement = m_sdkSceneIds.find(target);
+            row["placement"] = placement == m_sdkSceneIds.end() ? 0 : placement->second;
+            if (const auto repeated=m_repeatKey.find(target ? target : object); repeated!=m_repeatKey.end())
+                row["occurrence"]=repeated->second;
+            row["removable"] = target == object && (workshop & Movable) != 0 && CanRemove(object);
         }
         if (!WriteSceneIndicator(directory, "scene-tree.json", {{"epoch", m_sdkSceneEpoch}, {"objects", std::move(objects)}}))
             return;
@@ -166,7 +173,7 @@ void CEditor::PumpSdkSceneHierarchy(const cane::fs::path& directory)
                 if ((verb=="move" || verb=="ground") && (flags & Movable))
                 {
                     PLACE pl;
-                    if (!FPlace(p,pl)) return "unavailable";
+                    if (!FDirectPlace(p,pl)) return "unavailable";
                     glm::vec3 delta(0);
                     if (verb=="ground")
                     {
@@ -241,11 +248,45 @@ void CEditor::PumpSdkSceneHierarchy(const cane::fs::path& directory)
                 LO* object = m_psw->aploAll[id - 1].get();
                 if (action=="select" || action=="frame" || action=="toggle") object=SceneModelOwner(object);
                 if (action == "toggle") ToggleSelected(object);
+                else if (action == "place-copy")
+                {
+                    // One epoch-bound request, one source record. A failed copy
+                    // must leave the clipboard and any prior selection untouched.
+                    PLACE source;
+                    if (StudioPreviewActive() || !FDirectPlace(object,source) || source.iobjrec<0 ||
+                        std::size_t(source.iobjrec)>=m_rec.aobj.size() ||
+                        (!source.fProxy && m_rec.aobj[source.iobjrec].plo!=object))
+                    {
+                        Status(EditorLanguage()=="nl" ? "Kies eerst één bewerkbare plaatsing." : "Select one editable placement first.");
+                        return;
+                    }
+                    glm::vec3 at=m_cam.pos+m_cam.Dir()*800.f,hit;
+                    if (m_top.active)
+                    {
+                        const auto& view=m_forgeLayout.viewport;
+                        if (!AimPlacement((view.min.x+view.max.x)*.5f,(view.min.y+view.max.y)*.5f,at))
+                        {
+                            Status(EditorLanguage()=="nl" ? "Kies een oppervlak met rechts en gebruik Plak hier." :
+                                "Right-click a surface and choose Paste here.");
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        if (FSnapDown(at,hit)) at=hit;
+                        at=glm::vec3(SnapMove(at.x),SnapMove(at.y),at.z);
+                    }
+                    std::string error;
+                    if (!CopyRecord(source.iobjrec,CopyGroup(),&at,true,error)) { Status(error); return; }
+                    SyncSelection();
+                    m_gizmo=0;
+                    m_tool=1;
+                }
                 else
                 {
                     if (action == "select" || !FSelected(object)) SelectOnly(object);
                     else Select(object);
-                    if (action == "frame") FrameSelected();
+                    if (action == "frame" || action == "select") FrameSelected();
                     else if (action == "copy") CopySelection();
                     else if (action == "duplicate") DuplicateSelection();
                     else if (action == "delete") DeleteSelection();
@@ -296,7 +337,7 @@ void CEditor::PumpSdkSceneHierarchy(const cane::fs::path& directory)
     {
         auto* p=m_plSel;
         PLACE pl;
-        if (FPlace(p,pl))
+        if (FDirectPlace(p,pl))
         {
             const auto v=PosWorld(pl.ploLive);
             if (std::isfinite(glm::length(v))) details["position"]={v.x,v.y,v.z};

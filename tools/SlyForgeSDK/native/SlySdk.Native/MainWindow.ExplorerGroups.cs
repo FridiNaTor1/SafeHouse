@@ -16,11 +16,12 @@ public partial class MainWindow
     private ExplorerScope explorerScope;
     private readonly Dictionary<ExplorerScope, Button> scopeButtons = [];
     private readonly UniformGrid explorerQuickActions = new() { Rows = 1, Margin = new Thickness(3, 0, 3, 3) };
-    private readonly Button explorerStarters = new(), explorerBlender = new();
+    private readonly Button explorerStarters = new(), explorerBlender = new(), explorerShaderButton = new();
+    private readonly Dictionary<ExplorerScope, (PathGlyph Icon, TextBlock Caption)> scopeLabels = [];
 
     private void BuildExplorerScopes()
     {
-        ProjectExplorerHeading.Text = T("Projectverkenner", "Project Explorer");
+        ProjectExplorerHeading.Text = ExplorerTitle;
         if (scopeButtons.Count == 0)
         {
             foreach (var scope in Enum.GetValues<ExplorerScope>())
@@ -31,11 +32,15 @@ public partial class MainWindow
                     ExplorerScope.Assets => "MeshIcon", ExplorerScope.Worlds => "WorldIcon",
                     ExplorerScope.Pinned => "ExplorerPinIcon", _ => "FolderIcon"
                 };
+                var glyph = new PathGlyph { Style = (Style)FindResource("Glyph"), Data = (Geometry)FindResource(icon),
+                    Width = 15, Height = 15, HorizontalAlignment = HorizontalAlignment.Center };
+                var caption = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
+                scopeLabels[scope] = (glyph, caption);
                 var button = new Button
                 {
                     Style = (Style)FindResource("ExplorerTool"), Margin = new Thickness(1,0,1,0),
-                    Content = new PathGlyph { Style=(Style)FindResource("Glyph"), Data=(Geometry)FindResource(icon),
-                        Width=14, Height=14 }
+                    MinWidth = 19, Padding = new Thickness(1,3,1,3),
+                    Content = new StackPanel { Children = { glyph, caption } }
                 };
                 button.Click += (_,_) => ChooseExplorerScope(scope);
                 scopeButtons.Add(scope, button);
@@ -43,12 +48,20 @@ public partial class MainWindow
             }
             ExplorerHeadingIcon.SizeChanged += (_,_) => FitExplorerTitle();
             ProjectExplorerHeading.SizeChanged += (_,_) => FitExplorerTitle();
+            ProjectExplorerDock.IsVisibleChanged += (_, _) => FitExplorerTitle();
             ExplorerSearch.SizeChanged += (_,_) => FitExplorerSearchHint();
             ProjectTree.PreviewMouseLeftButtonDown += ClickExplorerFolder;
+            ProjectTree.PreviewTextInput += TypeInProjectTree;
+            ProjectExplorerDock.SizeChanged += (_, _) => FitExplorerControls();
+            ExplorerScopes.SizeChanged += (_, _) => FitExplorerControls();
+            ShortcutLabelsChanged += RefreshExplorerShortcutHints;
             DockPanel.SetDock(explorerQuickActions, Dock.Bottom);
             var dock = (DockPanel)ProjectExplorerDock.Child;
             dock.Children.Insert(dock.Children.IndexOf(ExplorerReview), explorerQuickActions);
-            foreach (var button in new[] { explorerStarters, explorerBlender })
+            DockPanel.SetDock(shaderExplorerSwitch, Dock.Bottom);
+            dock.Children.Insert(dock.Children.IndexOf(ExplorerReview), shaderExplorerSwitch);
+            shaderExplorerSwitch.Click += (_, _) => ToggleShaderExplorer();
+            foreach (var button in new[] { explorerShaderButton, explorerBlender, explorerStarters })
             {
                 button.Margin = new Thickness(2, 3, 2, 1);
                 button.Padding = new Thickness(2, 4, 2, 4);
@@ -56,12 +69,16 @@ public partial class MainWindow
             }
             explorerStarters.Click += (_, _) => Try(() => OpenExplorerPalette(PaletteArea.Starters));
             explorerBlender.Click += (_, _) => Try(() => OpenBlenderStudio_Click(this, new RoutedEventArgs()));
+            explorerShaderButton.Click += (_, _) => Run("shader-studio");
+            explorerShaderButton.BorderBrush = (Brush)FindResource("Accent");
             explorerQuickActions.SizeChanged += (_, _) => FitExplorerQuickActions();
         }
-        FitExplorerQuickActions();
+        ConfigureShaderExplorer();
+        FitExplorerControls();
         explorerStarters.ToolTip = T("Startprojecten en onderdelen", "Starter projects and components");
-        explorerBlender.ToolTip = T("Jetpack bewerken in Blender en VFX", "Edit a jetpack in Blender and VFX");
-        foreach (var button in new[] { explorerStarters, explorerBlender })
+        explorerBlender.ToolTip = T("Open een leeg werkvlak of bewerk het geselecteerde GLB-model", "Start with a blank canvas or edit the selected GLB model");
+        explorerShaderButton.ToolTip = T("Shader Studio openen · GLSL en voorbeeldweergave", "Open Shader Studio · GLSL and preview");
+        foreach (var button in new[] { explorerShaderButton, explorerStarters, explorerBlender })
             AutomationProperties.SetName(button, (string)button.ToolTip);
         foreach (var (scope, button) in scopeButtons)
         {
@@ -73,11 +90,57 @@ public partial class MainWindow
         RefreshExplorerPermissions();
     }
 
+    private void FitExplorerControls()
+    {
+        bool compact = ProjectExplorerDock.ActualHeight < 445;
+        var size = Math.Clamp(FontSize - 1, 11, 14);
+        bool showLabels = !compact && ExplorerScopes.ActualWidth >= (size * 3.15 + 8) *
+            scopeButtons.Values.Count(button => button.Visibility == Visibility.Visible);
+        foreach (var (scope, (_, label)) in scopeLabels)
+        {
+            label.FontSize = size;
+            label.Visibility = showLabels ? Visibility.Visible : Visibility.Collapsed;
+            label.Text = scope switch
+            {
+                ExplorerScope.Code => "Code", ExplorerScope.Worlds => "Levels", ExplorerScope.Pinned => "Pins",
+                ExplorerScope.Assets when ShaderExplorerOnly => T("Beeld","Images"),
+                ExplorerScope.Assets => T("Beeld", "Media"), ExplorerScope.Sdk => "SDK", _ => T("Alles", "All")
+            };
+        }
+        FitExplorerQuickActions();
+        FitExplorerSearchHint();
+        FitExplorerTitle();
+    }
+
     private void FitExplorerQuickActions()
     {
-        bool wide = explorerQuickActions.ActualWidth >= 16 * FontSize;
-        explorerStarters.Content = wide ? T("Startprojecten", "Starter projects") : T("Maken", "Starters");
-        explorerBlender.Content = wide ? "Blender / VFX" : "Blender";
+        var cell = Math.Floor(explorerQuickActions.ActualWidth / 3) - 11;
+        var font = Math.Clamp(FontSize, 11, 14);
+        // Even at minimum width keep the names legible. The full command is
+        // also announced to screen readers and available from the Tools menu.
+        Set(explorerShaderButton, "Shaders", "LightIcon", "Warning");
+        Set(explorerBlender, "Blender", "MeshIcon", "ExplorerAssetBrush");
+        Set(explorerStarters, T(cell > 67 ? "Sjablonen" : "Maken", "Starters"), "ExplorerLayerIcon", "AccentHover");
+
+        void Set(Button button, string name, string icon, string color)
+        {
+            var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, FontFamily = FontFamily,
+                FontSize = font, FontWeight = FontWeights.SemiBold };
+            var space = new Size(double.PositiveInfinity, double.PositiveInfinity);
+            label.Measure(space);
+            while (label.DesiredSize.Width > cell && label.FontSize > 11)
+            {
+                label.FontSize--;
+                label.Measure(space);
+            }
+            bool showName = cell >= label.DesiredSize.Width;
+            if (!showName || cell >= label.DesiredSize.Width + 19)
+                panel.Children.Add(new PathGlyph { Style = (Style)FindResource("Glyph"), Data = (Geometry)FindResource(icon),
+                    Stroke = (Brush)FindResource(color), Width = 14, Height = 14, Margin = new Thickness(0,0,showName ? 5 : 0,0) });
+            if (showName) panel.Children.Add(label);
+            button.Content = panel;
+        }
     }
 
     private void RefreshExplorerPermissions()
@@ -119,16 +182,20 @@ public partial class MainWindow
     {
         // Keep the entire caption readable when the splitter is dragged to its minimum.
         var text = ProjectExplorerHeading;
-        var width = new FormattedText(T("Projectverkenner","Project Explorer"),
+        var width = new FormattedText(ExplorerTitle,
             System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch),text.FontSize,
             text.Foreground,VisualTreeHelper.GetDpi(text).PixelsPerDip).Width;
-        var title = text.ActualWidth >= width + 1 ? T("Projectverkenner","Project Explorer") : "Project";
+        var title = !text.IsVisible || text.ActualWidth <= 0 || text.ActualWidth >= width + 1
+            ? ExplorerTitle : ShaderExplorerOnly ? "Shaders" : "Project";
         if (text.Text != title) text.Text = title;
     }
 
     private string ScopeName(ExplorerScope scope) => scope switch
     {
+        ExplorerScope.Project when ShaderExplorerOnly => T("Alle shaderbestanden", "All shader files"),
+        ExplorerScope.Code when ShaderExplorerOnly => T("Shadercode en modules", "Shader code and modules"),
+        ExplorerScope.Assets when ShaderExplorerOnly => T("Lucht en water", "Sky and water"),
         ExplorerScope.Code => T("Code en instellingen","Code and configuration"),
         ExplorerScope.Assets => T("Modellen en texturen","Models and textures"),
         ExplorerScope.Worlds => T("Scène en levels","Scene and levels"),
@@ -144,12 +211,15 @@ public partial class MainWindow
             bool active = scope == explorerScope;
             button.Background = active ? (Brush)FindResource("Selected") : Brushes.Transparent;
             button.BorderBrush = active ? (Brush)FindResource("Accent") : Brushes.Transparent;
-            ((PathGlyph)button.Content).Stroke = (Brush)FindResource(active ? "Text" : "Muted");
+            var (glyph, label) = scopeLabels[scope];
+            glyph.Stroke = label.Foreground = (Brush)FindResource(active ? "Text" : "Muted");
             AutomationProperties.SetItemStatus(button, active ? T("Actief","Active") : "");
         }
         FitExplorerSearchHint();
-        var hint = ScopeName(explorerScope) + " · Ctrl+;\n" +
-            T("Zoek op naam of pad. Gebruik @ voor functies en types.", "Search by name or path. Use @ for functions and types.");
+        var hint = ScopeName(explorerScope) + " · Ctrl+;\n" + (ShaderExplorerOnly ?
+            T("Zoek op naam of pad. Typ post.frag:12 voor een regel.", "Find a name or path. Type post.frag:12 for a line.") :
+            T("Zoek op naam of pad. Typ @ voor symbolen of main.cpp:12 voor een regel.",
+              "Find a name or path. Type @ for symbols or main.cpp:12 for a line."));
         ExplorerSearch.ToolTip = hint;
         AutomationProperties.SetName(ExplorerSearch, hint);
     }
@@ -159,6 +229,9 @@ public partial class MainWindow
         bool compact = ExplorerSearch.ActualWidth < 11.2 * ExplorerSearch.FontSize;
         ExplorerSearchHint.Text = compact ? T("Zoek","Search") : explorerScope switch
         {
+            ExplorerScope.Project when ShaderExplorerOnly => T("Zoek shaders", "Search shaders"),
+            ExplorerScope.Code when ShaderExplorerOnly => T("Zoek code", "Search code"),
+            ExplorerScope.Assets when ShaderExplorerOnly => T("Zoek beelden", "Search images"),
             ExplorerScope.Code => T("Code of @symbool","Code or @symbol"),
             ExplorerScope.Assets => T("Zoek assets","Search assets"),
             ExplorerScope.Worlds => T("Zoek levels","Search levels"),
@@ -177,12 +250,12 @@ public partial class MainWindow
             bool show = explorerScope is ExplorerScope.Project or ExplorerScope.Pinned ||
                 (scopeGroups.TryGetValue(row, out var area) && area == explorerScope) ||
                 (IsJetpackProject && row == jetpackOtherTools);
-            row.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            row.Visibility = show && (row != explorerAssets || row.HasItems) ? Visibility.Visible : Visibility.Collapsed;
         }
         if (IsJetpackProject)
             foreach (var (row,area) in scopeGroups)
-                row.Visibility = explorerScope is ExplorerScope.Project or ExplorerScope.Pinned ||
-                    area == explorerScope ? Visibility.Visible : Visibility.Collapsed;
+                row.Visibility = (explorerScope is ExplorerScope.Project or ExplorerScope.Pinned ||
+                    area == explorerScope) && (row != explorerAssets || row.HasItems) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ChooseExplorerScope(ExplorerScope scope)
@@ -221,18 +294,27 @@ public partial class MainWindow
     private void ClickExplorerFolder(object sender, MouseButtonEventArgs e)
     {
         if(e.ClickCount!=1 || e.OriginalSource is not DependencyObject source ||
-            FindExplorerNode(source) is not { Tag:null, HasItems:true, Header: ExplorerEntry } folder ||
-            !explorerFolders.ContainsKey(folder)) return;
-        for (DependencyObject? p=source; p is not null && p!=folder; p=VisualTreeHelper.GetParent(p))
+            FindExplorerNode(source) is not { Header: ExplorerEntry } node || IsLiveExplorerNode(node)) return;
+        for (DependencyObject? p=source; p is not null && p!=node; p=VisualTreeHelper.GetParent(p))
             if (p is ButtonBase || p is not Visual) return;
-        folder.IsExpanded = !folder.IsExpanded;
-        e.Handled = true;
+        if (node.Tag == null && node.HasItems)
+        {
+            FocusExplorerSelection(node);
+            node.IsExpanded = !node.IsExpanded;
+            e.Handled = true;
+        }
+        else if (node.IsSelected && node.Tag != null)
+        {
+            // Clicking a keyboard-highlighted row must still open it.
+            e.Handled = true;
+            NavigateExplorer(node);
+        }
     }
 
     private void ExplorerGroupHeader(TreeViewItem row,string detail="")
     {
         row.Header = ((ExplorerEntry)row.Header) with { Weight=FontWeights.SemiBold, Detail=detail };
-        row.Padding = new Thickness(3,3,2,3);
+        row.Padding = new Thickness(4,4,3,4);
     }
 
     private void AddGuestExplorerFiles(TreeViewItem code,TreeViewItem config,string[] paths)
@@ -287,8 +369,6 @@ public partial class MainWindow
     private void AddGuestExplorerMedia(TreeViewItem parent,string[] paths)
     {
         ExplorerGroupHeader(parent,paths.Length.ToString());
-        if (paths.Length==0)
-            parent.Items.Add(ExplorerNode(T("Modellen bekijken","Browse models"),"MeshIcon","assets"));
         var conflicts=paths.GroupBy(path=>Path.GetFileName(path),StringComparer.OrdinalIgnoreCase)
             .Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var path in paths.OrderBy(p=>p==project?.Cover).ThenBy(p=>p,StringComparer.OrdinalIgnoreCase))
@@ -361,7 +441,7 @@ public sealed class ExplorerCaption : Panel
         title.Measure(natural);
         detail.Measure(natural);
         detailFits = title.DesiredSize.Width + detail.DesiredSize.Width + 1 <= available.Width;
-        if (title.DesiredSize.Width > available.Width) title.Measure(new Size(Math.Max(60, available.Width), available.Height));
+        if (title.DesiredSize.Width > available.Width) title.Measure(new Size(Math.Max(0, available.Width), available.Height));
         if (!detailFits) return title.DesiredSize;
         return new Size(title.DesiredSize.Width + detail.DesiredSize.Width,
             Math.Max(title.DesiredSize.Height, detail.DesiredSize.Height));

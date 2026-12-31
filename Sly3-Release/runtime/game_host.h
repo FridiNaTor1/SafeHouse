@@ -18,6 +18,7 @@ struct CAMERA;
 struct SW;
 namespace slyforge {
 struct VehicleCard;
+struct ArenaCard;
 struct TestObject;
 class GameHost {
 public:
@@ -37,6 +38,8 @@ public:
     void applyCamera(CAMERA&) const;
     static void acceptedGadget(uint32_t item);
     static bool uiEnabled();
+    static std::vector<ArenaCard> arenaGallery();
+    static bool openArena(std::string_view id, bool watch);
     static bool activePackage(std::string_view id, bool requireMap = false);
     bool preloadSea();
     static bool uiModal();
@@ -74,7 +77,7 @@ private:
         unsigned completed{};
         bool dependencyStopped{};
         const char* stopReason() const;
-        std::string kind, id, key;
+        std::string kind, id, key, arenaTitle;
         int gadgetId = -1;
         void detach();
         // Slots are heap-stable and point only to earlier providers in load order.
@@ -90,6 +93,8 @@ private:
     ui::Input pendingUi{};
     static constexpr size_t NoRecipient = SIZE_MAX;
     size_t modal = NoRecipient, nextUi{};
+    size_t arenaRecipient = NoRecipient;
+    bool watchArena{};
     size_t uiRecipient();
     void releaseUi();
     Context inspector{};

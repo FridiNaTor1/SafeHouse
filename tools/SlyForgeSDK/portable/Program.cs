@@ -10,6 +10,7 @@ internal static class Program
         SlyForge.Portable new <new-folder>/Mod.slyn [--template cpp|c|camera|ui] [--author name] [--region both|PAL|USA]
         SlyForge.Portable extract <snapshot.slyn> <new-folder>/Mod.slyn
         SlyForge.Portable sync <checkout.slyn>
+        SlyForge.Portable shader-info <snapshot.slyn> [--save-copy <new-file.slyn>]
         SlyForge.Portable inspect <mod.sly3mod> [filters]  (alias --inspect)
         SlyForge.Portable check <project.slyn|mod.sly3mod> [filters]
         SlyForge.Portable build <project.slyn> [-o <mod.sly3mod>] [filters] [--replace]
@@ -198,6 +199,10 @@ internal static class Program
         if (args is ["targets"]) { Print(Backends); return 0; }
         try
         {
+            if (args is ["shader-info", ..]) {
+                Print(ShaderProjectCli.Inspect(args));
+                return 0;
+            }
             bool inspect = args[0] is "inspect" or "--inspect";
             var verb = args[0] switch { "unpack" => "extract", "pack" => "build", _ when inspect => "check", var v => v };
             if (verb is not ("new" or "extract" or "sync" or "check" or "build" or "combine"))

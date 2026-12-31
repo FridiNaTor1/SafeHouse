@@ -14,6 +14,8 @@
 #include <functional>
 #include <string>
 
+namespace cane::trophies { struct Set; }   // ape-common/trophies/sly_trophies.h
+
 namespace CaneSwitch
 {
 struct InstallJob;
@@ -44,6 +46,7 @@ struct Game
     const InstallJob* install = nullptr;              // the installer (with installed)
     int (*run)(int argc, char** argv) = nullptr;      // the game's own main (its PC command line: --data-dir, --user-dir)
     const Graphics* graphics = nullptr;               // its own graphics backend (nullptr: the shared one)
+    cane::trophies::Set (*trophies)(const std::string& game) = nullptr;   // the trophy set it carries (nullptr: none), for the launcher
 };
 
 // (glfw_switch.cpp) The backend the next window starts on: a different one first closes the current window and its
@@ -78,6 +81,8 @@ int RunGame(const Game& game, int argc, char** argv, void (*beforePlay)() = null
 // Returns what CancelAtGameEnd takes.
 int AtGameEnd(std::function<void()> stop);
 void CancelAtGameEnd(int id);
+// Waits until every detached thread has ended (Shutdown does, too: none may outlive the program).
+void JoinDetachedThreads();
 // The end of the process: after a game, the launcher next (SafeHouse.nro again, unless the game chose its next program).
 void Shutdown();
 // A full-screen text message (the console), until + is pressed. Safe once the graphics are shut down.

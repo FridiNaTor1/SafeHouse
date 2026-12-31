@@ -1,0 +1,160 @@
+<Window x:Class="SlySdk.Native.RigSourcePicker"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="928" Height="592" MinWidth="720" MinHeight="460"
+        Icon="{StaticResource BrandMark}" Background="{StaticResource WindowBackground}" Foreground="{StaticResource Text}"
+        FontFamily="Segoe UI" FontSize="12" TextOptions.TextFormattingMode="Display" UseLayoutRounding="True"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" PreviewKeyDown="KeyCommand"
+        AllowDrop="True" PreviewDragOver="DragModel" PreviewDrop="DropModel">
+    <Window.Resources>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Source" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="Padding" Value="9,6"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="active">
+                    <Setter Property="Background" Value="{StaticResource Selected}"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="16,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,14">
+            <Button x:Name="Browse" DockPanel.Dock="Right" VerticalAlignment="Center" Click="BrowseFile" Padding="12,7">
+                <StackPanel Orientation="Horizontal">
+                    <Path Style="{StaticResource Glyph}" Data="{StaticResource FolderIcon}" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="BrowseLabel" FontWeight="SemiBold"/>
+                </StackPanel>
+            </Button>
+            <StackPanel Margin="0,0,12,0">
+                <TextBlock x:Name="Heading" FontWeight="SemiBold" FontSize="20"/>
+                <TextBlock x:Name="Subtitle" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+            </StackPanel>
+        </DockPanel>
+        <Grid Grid.Row="1" x:Name="Sources">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="162"/><ColumnDefinition/><ColumnDefinition Width="222"/>
+            </Grid.ColumnDefinitions>
+            <DockPanel Margin="0,0,10,0" LastChildFill="False">
+                <Button x:Name="Characters" Style="{StaticResource Source}" DockPanel.Dock="Top" Click="SelectSource">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource Glyph}" Data="{StaticResource CharacterIcon}" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="CharactersLabel"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="Project" Style="{StaticResource Source}" DockPanel.Dock="Top" Click="SelectSource">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource Glyph}" Data="{StaticResource ObjectsIcon}" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="ProjectLabel"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="Objects" Style="{StaticResource Source}" DockPanel.Dock="Top" Click="SelectSource">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource Glyph}" Data="{StaticResource MeshIcon}" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="ObjectsLabel"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="Sample" Style="{StaticResource Source}" DockPanel.Dock="Bottom" Margin="0" Click="OpenSample">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource Glyph}" Data="{StaticResource LightIcon}" Stroke="{StaticResource Warning}" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="SampleLabel"/>
+                    </StackPanel>
+                </Button>
+                <StackPanel DockPanel.Dock="Top" x:Name="GameOptions" Margin="0,4,0,0">
+                    <TextBlock x:Name="EditionLabel" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                    <ComboBox x:Name="Edition" DisplayMemberPath="Label" SelectionChanged="ChangeEdition"/>
+                    <Button x:Name="Catalog" Click="BrowseCatalog" Margin="0,5,0,0" Visibility="Collapsed"/>
+                    <Button x:Name="GameFolder" Margin="0,5,0,0" Click="BrowseGame"/>
+                </StackPanel>
+                <Button x:Name="ModelFolder" DockPanel.Dock="Top" Margin="0,10,0,0" Click="BrowseFolder"/>
+            </DockPanel>
+            <Border Grid.Column="1" Style="{StaticResource Dock}" Margin="0,0,10,0">
+                <Grid Margin="9">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid Margin="0,0,0,8">
+                        <TextBox x:Name="Search" TextChanged="SearchChanged" VerticalContentAlignment="Center" Padding="27,5,27,5"/>
+                        <Path Style="{StaticResource Glyph}" Data="{StaticResource SearchIcon}" Margin="7,0,0,0"
+                              HorizontalAlignment="Left" IsHitTestVisible="False"/>
+                        <TextBlock x:Name="SearchHint" Margin="28,0,6,0" VerticalAlignment="Center"
+                                   Foreground="{StaticResource Muted}" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
+                        <Button x:Name="ResetSearch" Click="ClearSearch" Content="×" Padding="3,0" Width="22"
+                                Background="Transparent" BorderThickness="0" HorizontalAlignment="Right" Margin="0,0,2,0"/>
+                    </Grid>
+                    <ListBox Grid.Row="1" x:Name="Results" SelectionChanged="SelectRow" MouseDoubleClick="DoubleClickRow"
+                             Background="{StaticResource Panel}" BorderThickness="0" HorizontalContentAlignment="Stretch"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
+                             TextSearch.TextPath="Label">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="5,4" ToolTip="{Binding Help}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Border Background="{StaticResource Input}" Width="29" Height="29" CornerRadius="5"
+                                            HorizontalAlignment="Left">
+                                        <Grid>
+                                            <Path x:Name="Symbol" Data="{StaticResource MeshIcon}" Style="{StaticResource Glyph}"
+                                                  Stroke="{StaticResource AccentHover}"/>
+                                            <Image Source="{Binding Image}" Stretch="Uniform"/>
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Detail}" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsCharacter}" Value="True">
+                                        <Setter TargetName="Symbol" Property="Data" Value="{StaticResource CharacterIcon}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding HasImage}" Value="True">
+                                        <Setter TargetName="Symbol" Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock Grid.Row="1" x:Name="Empty" Style="{StaticResource Hint}" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Margin="12,4" TextAlignment="Center" IsHitTestVisible="False"/>
+                    <TextBlock Grid.Row="2" x:Name="MatchCount" Margin="3,7,0,0" Foreground="{StaticResource Muted}"/>
+                </Grid>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource Dock}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="12,8">
+                        <TextBlock x:Name="SelectionLabel" Foreground="{StaticResource AccentHover}" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="ModelName" Margin="0,5,0,0" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="Reference" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+                        <TextBlock x:Name="ModelInfo" Margin="0,8,0,0" Visibility="Collapsed"
+                                   Foreground="{StaticResource AccentHover}" TextWrapping="Wrap"/>
+                        <StackPanel x:Name="CharacterOptions" Margin="0,12,0,0">
+                            <TextBlock x:Name="LevelLabel" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                            <ComboBox x:Name="Level" DisplayMemberPath="Label" SelectionChanged="ChangeLevel" MaxDropDownHeight="260"/>
+                            <StackPanel x:Name="OutfitOptions">
+                                <TextBlock x:Name="OutfitLabel" Style="{StaticResource Hint}" Margin="0,10,0,4"/>
+                                <ComboBox x:Name="Outfit" DisplayMemberPath="Label" SelectionChanged="ChangeOutfit"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <Border Height="1" Margin="0,10,0,9" Background="{StaticResource Line}"/>
+                        <TextBlock x:Name="ActionTitle" FontWeight="SemiBold" Foreground="{StaticResource Good}" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="ActionHint" Margin="0,5,0,0" Style="{StaticResource Hint}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+        <DockPanel Grid.Row="2" Margin="0,12,0,0">
+            <Button x:Name="OpenModel" DockPanel.Dock="Right" Style="{StaticResource Primary}" MinWidth="124" Click="OpenSelection"/>
+            <Button x:Name="Cancel" DockPanel.Dock="Right" MinWidth="82" Click="CancelClick" Margin="0,0,8,0"/>
+            <TextBlock x:Name="Status" Style="{StaticResource Hint}" Margin="0,0,10,0" VerticalAlignment="Center"
+                       AutomationProperties.LiveSetting="Polite" MaxHeight="48" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+    </Grid>
+</Window>

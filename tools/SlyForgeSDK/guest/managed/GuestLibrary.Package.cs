@@ -64,9 +64,19 @@ internal static partial class GuestLibrary
         }
         return false;
     }
-    private static int Limit(string path,int remaining=GuestLevelParts.MaxTotalBytes,IEnumerable<string>? names=null) => path switch {
+    internal const int OrdinaryPackageBytes = 16 * MiB;
+    internal const int LevelPackageBytes = GuestLevelParts.MaxTotalBytes + 32 * MiB;
+
+    internal static void CheckPackageSize(long bytes,bool hasLevels)
+    {
+        int limit=hasLevels ? LevelPackageBytes : OrdinaryPackageBytes;
+        if(bytes>limit)
+            throw new InvalidDataException($"Package {(hasLevels ? "with" : "without")} level changes exceeds {limit/MiB} MiB ({bytes} bytes).");
+    }
+
+    private static int Limit(string path) => path switch {
         "mod.json" => 65536, GuestBuild.Module => 8*MiB, CoverEntry => 4*MiB,
-        _ when GuestLevelParts.IsLevelFile(path) => Math.Min(remaining,GuestLevelParts.FileLimit(path,names)),
+        _ when GuestLevelParts.IsLevelFile(path) => GuestLevelParts.FileLimit(path),
         _ => MiB
     };
 
@@ -425,21 +435,27 @@ internal static partial class GuestLibrary
     private static Image Archive(string package, string? expectedArchiveHash=null)
     {
         Check(Path.GetExtension(package).Equals(".sly3mod",StringComparison.OrdinalIgnoreCase),"Choose a .sly3mod package.");
-        var data=ReadFile(LocalPath(package),16*MiB);
+        var data=ReadFile(LocalPath(package),LevelPackageBytes);
         if(expectedArchiveHash!=null) Check(Convert.ToHexString(SHA256.HashData(data))==expectedArchiveHash,
             "The package has changed since the build. Rebuild before reviewing.");
         CheckZip(data);
         using var zip=new ZipArchive(new MemoryStream(data,false),ZipArchiveMode.Read,false,new UTF8Encoding(false,true));
         var info=Parse(GuestBehavior.Read(zip,"mod.json",Limit("mod.json")));
+        CheckPackageSize(data.LongLength,info.LevelParts.Length!=0);
         var allowed=Names(info).ToHashSet(StringComparer.Ordinal);
         if(zip.GetEntry(CoverEntry)!=null) allowed.Add(CoverEntry);
         Check(zip.Entries.Count==allowed.Count && zip.Entries.All(e=>allowed.Remove(e.FullName)),
             "Missing, duplicate or unexpected guest package entries.");
-        var files=new Dictionary<string,byte[]>(StringComparer.Ordinal);
+        // Check the whole level budget before expanding any of the object groups.
         int remaining=GuestLevelParts.MaxTotalBytes;
         foreach(var entry in zip.Entries) {
-            var body=GuestBehavior.Read(zip,entry.FullName,Limit(entry.FullName,remaining,Names(info)));
-            if(GuestLevelParts.IsLevelFile(entry.FullName)) remaining-=body.Length;
+            if(!GuestLevelParts.IsLevelFile(entry.FullName)) continue;
+            GuestLevelParts.CheckSize(entry.FullName,entry.Length,remaining);
+            remaining-=(int)entry.Length;
+        }
+        var files=new Dictionary<string,byte[]>(StringComparer.Ordinal);
+        foreach(var entry in zip.Entries) {
+            var body=GuestBehavior.Read(zip,entry.FullName,Limit(entry.FullName));
             uint crc=uint.MaxValue;
             foreach(byte b in body) {
                 crc^=b;

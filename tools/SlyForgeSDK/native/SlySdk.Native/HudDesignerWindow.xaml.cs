@@ -211,7 +211,7 @@ public partial class HudDesignerWindow : Window
             UpdateInputPicker();
             SpanX.IsEnabled=SpanY.IsEnabled=item2.Kind!=HudKind.Button;
             ProgressRow.Visibility=VisibleIf(item2.Kind==HudKind.Bar);
-            Progress.Value=item2.Value;
+            Progress.Value=DisplayValue(item2);
             Alpha.Value=item2.Color&255;
             ActionTitle.Text=item2.Kind==HudKind.Button? T("Mapped button","Toegewezen knop"):T("Event action","Gebeurtenis");
             ActionList.SelectedIndex=Array.IndexOf(Enum.GetValues<HudAction>(),item2.Action);
@@ -221,6 +221,7 @@ public partial class HudDesignerWindow : Window
                 item2.HasScript ? "hud::"+HudLayout.ScriptName(item2.Id)+"() · "+ActionName(item2.Action) :
                 T("Saves the layout and opens the handler for ","Slaat het ontwerp op en opent de functie voor ")+ActionName(item2.Action)+".";
         }
+        if (LogicMode) RefreshLogicMode();
         RefreshValues();
         syncing=false;
         Help();
@@ -234,7 +235,7 @@ public partial class HudDesignerWindow : Window
         PosY.Text=item.Y.ToString();
         SpanX.Text=item.Width.ToString();
         SpanY.Text=item.Height.ToString();
-        Percent.Text=item.Value+"%";
+        Percent.Text=DisplayValue(item)+"%";
         Hex.Text="#"+item.Color.ToString("X8");
         OpacityReadout.Text=Math.Max(1, (int)Math.Round((item.Color&255)*100d/255))+"%";
         Sample.Background=Paint(item.Color);
@@ -243,8 +244,11 @@ public partial class HudDesignerWindow : Window
     private void Help(string? problem=null)
     {
         Hint.Foreground=Ink(problem==null?"Muted":"Warning");
-        Hint.Text=problem ?? T("Drag to move or resize. Right-click for C++ events. Use arrows to nudge. Hold Shift for 8 px.",
-            "Sleep om te verplaatsen of te schalen. Rechtsklik voor C++-acties. Verplaats met de pijltjes of Shift voor 8 px.");
+        Hint.Text=problem ?? (LogicMode
+            ? T("Drag to move or resize. The graph variable score starts at 0. Delete all layers to remove the HUD.",
+                "Sleep om te verplaatsen of te schalen. De variabele score start op 0. Wis alle lagen om de HUD te verwijderen.")
+            : T("Drag to move or resize. Right-click for C++ events. Use arrows to nudge. Hold Shift for 8 px.",
+                "Sleep om te verplaatsen of te schalen. Rechtsklik voor C++-acties. Verplaats met de pijltjes of Shift voor 8 px."));
     }
 
     private void LayerSelected(object sender, SelectionChangedEventArgs e)
@@ -263,6 +267,13 @@ public partial class HudDesignerWindow : Window
     private void SliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if(syncing || selected is not {} item) return;
+        if(sender==Progress && FollowsScore(item))
+        {
+            previewScore=(int)Progress.Value;
+            RefreshValues();
+            PaintStage();
+            return;
+        }
         if(sender==Alpha) item.Color=(item.Color&0xFFFFFF00)|(uint)Alpha.Value;
         else item.Value=(int)Progress.Value;
         if(inSlider) { RefreshValues(); PaintStage(); } else Record();
@@ -307,7 +318,7 @@ public partial class HudDesignerWindow : Window
             Help(T("Use a whole number of pixels.","Voer een geheel aantal pixels in."));
             return;
         }
-        try { Layout.Validate(); }
+        try { ValidateLayout(); }
         catch (InvalidDataException ex)
         {
             rejectedField=box;

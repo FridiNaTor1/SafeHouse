@@ -323,6 +323,8 @@ bool FCutsceneActive()
     return IdCutscene() != 0;
 }
 
+uint64_t IdCutsceneNow() { return IdCutscene(); }
+
 uint64_t NewSkipCutScene()
 {
     static uint64_t s_id = 0;

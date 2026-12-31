@@ -20,11 +20,7 @@ internal static class SafeHousePlaytest
         var profile = Path.Combine(session.FullName, "Profile");
         var mods = Path.Combine(profile, "Mods");
         Directory.CreateDirectory(mods);
-        if (installation.SettingsPath is { } settings && File.Exists(settings))
-        {
-            try { File.Copy(settings, Path.Combine(profile, "Settings.ini"), overwrite: true); }
-            catch (Exception issue) when (issue is FileNotFoundException or DirectoryNotFoundException) { }
-        }
+        CopyPlaySettings(installation.SettingsPath, profile);
 
         var start = new ProcessStartInfo(executable)
         {
@@ -48,6 +44,9 @@ internal static class SafeHousePlaytest
         foreach (var key in new[] { "SLY3_START", "SLY3_STARTOID", "SLY3_START_AT", "SLY3_ADDLO", "SLY3_SETPOS", "SLY3_CAMAT", "SLY2N_SETPROGRESS", "SLY2N_SAVEAT" })
             start.Environment.Remove(key);
         start.Environment.Remove("SLY3_RUNTIME_TEST_WORLD_READ");
+        start.Environment.Remove("SLYFORGE_COVERAGE_FRAME");
+        start.Environment.Remove("SLYFORGE_VK_RAY_QUERY");
+        start.Environment.Remove("SLYFORGE_STUDIO_LIGHTS");
         start.Environment.Remove("SLY3_RUNTIME_TEST_MODULE");
         start.Environment.Remove("SLY3_RUNTIME_TEST_BEHAVIOR");
         start.Environment.Remove("SLY3_MOD_PACKAGE");
@@ -74,6 +73,41 @@ internal static class SafeHousePlaytest
             start.ArgumentList.Add(option);
             start.ArgumentList.Add(value);
         }
+    }
+
+    // FLoadDisplaySettings reads both Settings.ini and sly2input::profilePath.
+    // The second file holds action overrides for keyboard and controller. Keep
+    // the allowlist explicit: no game saves, mod grants or debug settings.
+    private static void CopyPlaySettings(string? settings, string profile)
+    {
+        if (settings == null || Path.GetDirectoryName(settings) is not { Length: > 0 } source) return;
+        CopyIfPresent(settings, "Settings.ini");
+        var actions = Path.Combine("Saves", "advanced_controls.json");
+        CopyIfPresent(Path.Combine(source, actions), actions);
+
+        void CopyIfPresent(string file, string relative)
+        {
+            if (!File.Exists(file)) return;
+            try
+            {
+                using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                var target = Path.Combine(profile, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                // Keep the disposable copy writable even for a read-only source.
+                using var output = File.Create(target);
+                input.CopyTo(output);
+            }
+            catch (Exception issue) when (issue is FileNotFoundException or DirectoryNotFoundException) { }
+        }
+    }
+
+    // A Studio launched from a capture/route shell must still use the real
+    // controls and the gameplay camera. Keep instrumentation for explicit tests.
+    internal static void UseInteractiveInput(ProcessStartInfo start)
+    {
+        foreach (var key in new[] { "SLY2N_PCOPT", "SLY2N_TESTKEYS", "SLY2N_TESTMOUSE", "SLY2N_TESTCURSOR",
+            "SLY2N_ROUTE", "SLY2N_FREECAMAT", "SLY2N_TELEPORT", "SLY2N_HIDDENWINDOW" })
+            start.Environment.Remove(key);
     }
 
     // Older runtimes can terminate on an unknown option. Check for both string
@@ -141,7 +175,7 @@ internal static class SafeHousePlaytest
     }
 
     internal static async Task RequireCapability(SafeHouseInstallations.Installation game, string argument,
-        string version, string unavailable, CancellationToken token, string? value = null)
+        string version, string unavailable, CancellationToken token, string? value = null, string? additionalVersion = null)
     {
         token.ThrowIfCancellationRequested();
         var executable = game.RuntimePath;
@@ -164,8 +198,12 @@ internal static class SafeHousePlaytest
         start.ArgumentList.Add(argument);
         if (value is not null) start.ArgumentList.Add(value);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(8));
         using var process = Process.Start(start) ?? throw new InvalidOperationException(unavailable);
+        // Cold starts of the bundled player on an external drive can outlast the normal probe.
+        bool bundled = string.Equals(executable, SafeHouseInstallations.GuestRuntimePath, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(executable, SafeHouseInstallations.BundledRuntimePath, StringComparison.OrdinalIgnoreCase);
+        int seconds = bundled ? 30 : 8;
+        timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
         var output = ReadOutput(process.StandardOutput);
         var errors = ReadOutput(process.StandardError);
         try { await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
@@ -175,10 +213,11 @@ internal static class SafeHousePlaytest
             catch (InvalidOperationException) { }
             await process.WaitForExitAsync().ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            throw new InvalidOperationException(unavailable);
+            throw new InvalidOperationException($"SafeHouse · {argument} · timeout ({seconds} s)");
         }
         await Task.WhenAll(output, errors).ConfigureAwait(false);
-        if (process.ExitCode != 0 || !output.Result.Contains(version, StringComparer.Ordinal))
+        if (process.ExitCode != 0 || !output.Result.Contains(version, StringComparer.Ordinal) ||
+            (additionalVersion != null && !output.Result.Contains(additionalVersion, StringComparer.Ordinal)))
         {
             var detail = value is null ? null : errors.Result.FirstOrDefault(line => !string.IsNullOrWhiteSpace(line));
             throw new InvalidOperationException(detail is null ? unavailable : $"{unavailable}\n{detail}");

@@ -4,9 +4,14 @@
 
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/voyage.h"
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+#include "shader_studio_weather.h"
+#endif
 #endif
 #include "game/items3.h"
 #include "hudwidget.h"
+#include "speedrun.h"
+#include "trophies.h"
 #include "splitscreen3.h"
 #include "gauge3.h"
 #include "binoc3.h"
@@ -15,6 +20,7 @@
 #include "screen3.h"
 #include "game/sly3.h"
 #include "cheat.h"
+#include "challenge3.h"
 #include "actioninput.h"
 #include "skipcut.h"
 #include "debugmenu.h"
@@ -578,6 +584,8 @@ void UpdateHud(SW* psw)
     // the write is synchronous)
     if (s_ploSaveIcon && FScreenObjIdleLonger(s_ploSaveIcon, 1.0f)) HideScreenObj(s_ploSaveIcon);  // 0x1ADE70: vt slot 50
     UpdateFrontEnd(psw);
+    SpeedrunFrame();   // (speedrun.h)
+    UpdateTrophies(psw);
     UpdateScreenObjs(psw);
     static const bool s_fDbg = std::getenv("SLY2_HUDDBG") != nullptr;
     static int s_stateLast = -2;
@@ -679,7 +687,12 @@ int CFadesOf(const SW* psw, FADEPH ph, int iview, bool fSkyToo, glm::vec4* argba
         if (auto iv = s_mpfadeView.find(plo); iv != s_mpfadeView.end() && iv->second >= 0 && iv->second != iview) continue;
         const FADEPH phFade = FadephOf(plo, psw);
         if (phFade != ph && !(fSkyToo && phFade == FADEPH_Sky)) continue;
-        if (c < cmax) argba[c++] = RgbaFade(plo, dt);
+        if (c < cmax) {
+            argba[c++] = RgbaFade(plo, dt);
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            if (phFade == FADEPH_Sky) slyforge::packs::weather::frame.skyFade(plo->oid,argba[c-1].a);
+#endif
+        }
     }
     return c;
 }
@@ -715,6 +728,16 @@ void DrawFadesHud(SW* psw, FADEPH ph, bool fSkyToo, int width, int height)
 int g_iviewHud3 = -1;
 int g_iviewScene3 = -1;
 bool g_fFadeSkyPass = false;
+
+bool FFadePending3(LO* plo, bool fIncludeHold)
+{
+    if (!plo || !plo->fInWorld || !g_psw || s_serialFades != g_psw->serial) return false;
+    const auto it = s_mpfadeStart.find(plo);
+    if (it == s_mpfadeStart.end()) return false;
+    float dt = std::bit_cast<float>(UFadeField(plo, 0x4C));
+    if (fIncludeHold) dt += std::bit_cast<float>(UFadeField(plo, 0x50));
+    return g_clock.t - it->second < dt;
+}
 
 int CFadesSky3(glm::vec4* argba, int cmax)
 {
@@ -817,8 +840,8 @@ void HudAutoSave(bool fForce)
         std::printf("autosave? force %d slot %d pending %d episode %d\n", (int)fForce, g_islotChosen, (int)g_transition.fPending, IepisodeCur());
     // orig3 0x001CFE08 (Sly 2 0x1ABD98): no slot chosen (card +0x13950), nothing to save to; no save while a world
     // change is under way (FTransitionBusy 0x25AE28: a request pending, an exit fired (SW +0x4424), the wipe going
-    // out); none in the prologue (the episode 0x4798A0 Intro in m_ext, world 0x47989C 35). (The card's own busy flag
-    // +0x1395C and 0x36DBA8: TODO(sly3).) fForce (the copied front end's) skips only the prologue rule.
+    // out); none in the prologue (the episode 0x4798A0 Intro in m_ext, world 0x47989C 35). (0x36DBA8:
+    // TODO(sly3).) fForce (the copied front end's) skips only the prologue rule.
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (slyforge::voyage::active()) {
         if (!slyforge::voyage::exploring() && !g_transition.fPending && g_transition.wipes!=WIPES_Out &&
@@ -828,6 +851,7 @@ void HudAutoSave(bool fForce)
     }
 #endif
     if (g_islotChosen < 0) return;
+    if (FChallengeRunning3()) return;   // (the card's flag +0x1395C, 0x1CFDF8: a game of the chooser's lists runs)
     if (g_transition.fPending || g_transition.wipes == WIPES_Out || (g_psw && g_psw->ploExitPending)) return;
     if (IepisodeCur() == sly3::EP_Intro && g_transition.iwrecCur == sly3::WORLD_PROLOGUE && !fForce) return;
     const CRef ref = RefGetProgress({"flags", "fAutosaveWarned"});

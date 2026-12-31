@@ -1,6 +1,8 @@
 // Sly2-Release: Sly 2: Band of Thieves as a native PC port (see PLAN.md).
 // Development commands for now; the game loop comes with milestone M2/M3.
 
+#include "speedrun.h"
+#include "trophies.h"
 #include "../platform/gpu_choice.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_object.h"
@@ -20,6 +22,7 @@
 #include "actioninput.h"
 #include "bis.h"
 #include "display.h"
+#include "graphics_quality.h"
 #include "brx.h"
 #include "cls.h"
 #include "disc.h"
@@ -28,6 +31,7 @@
 #include "langstore.h"
 #include "worldparts.h"
 #include "texmod.h"
+#include "shd.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "../platform/shader_packs.h"
 #include "../platform/sly3_material_support.h"
@@ -252,6 +256,89 @@ int DumpWorldOne(int iworld, FILE* pf, bool fObjects, bool fGroups, const std::s
     return error.empty() ? 0 : 1;
 }
 
+// A read-only texture inventory for a pack author. Keep the shader, frame
+// and actual draw pass: an image ID alone cannot distinguish palette layers.
+// In particular, guessing three passes can read the next animation frame.
+int TextureIndex(const std::string& world)
+{
+    InitClasses();
+    int first = 0, last = sly3::CWORLD;
+    std::string error;
+    if (world != "all")
+    {
+        if (!world.empty() && world[0] >= '0' && world[0] <= '9')
+        {
+            int index = 0;
+            const char* end = world.data() + world.size();
+            const auto parsed = std::from_chars(world.data(), end, index);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || index >= sly3::CWORLD)
+            {
+                std::fprintf(stderr, "Invalid texture inventory world: %s\n", world.c_str());
+                return 2;
+            }
+        }
+        FK fk;
+        if (!FResolveWorld(world, fk, first, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 2; }
+        last = first + 1;
+    }
+    int loaded = 0;
+    for (int i = first; i < last; ++i)
+    {
+        FK fk = g_disc.FkWorld(i);
+        if (!fk.cb) continue;
+        auto sw = std::make_unique<SW>();
+        sw->filter = i;
+        std::size_t read = 0, size = 0;
+        if (!FLoadWorldFile(sw.get(), fk, "", &read, &size)) return 1;
+        ++loaded;
+        std::map<std::pair<const BMP*, const CLUT*>, std::string> names;
+        std::size_t records = 0, missing = 0, errors = 0;
+        std::vector<uint8_t> pixels;
+        for (const auto& sh : g_shds.ashd)
+        {
+            if (!sh || sh->atex.empty()) continue;
+            bool used[3]{};
+            for (const auto& pass : sh->apass)
+                if (pass.fTextured && pass.itexPass >= 0 && pass.itexPass < 3) used[pass.itexPass] = true;
+            for (int frame = 0; frame < int(sh->atex[0].apbmp.size()); ++frame)
+                for (int pass = 0; pass < 3; ++pass)
+                {
+                    if (!used[pass]) continue;
+                    const TEXSEL sel = TexselFromShd(sh.get(), frame, pass);
+                    // A filtered record deliberately has no payload in this
+                    // world. CLUTs only matter to indexed transfers. Passing
+                    // a selected, malformed payload to the decoder must fail.
+                    const bool indexed = sel.pbmp && (sel.pbmp->psm == 0x13 || sel.pbmp->psm == 0x14);
+                    if (!sel.pbmp || (sel.pbmp->texk == TEXK_Filtered && !sel.pbmp->pab) ||
+                        (indexed && (!sel.pclut || (sel.pclut->texk == TEXK_Filtered && !sel.pclut->pargba))))
+                    {
+                        ++missing;
+                        continue;
+                    }
+                    auto [it, fresh] = names.try_emplace(std::make_pair(sel.pbmp, sel.pclut));
+                    if (fresh)
+                    {
+                        if (!FDecodeTexture(sel.pbmp, sel.pclut, pixels, error))
+                        {
+                            if (++errors <= 4)
+                                std::fprintf(stderr, "World %d shader %d frame %d pass %d: %s\n",
+                                             i, sh->id, frame, pass, error.c_str());
+                            continue;
+                        }
+                        it->second = SzTextureModName(pixels, sel.pbmp->dx, sel.pbmp->dy);
+                    }
+                    if (it->second.empty()) continue;
+                    ++records;
+                    std::printf("texture-id %d %d %d %d %d %s\n", i, sh->id, frame, pass, sel.pbmp->id, it->second.c_str());
+                }
+        }
+        std::fprintf(stderr, "World %d: %zu texture bindings, %zu empty selections, %zu decode errors\n",
+                     i, records, missing, errors);
+        if (!records || errors) return 1;
+    }
+    return loaded && std::fflush(stdout) == 0 && !std::ferror(stdout) ? 0 : 1;
+}
+
 int DumpWorld(const std::string& w, const std::string& out, bool fObjects, bool fGroups)
 {
     InitClasses();
@@ -434,16 +521,18 @@ int PhysCheckMain(const std::vector<std::string>& args);  // physcheck.cpp
 #include "../platform/gl_context.h"
 #if defined(_WIN32) && SLY3_EDITOR && defined(CANE_VULKAN) && defined(SLY_RUNTIME_WASM)
 #include "shader_compile.h"
-// Offline Studio check. Read the three named stages from a temporary working
-// directory. No renderer, mod activation, game data or user profile is needed.
+// Offline Studio check. Read the named stages and optional v2 pipeline from
+// a private directory. No renderer, mod activation, data or profile is needed.
 static int CheckStudioGLSL()
 {
     namespace packs = slyforge::packs;
     try {
-        const packs::Sources files{
-            packs::read("screen.vert", 16384), packs::read("common.glsl", 16384),
-            packs::read("post.frag", 16384)
-        };
+        const auto files = packs::loadSources(".", true);
+        if (!files.pipeline.empty()) {
+            packs::validateProgram(files);
+            std::puts("slyforge-glsl/2");
+            return 0;
+        }
         auto code = packs::prepare(files, true);
         packs::Compiler compiler;
         compiler.build(code.vs, 0);
@@ -657,6 +746,7 @@ int main(int argc, char** argv)
 #ifdef _WIN32
     if (argc == 2 && !std::strcmp(argv[1], "--mod-editor-preview-support")) {
         std::puts("slyforge-editor-preview/1");
+        std::puts("slyforge-editor-input/1");
         return 0;
     }
 #endif
@@ -893,6 +983,9 @@ int main(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--settings-selftest")) command = "settings-selftest";
         else if (!std::strcmp(argv[i], "--renderer-selftest")) command = "renderer-selftest";
         else if (!std::strcmp(argv[i], "--gl-selftest")) command = "gl-selftest";
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+        else if (!std::strcmp(argv[i], "--studio-selftest")) command = "studio-selftest";
+#endif
         else if (!std::strcmp(argv[i], "--rumble-selftest")) command = "rumble-selftest";
         else if (!std::strcmp(argv[i], "--audio-selftest")) { command = "audio-selftest"; if (i + 1 < argc && argv[i + 1][0] != '-') arg = argv[++i]; }
         else if (!std::strcmp(argv[i], "--list-audio-devices")) command = "list-audio-devices";
@@ -1079,6 +1172,7 @@ int main(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--list-languages")) command = "list-languages";
         else if (!std::strcmp(argv[i], "--dump-world-ids") && i + 1 < argc) { command = "dump-world-ids"; arg = argv[++i]; }
         else if (!std::strcmp(argv[i], "--import-ps3-languages") && i + 2 < argc) { command = "import-ps3-languages"; arg = argv[++i]; arg2 = argv[++i]; }
+        else if (!std::strcmp(argv[i], "--texture-index") && i + 1 < argc) { command = "texture-index"; arg = argv[++i]; }
         else if (!std::strcmp(argv[i], "--dump-textures") && i + 2 < argc) { command = "dump-textures"; arg = argv[++i]; arg2 = argv[++i]; }
         else if (!std::strcmp(argv[i], "--ps3-hd-textures") && i + 2 < argc) { command = "ps3-hd-textures"; arg = argv[++i]; arg2 = argv[++i]; }
         else if (!std::strcmp(argv[i], "--ps3-hd-png")) fPs3HdPng = true;   // (--ps3-hd-textures: PNG files, not Textures.pak)
@@ -1241,6 +1335,14 @@ int main(int argc, char** argv)
         }
         cane::prepareSeriesSaveProfile(cane::GameId::Sly3, 0x6808, 0x5408);
     }
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+    if (command && !std::strcmp(command, "studio-selftest"))
+    {
+        if (fRendererArg) g_rendererWanted = rendererArg;
+        int ShaderStudioSelfTest(const std::string&);
+        return ShaderStudioSelfTest(out);
+    }
+#endif
     if (command && !std::strcmp(command, "gl-selftest"))   // (no disc; --renderer as for play)
     {
         if (fRendererArg) g_rendererWanted = rendererArg;
@@ -1404,6 +1506,7 @@ int main(int argc, char** argv)
     int DumpTextCommand(const std::string&);  // textmod.cpp
     if (command && !std::strcmp(command, "dump-text")) return DumpTextCommand(arg);
     int DumpTexturesCommand(const std::string&, const std::string&);  // texmod.cpp
+    if (command && !std::strcmp(command, "texture-index")) return TextureIndex(arg);
     if (command && !std::strcmp(command, "dump-textures")) return DumpTexturesCommand(arg, arg2);
     int Ps3HdTexturesCommand(const std::string&, const std::string&, bool);  // ps3hd.cpp
     if (command && !std::strcmp(command, "ps3-hd-textures")) return Ps3HdTexturesCommand(arg, arg2, fPs3HdPng);
@@ -1546,6 +1649,15 @@ int main(int argc, char** argv)
         if (!go.fHeadless)
         {
             std::string message;
+            bool allowPacks = !fNoModPackages && !modsDir.empty();
+#ifdef SLY_RUNTIME_BEHAVIOR
+            allowPacks = allowPacks && !slyforge::ModLoader::privateLibrary() && levelPackage.empty();
+#endif
+            if (allowPacks) {
+                const auto discRegion = g_disc.Region();
+                sly3::quality::resources = sly3::quality::Probe(cane::path(modsDir),
+                    discRegion == DISCREGION::Europe ? "pal" : discRegion == DISCREGION::Usa ? "usa" : "");
+            } else sly3::quality::resources = {};
             FLoadDisplaySettings(cane::userDirectory(), &message);
             std::printf("settings: %s\n", message.c_str());
             ApplyLanguageSetting(g_saveopts.language);   // (region.h: Settings.ini's Language)
@@ -1581,7 +1693,11 @@ int main(int argc, char** argv)
         go.height = vo.height;
         go.loadmaps = vo.loadmaps;
         for (JOYPRESS& press : go.apress) press.frame -= go.vbBase;  // (--press-vblank-base: the reference's vblanks)
-        return RunGame(go);
+        SpeedrunInit();   // (speedrun.h: the launcher's speedrunner mode)
+        TrophiesStart();
+        const int nExit = RunGame(go);
+        TrophiesStop();
+        return nExit;
     }
     std::fprintf(stderr,
                  "usage: Sly2-Release [--disc disc.iso | --data-dir dir] --list-keys | --dump-world VA|SECTOR:CB [--out file]\n"
@@ -1589,12 +1705,13 @@ int main(int argc, char** argv)
                  "       | --parse-splice W | --eval-splice W [--maps dir] [-v] | --splice-selftest | --language-selftest DIR | --rumble-selftest | --action-input-selftest | --settings-selftest | --renderer-selftest\n"
                  "       | --list-sounds W | --play-music W [--song ID] [--stem 0|1|2] | --play-sfx W [--song SOUNDID] | --play-dialog W [--song ID]\n"
                  "       | --list-movies | --play-movie ID [--out frames-dir] [--seconds T]   (W: boot, frontend, a world record 2..43, SECTOR:CB)\n"
-                 "       | --convert DIR [--no-export-textures] | --export-textures [--out DIR] | --dump-textures DIR W\n");
+                 "       | --convert DIR [--no-export-textures] | --export-textures [--out DIR] | --dump-textures DIR W | --texture-index W|all\n");
     return 2;
 }
 
 #ifdef __SWITCH__
 #undef main
+#include "../ape-common/trophies/sly_trophies.h"
 #include "../platform/switch/image_install.h"
 namespace
 {
@@ -1615,5 +1732,5 @@ bool FInstalled(const std::string& data) { return CaneSwitch::DiscImageInstalled
 // installer, then Sly3Main with the installation and the user folder, as the PC launcher starts it). The only global
 // symbol of the game's object (cmake/Switch.cmake).
 extern "C" const CaneSwitch::Game cane_game_sly3;
-const CaneSwitch::Game cane_game_sly3 = {"sly3", "Sly 3: Honor Among Thieves", FInstalled, &s_install, Sly3Main};
+const CaneSwitch::Game cane_game_sly3 = {"sly3", "Sly 3: Honor Among Thieves", FInstalled, &s_install, Sly3Main, nullptr, cane::trophies::SetOf};
 #endif

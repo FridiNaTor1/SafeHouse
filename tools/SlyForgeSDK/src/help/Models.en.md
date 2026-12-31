@@ -1,16 +1,34 @@
 # Models, characters and vehicles
 
-The native Windows Sly SDK opens self-contained glTF 2.0 files (`.glb`). Inspect geometry, UVs and base color in the asset library, then place models in an editable project scene. The SDK stores the GLB and its placement in your `.slyn` project. A new playable character, vehicle or object in Sly 3 requires a separate integration with the SafeHouse runtime.
+SlyForge Studio on Windows opens self-contained glTF 2.0 files (`.glb`). Inspect geometry, UVs and base color in the asset library, then place models in an editable project scene. The SDK stores the GLB and its placement in your `.slyn` project. A new playable character, vehicle or object in Sly 3 requires a separate integration with the SafeHouse runtime.
+
+## Build a box and check its size
+
+1. Open **Model Builder** from this guide. A new model starts empty. Add a box and select it. Set the dimensions in metres in the inspector.
+2. Frame the model. Rotate the view to check all sides. Adjust one dimension and use **Ctrl+Z** to check that you can restore it.
+3. Save your model to a project, save the project and reopen it. Check the dimensions again. This proves that the project retained your edit.
+
+**For a game test** — Open a supported vehicle or object sample and edit its linked model. An unrelated GLB in the project scene has no gameplay binding. [Choose a sample and test its controls](./GameSamples.en.md).
 
 ## Edit a pose, animation or material
 
-**Start → Animation Studio** opens Orbit, a small articulated lamp. For your own asset, select a GLB in **Assets** and choose **Tools → Model & Animation Studio**. Verify the filename and clip at the top. You can also use **Open GLB** inside the studio.
+Open **Animation Studio** and choose a source. Use a project GLB, or choose a character or object from linked game data. For key editing, pick a model with a skeleton and a clip. Check the filename and clip before editing. A static model can be inspected without an animation track.
 
 1. Copy a clip to keep the original. Pick a joint in the viewport or search the list on the left. Right-drag to orbit and scroll to zoom.
 2. Select a time on the timeline. Choose local position, rotation or scale. Adjust the three axes and choose **Update key**. Drag a diamond to retime it. Play and loop to inspect intermediate poses.
 3. Use the material controls to change the base color. Use undo if a change affects a shared material. Export a separate GLB or store the model in the project, then save the project.
 
-A clip saved in a GLB still needs playback logic in the mod. This editor does not register clips as replacements for game animations.
+A standalone GLB needs its own playback logic. To replace a game animation, start with the source in your game data.
+
+## Replace an existing animation
+
+1. Open **Animation Studio → Game characters → All animations…**. Search by character, level or ASEG number. Check the game edition, level and outfit. Use **Other objects** for standalone objects. Some source records are view-only.
+2. Open a bound clip and pause at the time you want to change. Drag a joint in the viewport. **Free** moves parallel to the screen. **X**, **Y** and **Z** constrain the move to one axis. Use **Rotate · R** to keep the bone length. For example, drag the elbow to rotate the shoulder. The forearm and hand follow. Only the shoulder receives a rotation key. This requires two directly connected joints. Press **R** again to return to Free. **Auto key** records the change when you release. With Auto key off, preview the pose and press **I** to set the key.
+3. **Range** starts at **1 key**. Try **±200 ms** to ease the motion. The change peaks at the yellow line and fades to zero on either side. This works on linear tracks. **Ctrl+Z** undoes the entire gesture. Loop the clip and check the transitions into and out of the edited pose.
+4. **Ctrl+S** saves a resumable `.slyn` project. Reopen it with the same game data. **Ctrl+Shift+S** creates a new project copy in this editor.
+5. **Ctrl+E** exports the current clip as a `.sly3mod`. **Ctrl+Shift+E** bundles 2 to 64 clips from the same character. Check the supported editions and required Motion Overlay version. Open the file under **Mods** in SafeHouse, review its contents and decide whether to enable it. Play the situation that triggers the original animation.
+
+Keep the duration, joint hierarchy and character binding intact. The editor explains why export is unavailable if any of these checks fail. Each clip allows up to 512 changed tracks and 16,384 keys. Disable the package to restore the original motion.
 
 ## Start with the Harbor demo
 
@@ -42,7 +60,7 @@ Use **Save to project** to keep the editable part data and GLB together. Save th
 
 ## Build a drivable car
 
-1. Choose **New mod → Custom drivable vehicle**. Open **Edit model** from the project overview. The Canal Coupe has an open interior with two seats and independent body parts.
+1. Choose **Ctrl+N → All templates → Vehicles → Custom drivable vehicle**. Open **Edit model** from the project overview. The Canal Coupe has an open interior with two seats and independent body parts. To start a C++ project without a vehicle, choose **Project → New C++ mod** or **Ctrl+N → C++ mod**.
 2. For your own model, use `chassis`, `wheel_front_left`, `wheel_front_right`, `wheel_rear_left`, and `wheel_rear_right`. Place each wheel around its axle and choose **Keep parts and pivots**. Right-click the GLB in **Assets** and choose **Use as drivable vehicle**. SafeHouse uses the GLB dimensions in metres for the body collider, wheelbase and model scale.
 3. Under **Mount points**, create a seat named `driver_seat` and an interaction point `driver_entry` beside the driver's door. Link the driver's door to `left_door_hinge` in **Door animation**. Place the optional `driver_handle` on the door handle. Add `driver_left_grip` and `driver_right_grip` as interaction points where Sly’s left and right hands meet the steering wheel. Name the lamp mounts `headlight_left` and `headlight_right` with local +Z forward. Open **Vehicle settings** to adjust handling, the follow camera, headlights, sinking and damage.
 4. Open **Test World**. While freely controlling a character, the default **L3 + R3** opens the vehicle menu. Confirm with **Cross**. The prompt beside the driver's door or while seated shows the mapped input and the action in the game language. **F5** can also launch your project in a playable stock level.

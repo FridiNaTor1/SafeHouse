@@ -378,13 +378,24 @@ void CEditor::BumpProxiesIn(int iobjrec, int d)
     const EDITOBJREC& r = m_rec.aobj[iobjrec];
     const std::size_t ib1 = r.ibRecord + (r.ibBody - r.ibRecord) + r.cb;
     for (const EDITOBJREC& r2 : m_rec.aobj)
-        if (r2.ibRecord >= r.ibRecord && r2.ibRecord < ib1 && FCidDerivedFrom(r2.cid, EDCID(6)) && r2.ibMatrix) FBumpInstances(IgrpOfProxy(r2.oid), d);
+        if (r2.ibRecord >= r.ibRecord && r2.ibRecord < ib1 && FCidDerivedFrom(r2.cid, EDCID(6)) && r2.ibMatrix) FBumpInstances(IgrpOfProxy(r2), d);
 }
 
-int CEditor::IgrpOfProxy(int oidProxy) const
+int CEditor::IgrpOfProxy(const EDITOBJREC& proxy) const
 {
+#if EDGAME_SLY3
+    if (!proxy.ibMatrix) return -1;
+    if (const auto roots=m_rootsByMatrix.find(proxy.ibMatrix); roots!=m_rootsByMatrix.end() && !roots->second.empty())
+        return roots->second.front()->igrp;
+    // Nested records are outside the top-level edit index. Streaming
+    // proxies do not consume a pool row until activated, so skip those.
+    if (proxy.depth)
+        for (const auto& root : m_rec.placementRoots)
+            if (root.matrix==proxy.ibMatrix && root.object) return root.object->igrp;
+#else
     for (const auto& up : m_psw->aploAll)
-        if (up->oidInstance == oidProxy && up->igrp >= 0) return up->igrp;
+        if (up->oidInstance == proxy.oid && up->igrp >= 0) return up->igrp;
+#endif
     return -1;
 }
 

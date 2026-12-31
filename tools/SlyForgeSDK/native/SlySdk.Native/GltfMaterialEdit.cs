@@ -108,13 +108,21 @@ internal static class GltfMaterialEdit
         return WriteDocument(document, oldJsonSize, root);
     }
 
+    internal const int MaxDocumentBytes = 128 * 1024 * 1024;
+    private static JsonObject ParseRoot(ReadOnlySpan<byte> json) =>
+        JsonNode.Parse(json) as JsonObject ?? throw new InvalidDataException("A glTF document must have a JSON object at its root.");
+
     internal static JsonObject ReadDocument(byte[] document, out int jsonSize)
     {
-        if (document.Length < 20 || !document.AsSpan().StartsWith("glTF"u8) || !document.AsSpan(16, 4).SequenceEqual("JSON"u8))
+        if (document.Length is < 20 or > MaxDocumentBytes || !document.AsSpan().StartsWith("glTF"u8) ||
+            BinaryPrimitives.ReadInt32LittleEndian(document.AsSpan(4, 4)) != 2 ||
+            BinaryPrimitives.ReadInt32LittleEndian(document.AsSpan(8, 4)) != document.Length ||
+            !document.AsSpan(16, 4).SequenceEqual("JSON"u8))
             throw new InvalidDataException("Invalid binary glTF (.glb).");
         jsonSize = BinaryPrimitives.ReadInt32LittleEndian(document.AsSpan(12, 4));
-        if (jsonSize < 0 || jsonSize > document.Length - 20) throw new InvalidDataException("Invalid GLB JSON chunk.");
-        return JsonNode.Parse(document.AsSpan(20, jsonSize))!.AsObject();
+        if (jsonSize <= 0 || jsonSize % 4 != 0 || jsonSize > document.Length - 20)
+            throw new InvalidDataException("Invalid GLB JSON chunk.");
+        return ParseRoot(document.AsSpan(20, jsonSize));
     }
 
     internal static byte[] WriteDocument(byte[] document, int oldJsonSize, JsonObject root)
@@ -122,7 +130,7 @@ internal static class GltfMaterialEdit
         var json = JsonSerializer.SerializeToUtf8Bytes(root);
         var padded = checked((json.Length + 3) & ~3);
         var length = checked(document.Length - oldJsonSize + padded);
-        if (length > 128 * 1024 * 1024)
+        if (length > MaxDocumentBytes)
             throw new InvalidDataException("The edited GLB exceeds 128 MB.");
         var output = new byte[length];
         document.AsSpan(0, 20).CopyTo(output);
@@ -136,7 +144,9 @@ internal static class GltfMaterialEdit
 
     internal static byte[] EmbedGltf(byte[] data, Func<string, byte[]>? sidecar)
     {
-        var root = JsonNode.Parse(data)!.AsObject();
+        if (data.Length > MaxDocumentBytes) throw new InvalidDataException("The glTF exceeds 128 MiB.");
+        var root = ParseRoot(data);
+        long encoded = 0;
         foreach (var group in new[] { "buffers", "images" })
         {
             if (root[group] is not JsonArray entries) continue;
@@ -144,6 +154,9 @@ internal static class GltfMaterialEdit
             {
                 if (entry["uri"]?.GetValue<string>() is not { } uri || uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
                 var bytes = sidecar?.Invoke(uri) ?? throw new InvalidDataException($"Missing glTF asset: {uri}");
+                encoded += 4 * ((bytes.LongLength + 2) / 3);
+                if (encoded > MaxDocumentBytes - 20)
+                    throw new InvalidDataException("The embedded glTF resources exceed 128 MiB.");
                 var type = group == "buffers" ? "application/octet-stream"
                     : bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71 }) ? "image/png" : "image/jpeg";
                 entry["uri"] = $"data:{type};base64,{Convert.ToBase64String(bytes)}";
@@ -151,7 +164,7 @@ internal static class GltfMaterialEdit
         }
         var json = JsonSerializer.SerializeToUtf8Bytes(root);
         var padded = checked((json.Length + 3) & ~3);
-        if (padded > 128 * 1024 * 1024 - 20) throw new InvalidDataException("The edited GLB exceeds 128 MB.");
+        if (padded > MaxDocumentBytes - 20) throw new InvalidDataException("The edited GLB exceeds 128 MB.");
         var document = new byte[20 + padded];
         "glTF"u8.CopyTo(document);
         BinaryPrimitives.WriteInt32LittleEndian(document.AsSpan(4, 4), 2);

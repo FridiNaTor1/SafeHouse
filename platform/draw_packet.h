@@ -120,6 +120,9 @@ struct TextureDesc {
   uint8_t wrapS = kWrapRepeat, wrapT = kWrapRepeat, minFilter = kFilterNearestMipLinear, magFilter = kFilterLinear;
   int32_t maxLevel = 1000;
   const void* pixels = nullptr;
+  // Sampled only, never a render target. Upload level zero and generate the other levels
+  // before the texture can be sampled. No initial clear of the chain needed.
+  bool sampledMipChain = false;
 };
 
 // (added with the buffers) a buffer's use as glBufferData's usage hint: GL_STATIC_DRAW, GL_DYNAMIC_DRAW, GL_STREAM_DRAW
@@ -161,6 +164,7 @@ struct Attachment {
 struct SamplerDesc {
   uint8_t wrapS = kWrapRepeat, wrapT = kWrapRepeat, minFilter = kFilterNearestMipLinear, magFilter = kFilterLinear;
   float anisotropy = 1.0f;
+  int maxLevel = 1000, mipBias = 0; // highest sampled mip and bias in quarters of a level
 };
 
 struct Packets {

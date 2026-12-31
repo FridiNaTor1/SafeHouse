@@ -50,6 +50,7 @@
 #include "../binoc.h"
 #include "../cls.h"
 #include "../damage.h"
+#include "../debug_encounters.h"
 #include "../actor.h"
 #include "../guard.h"
 #include "../jobend3.h"
@@ -203,6 +204,7 @@ void ResetSwInPlace3(SW* psw)
     for (const auto& pl : psw->aploAll)
         if (pl && IPlayerCarm3(pl.get()) >= 0) SetCarmPlayer3(pl.get(), -1);
     SetPoCurrent(psw, nullptr);
+    debug_encounters::onRetry(psw);
     // Option 846 can temporarily override the selected character. Clear it after the
     // real player so the failed attempt cannot keep camera focus on a scripted object.
     SetPoForced(psw, nullptr);
@@ -250,7 +252,7 @@ void ResetSwInPlace3(SW* psw)
     }
     sly3::ResetTriggersInPlace3();                      // (VOLTRIGGER slot 31 0x15D2A8)
     ResetGuardsAtStart(psw);
-    SendStartEvents3(psw);
+    SendStartEvents3(psw, true);
     // (the load's passes leave out the objects of spare rows (fSpareNs); 0x1FC1F0 tests the row's node, which an
     // acquired row clears: the ones in the world get their reset and event 17 here, e.g. the turf war's playable
     // Carmelita 28 (a spare row's instance), whose knock-out (state 14) the retry must end)
@@ -350,6 +352,8 @@ void DetachActor3Base(LO* plo, LO* pproxy)
     }
     // 0x154350(p, slot i, 0) for the three item slots: a held item ended (gadget.cpp)
     EndActorAbilitySlots(pa);
+    // PAL 0x1528A8 / USA 0x1528B0. The next task re-applies its own lock.
+    if (plo->U32Field3(0, 0x1274)) plo->SetField3(0, 0x1274, 0);
 }
 NATIVEFN3(0x152828, DetachActor3Base);
 

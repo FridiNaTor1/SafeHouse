@@ -1,0 +1,13 @@
+# USA 15:3129. The longer briefing leaves the chopper farther south at control handoff.
+after-warp 0
+waitpo 68717 1500
+waittask 3131 1 800
+waitcmd 3132 9 1700 ever
+aim 189 364 -8219 walk CROSS@173+4 strength=1.0
+waitcmd 3132 10 180 ever
+waitcmd 3132 12 1000 ever
+# Throw inland over the hangar to exercise body impact without a water volume.
+aim 113 -310 -2800 walk R1@48+6,R1@85+6 strength=1.0
+aim 50 -310 -11250 walk R1@5+6,R1@40+6 strength=1.0
+waitcmd 3132 13 450 ever
+wait 240

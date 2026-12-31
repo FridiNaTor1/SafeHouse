@@ -130,7 +130,9 @@ struct SAVEOPTS
     bool fTextureCache = cane::settings::kTextureCacheDefault != 0;
     bool fTextureStreaming = cane::settings::kTextureStreamingDefault != 0;
     // (Sly 3) the Camera Options per camera kind (flags joyLeft mpcamprefkfReverse*): [kind][0] Left/Right, [1] Up/Down
-    bool afCamReverse[8][2] = {};
+    int camPreference[8][2] = {};  // Default, Reversed, or Camera (linked axes)
+    // (PC) the dive tunnel at Kaine Island (diver3.cpp): the left stick swims and the right one aims; off: the PS2's sticks
+    bool fTunnelStick = false;
     // (s3-3dtoggle) Settings.ini [Graphics] 3D Mode: the original's 3-D (anaglyph) mode offered (gauge3.h FAsk3d3)
     bool f3dMode = false;
 };

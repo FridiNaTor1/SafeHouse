@@ -447,6 +447,24 @@ uint32_t TakeBtn(uint32_t grf) { return GrfbtnTakePressed(grf); }
 }  // namespace
 
 // ------------------------------------------------------------ the episodes' progress
+std::vector<std::string> AstrEpisodeJobs3(int iep)
+{
+    std::vector<std::string> a;
+    if (iep < 0 || iep >= 9) return a;
+    const int c = NElf(VA_JOBS + 8 * uint32_t(iep));
+    const uint32_t va = UElf(VA_JOBS + 8 * uint32_t(iep) + 4);
+    for (int i = 0; i < c; ++i) a.push_back(g_disc.StrElf(UElf(va + 4 * uint32_t(i))));
+    return a;
+}
+
+bool FFinalJobComplete3()
+{
+    const std::vector<std::string> a = AstrEpisodeJobs3(kEpisodeFinal3);
+    if (a.empty()) return false;
+    const CRef r = RefGetProgress({a.back(), "is_complete"});
+    return r.m_tagk == TAGK_Bool && r.m_bool;
+}
+
 bool FEpisodeComplete3(int iep)
 {
     if (iep < 0 || iep >= 9) return false;
@@ -662,6 +680,8 @@ void SetEpMenuReturn3(int iep)
     if (s_ret.state != -1) return;
     s_ret = EPRETURN{iep == sly3::EP_Trainer ? 1 : 6, iep, 0, 0};
 }
+
+void ResetEpMenuReturn3() { s_ret = EPRETURN{}; }
 
 // (hud.h) the list pages' picture slots (dvd_menu's kind-7 elements 0x649..0x64E): the chosen row's picture, the kind-2
 // item of the list's streamed group (0x16F2B0 of the text owner +0x54: one shader per row, in the rows' order)

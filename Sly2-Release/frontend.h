@@ -43,6 +43,13 @@ constexpr int kSlotPages = 10;
 constexpr int kSlotMax = kSlotsPerPage * kSlotPages;
 constexpr int kSlotsCard = 3;   // (the original's: the save folder's files, the card's checks)
 extern SAVESLOT g_aslot[kSlotMax];
+// An imported game may be the only readable slot on a later page.
+inline bool FHasSaveFolder()
+{
+    for (const SAVESLOT& slot : g_aslot)
+        if (slot.fFile) return true;
+    return false;
+}
 extern int g_islotCur;      // orig g_save +0xFD54: the newest slot (-1: none)
 extern int g_islotChosen;   // orig g_save +0xFD50: the slot the game is played from (its saves go there)
 // orig 0x001AB630 / 0x001AB418 state 6: the slots read, the newest chosen. dirDev: a fallback directory
@@ -50,6 +57,8 @@ extern int g_islotChosen;   // orig g_save +0xFD50: the slot the game is played 
 void ReadSaveSlots(const std::string& dirDev);
 // orig 0x001AB630 after the card changed (the folder made): the slots validated, the newest chosen again
 void RechooseSaveSlots();
+// (ShadowNet, cloudsave.h) slot i read again from its file (a Cross-Saves download), the newest chosen again
+void ReloadSaveSlot(int islot);
 // a progress value of a slot (orig 0x2581C0 on the slot's block)
 CRef RefProgressOfSlot(int islot, const std::vector<std::string>& apath);
 // orig 0x001AD320 + 0x001ABCE8: the current progress into slot i (its file written)

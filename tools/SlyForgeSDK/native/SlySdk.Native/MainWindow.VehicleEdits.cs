@@ -6,8 +6,10 @@ namespace SlySdk.Native;
 
 public partial class MainWindow
 {
-    private static string GameModelCache => smokeVehicleCache ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SlyForge","Cache");
+    private static string GameModelCache => smokeVehicleCache ??
+        (SafeHouseInstallations.PairedRoot is null
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SlyForge","Cache")
+            : Path.Combine(Local,"Cache"));
 
     private static async Task<(ModelBuilderDocument Original, ModelBuilderDocument Edited)> ResolveVehicleEdit(
         Game game, ProjectArchive archive)
@@ -65,7 +67,7 @@ public partial class MainWindow
             RefreshLinkedVehicleAssets();
             if (current == "textures") RefreshBrowser();
             Save(false);
-            if (!modified) Log(T("Modelwijzigingen bewaard. Test met F5.", "Model edits saved. Press F5 to test."));
+            if (!modified) Log(ShortcutTip("Modelwijzigingen bewaard. Test met F5.", "Model edits saved. Press F5 to test."));
         }
         catch (Exception ex)
         {

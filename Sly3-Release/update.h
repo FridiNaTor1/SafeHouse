@@ -53,7 +53,7 @@ void RegisterSwPass(uint32_t pfnOrig, PFNSWPASS pfn, const char* pszFile = __bui
 // an identical object/member/argument still on the pending list, including across callback families.
 using PFNDEFERREDCALL = void (*)(void* object, int arg);
 void PostDeferredCall(void* object, uint32_t pfnOrig, PFNDEFERREDCALL pfn, int arg = 0);
-void CancelDeferredCalls(void* object);  // 0x149B58 (grf 1)
+void CancelDeferredCalls(void* object, uint32_t pfnOrig = 0);  // 0x149B58 (grf 1 or 3)
 // orig 0x149A50: append a pointer-argument member without the 0x149AB8 duplicate check.
 using PFNDEFERREDPOINTERCALL = void (*)(void* object, void* arg);
 void PostDeferredPointerCall(void* object, uint32_t pfnOrig, PFNDEFERREDPOINTERCALL pfn, void* arg);

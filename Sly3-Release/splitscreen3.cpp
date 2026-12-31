@@ -47,6 +47,7 @@
 #include "../platform/system_settings.h"
 
 #include <GLFW/glfw3.h>
+#include "studio_input.h"
 
 #include <algorithm>
 #include <array>
@@ -208,7 +209,7 @@ void ReadSeatDevice(const SEAT& seat, GLFWwindow* pwindow, uint16_t* pgrf, float
         a[2] = Deadzone(gp.axes[GLFW_GAMEPAD_AXIS_RIGHT_X]);
         a[3] = -Deadzone(gp.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y]);
     }
-    else if (seat.dev == DEV_Keyboard && pwindow && glfwGetWindowAttrib(pwindow, GLFW_FOCUSED))
+    else if (seat.dev == DEV_Keyboard && slyforge::InputFocused(pwindow))
     {
         bool af[PCA_Max] = {};
         for (int i = 0; i < PCA_Max; ++i) af[i] = FKeyBinding(pwindow, g_pcinput.keyboard[size_t(i)]);
@@ -616,7 +617,7 @@ void UpdateSelect(GLFWwindow* pwindow, const std::array<uint8_t, GLFW_JOYSTICK_L
         if (FLog()) std::printf("split3: the hackers' select (%d players)\n", s.cview);
     }
     if (!s.fSelect) return;
-    const bool fFocused = pwindow && glfwGetWindowAttrib(pwindow, GLFW_FOCUSED);
+    const bool fFocused = slyforge::InputFocused(pwindow);
     static const int s_cHold = std::getenv("SLY3_HACKSELECTHOLD") ? std::atoi(std::getenv("SLY3_HACKSELECTHOLD")) : 0;
     bool fAll = true;
     for (int i = 0; i < s.cview; ++i)
@@ -702,7 +703,7 @@ void UpdateSeats(GLFWwindow* pwindow, int frame)
                                      (gp.buttons[GLFW_GAMEPAD_BUTTON_BACK] == GLFW_PRESS ? 8 : 0) |
                                      (gp.buttons[ButtonBack()] == GLFW_PRESS ? 16 : 0));
     }
-    const bool fFocused = pwindow && glfwGetWindowAttrib(pwindow, GLFW_FOCUSED);
+    const bool fFocused = slyforge::InputFocused(pwindow);
     const bool fSpace = fFocused && glfwGetKey(pwindow, GLFW_KEY_SPACE) == GLFW_PRESS;
     const bool fTab = fFocused && glfwGetKey(pwindow, GLFW_KEY_TAB) == GLFW_PRESS;
     const bool fBackspace = fFocused && glfwGetKey(pwindow, GLFW_KEY_BACKSPACE) == GLFW_PRESS;

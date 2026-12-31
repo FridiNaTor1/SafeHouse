@@ -35,6 +35,8 @@
 #include "../sw.h"
 #include "../update.h"
 #include "../vecmat.h"
+#include "../vtnative.h"
+#include "../worldglobals.h"
 #include "../xf.h"
 #include "sly3.h"
 #include "suck3.h"
@@ -61,6 +63,7 @@ struct RACER3
 {
     LO* plo = nullptr;
     SW* psw = nullptr;
+    uint32_t serial = 0;
     LO* path = nullptr;      // +0x40 (1847)
     int fSnap = 0;           // +0x44 (1848)
     float step = 50.0f;      // +0x50 (1851; the samples' spacing)
@@ -84,6 +87,7 @@ struct RACER3
     int iFirst = 0, iLast = 0;
 };
 std::unordered_map<const LO*, RACER3> s_mpracer;
+WORLD_TABLE(s_mpracer);
 
 LO* PloOptRacer(LO* plo, const OPTVAL& v)
 {
@@ -96,11 +100,12 @@ RACER3* Pracer(LO* plo)
 {
     if (!plo || !g_psw) return nullptr;
     auto it = s_mpracer.find(plo);
-    if (it != s_mpracer.end() && it->second.psw == g_psw) return &it->second;
+    if (it != s_mpracer.end() && it->second.psw == g_psw && it->second.serial == g_psw->serial) return &it->second;
     RACER3& r = s_mpracer[plo];
     r = RACER3{};
     r.plo = plo;
     r.psw = g_psw;
+    r.serial = g_psw->serial;
     for (const OPT& o : plo->aopt)
     {
         if (o.aval.empty()) continue;
@@ -174,6 +179,21 @@ void StopRacer(RACER3& r)
     r.fOn = 0;
     if (FPrint()) std::printf("racer3: %d stop at s %.0f of %.0f (t %.3f)\n", r.plo->oid, r.s, SLength(r), g_clock.t);
 }
+
+// Slot 32 stops the runner on release. Slot 31 clears both distance and
+// smoothing velocity on the next attempt, including an in-place retry.
+// StartRacer itself must preserve a scripted position set by option 1854.
+void DetachRacer32(LO* plo, LO*)
+{
+    if (RACER3* r = Pracer(plo)) StopRacer(*r);
+}
+NATIVEFN3(0x184550, DetachRacer32);  // PAL 0x184540
+
+void ResetRacer31(LO* plo, LO*)
+{
+    if (RACER3* r = Pracer(plo)) r->s = r->ds = 0.0f;
+}
+NATIVEFN3(0x184520, ResetRacer31);   // PAL 0x184510
 
 void PlaceRunner(RACER3& r, const glm::vec3& pos)
 {
@@ -262,7 +282,7 @@ void CollectRacerDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra)
     if (!g_psw) return;
     for (auto& [plo, r] : s_mpracer)
     {
-        if (r.psw != g_psw || !plo->fInWorld || plo->fRemoved || !r.tracked) continue;
+        if (r.psw != g_psw || r.serial != g_psw->serial || !plo->fInWorld || plo->fRemoved || !r.tracked) continue;
         if (!r.fSampled) SampleRacer(r);
         const glm::vec3 pos = PosLo(r.tracked);
         const float sNear = r.window * 0.7f, sRange = r.window - sNear;

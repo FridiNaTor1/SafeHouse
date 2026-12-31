@@ -61,20 +61,32 @@ using namespace cane::vk;
 
 // ------------------------------------------------------------------------------------------------ constants
 constexpr unsigned kFrameSlots = 2;          // frames in flight: the CPU runs at most this many frames ahead
+constexpr VkFormat kPostFloatFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr uint32_t kMaxImages = 16384, kMaxArrays = 1024, kMaxSamplers = 256;
 constexpr VkDeviceSize kBufferBlockSize = 64ull << 20, kImageBlockSize = 128ull << 20, kRingChunkSize = 8ull << 20;
+constexpr VkDeviceSize kRingBudget = 128ull << 20;
 constexpr unsigned kMaxAttribs = 16, kGenericBinding = 15, kMaxUnits = 32, kMaxBindings = 16;
 constexpr unsigned kUniformSlot = 14;   // (GL_UNIFORM_BUFFER index i: storage slot kUniformSlot + i)
 constexpr unsigned kFetchBinding = kMaxBindings;   // (set 1: the in-place read's input attachment, after the storage buffers)
 constexpr GLenum kAnisotropyEnum = 0x84FE, kMaxAnisotropyEnum = 0x84FF;   // (GL 4.6 / EXT_texture_filter_anisotropic)
+constexpr GLenum kLodBiasEnum = 0x8501, kMaxLodBiasEnum = 0x84FD;
 constexpr uint32_t kPushBytes = 256;
 // (Sly 1: loose-uniform blocks up to this size, larger than any device's push constants (glob's poseWeights[64]),
 // are read from a uniform buffer in set 2 as the small-push devices read theirs)
 constexpr uint32_t kUniformBlockBytes = 2048;
-// Windows also builds post effects at runtime. Their layout is not in the
+// Windows and shaderc-enabled Android build post effects at runtime. Their layout is not in the
 // precompiled shader table scanned at startup (see CreatePostEffect).
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 constexpr uint32_t kPostFrameBytes = 128 + 17 * 16;
+// Append to the v1 Frame block. Passes can omit the metadata on upload. The
+// descriptor pairs are host-owned and never part of the caller's payload.
+constexpr uint32_t kPostLightBytes = (257 + 144) * 16;
+constexpr uint32_t kPostPayloadBytes = kPostLightBytes + 112 * 16;
+constexpr uint32_t kPostInputOffset = kPostFrameBytes + kPostPayloadBytes;
+constexpr unsigned kPostExtraInputs = 6;
+constexpr uint32_t kPostFrameBytesV2 = kPostInputOffset + kPostExtraInputs * 8;
+static_assert(kPostFrameBytes == 400 && kPostLightBytes == 6416 && kPostInputOffset == 8608 && kPostFrameBytesV2 == 8656);
+static_assert(2 + kPostExtraInputs <= kMaxUnits);
 #else
 constexpr uint32_t kPostFrameBytes = 0;
 #endif
@@ -102,7 +114,7 @@ void (*g_onFatal)(const char* why) = nullptr;   // (Options::onFatal)
 }
 // (tests: SLY2N_VKFAIL=<stage>[,<stage>...] makes a stage fail as a driver would: feature (no device has a required
 // feature), oldloader / olddriver (a loader / driver older than Vulkan 1.1), device (vkCreateDevice), swapchain, program (no program compiled for Vulkan), pipeline (the first pipeline
-// creation), devicelost (the first submission))
+// creation), postpipeline (only a new optional post pipeline), devicelost (the first submission))
 bool FForcedFailure(const char* stage)
 {
     static const std::string s_list = [] {
@@ -154,6 +166,10 @@ struct Features
     bool multiviewGeometry = false; // (multiviewGeometryShader: the near-clip geometry stage in such a pass)
     float lineWidthMax = 1.0f, anisotropyMax = 1.0f;
     VkFormat depthStencil = VK_FORMAT_D32_SFLOAT_S8_UINT, depth24 = VK_FORMAT_D24_UNORM_S8_UINT;
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+    VkImageFormatProperties postFloat{};
+#endif
+    bool memoryBudget = false;
     VkSampleCountFlags samples = VK_SAMPLE_COUNT_1_BIT;
 } g_feat;
 GLFWwindow* g_window = nullptr;
@@ -264,7 +280,12 @@ public:
         if (m_mapped)
         {
             void* p = nullptr;
-            VKCHECK(vkMapMemory(g_device, b->memory, 0, VK_WHOLE_SIZE, 0, &p));
+            const VkResult mapped = vkMapMemory(g_device, b->memory, 0, VK_WHOLE_SIZE, 0, &p);
+            if (!m_buffers && mapped != VK_SUCCESS) {
+                vkFreeMemory(g_device, b->memory, nullptr);
+                return false;
+            }
+            VKCHECK(mapped);
             b->cpu = static_cast<uint8_t*>(p);
         }
         b->ranges = RangeAllocator(b->size);
@@ -430,7 +451,7 @@ struct SamplerParams
 {
     GLenum minFilter = GL_NEAREST_MIPMAP_LINEAR, magFilter = GL_LINEAR, wrapS = GL_REPEAT, wrapT = GL_REPEAT;
     float anisotropy = 1.0f;
-    int maxLevel = 1000;
+    int maxLevel = 1000, mipBias = 0;
     bool operator==(const SamplerParams&) const = default;
 };
 struct Texture
@@ -472,12 +493,30 @@ struct Program
     uint32_t dirtyLo = UINT32_MAX, dirtyHi = 0;
     std::array<uint8_t, kMaxBindings> samplerUnit{};
     std::array<uint8_t, kMaxBindings> samplerArray{};
+    // Generated shaders pack samplers first. Post effects can extend a live
+    // uniform layout with a sampler after the frame and lighting constants.
+    std::array<uint32_t, kMaxBindings> samplerOffset = [] {
+        std::array<uint32_t, kMaxBindings> offsets{};
+        for (unsigned i = 0; i < kMaxBindings; ++i) offsets[i] = 8 * i;
+        return offsets;
+    }();
     unsigned samplerCount = 0;
     uint16_t storageMask = 0, storageMaskMv = 0;
+#ifdef CANE_VK_POST_RAYS
+    bool rayQuery = false;
+    uint64_t rayFrame = 0;
+#endif
     bool uniformBuffer = false;    // its block from a uniform buffer (set 2) instead of push constants (g_feat.pushBytes)
     std::array<uint16_t, 8> specOffset{};   // (per-state specialization) the SPEC uniforms' block offsets (info->specMask)
     uint32_t hash = 0;             // (prewarm manifest: the build-time key, the block's source and the SPIR-V)
 };
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+const Shaders::Program& PostLayout(bool extended);
+bool IsPostV2(const Program& p)
+{
+    return p.info && p.info->pushSize == kPostFrameBytesV2 && p.info == &PostLayout(true);
+}
+#endif
 struct Query
 {
     uint32_t index = 0;            // its two timestamps' first
@@ -550,7 +589,7 @@ struct Bound
     bool classic = false;  // (the instance is a render pass object: the pipelines made for it, g_feat.classicFetch)
     bool fdm = false;      // (the target is drawn with a fragment density map: the pipelines made for it)
     bool multiview = false;  // (the target's attachments are two views: the pipelines made for the view mask, the programs' two-view stages)
-    uint8_t colorFormat = 0, depthFormat = 0;   // (pipeline keys: 0 none, 1 RGBA8 / the depth format)
+    uint8_t colorFormat = 0, depthFormat = 0;   // (pipeline keys: 0 none, 1 RGBA8 / the depth format, 2 RGBA16F)
     // the program and its resources
     GLuint program = ~0u;
     uint32_t programSerial = 0;
@@ -659,6 +698,9 @@ struct Frame
     uint64_t serial = 0;
     std::vector<Alloc> garbage;
     std::vector<std::unique_ptr<Image>> garbageImages;
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+    std::vector<VkPipeline> retiredPostPipelines;
+#endif
     std::vector<uint32_t> garbageSlots2D, garbageSlotsArray;
     std::vector<GLuint> streamBuffers;
     VkSemaphore acquire = VK_NULL_HANDLE;
@@ -1120,7 +1162,7 @@ Upload Ring(VkDeviceSize size, VkDeviceSize alignment = 256)
     };
     if (const Upload u = findSpace(); u.cpu) return u;
     // A world load can fill the ring with texture uploads. At the budget, submit and wait before reusing it.
-    if (f.ring.size() * kRingChunkSize >= (128ull << 20))
+    if (f.ring.size() * kRingChunkSize >= kRingBudget)
     {
         DrainRing();
         if (const Upload u = findSpace(); u.cpu) return u;
@@ -1232,7 +1274,8 @@ uint64_t SamplerKey(const SamplerParams& p)
     auto wrap = [](GLenum w) -> uint64_t { return w == GL_CLAMP_TO_EDGE ? 1 : w == GL_MIRRORED_REPEAT ? 2 : w == GL_CLAMP_TO_BORDER ? 3 : 0; };
     const uint64_t aniso = uint64_t(std::clamp(p.anisotropy, 1.0f, 16.0f) * 4.0f);
     return filter(p.minFilter) | (uint64_t(p.magFilter == GL_NEAREST ? 0 : 1) << 3) | (wrap(p.wrapS) << 4) | (wrap(p.wrapT) << 6) |
-           (aniso << 8) | (uint64_t(std::clamp(p.maxLevel, 0, 1000)) << 16);
+           (aniso << 8) | (uint64_t(std::clamp(p.maxLevel, 0, 1000)) << 16) |
+           (uint64_t(std::clamp(p.mipBias, -4, 4) + 4) << 26);
 }
 bool MipFilter(GLenum min) { return min != GL_NEAREST && min != GL_LINEAR; }
 int SamplerSlot(const SamplerParams& p)
@@ -1256,6 +1299,7 @@ int SamplerSlot(const SamplerParams& p)
     ci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     ci.minLod = 0.0f;
     // (GL's non-mipmapped minification reads the base level alone: Vulkan's way to say it is a LOD clamp of 0.25)
+    ci.mipLodBias = float(std::clamp(p.mipBias, -4, 4)) * .25f;
     ci.maxLod = MipFilter(min) ? float(std::clamp(p.maxLevel, 0, 1000)) : 0.25f;
     ci.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
     if (g_feat.anisotropy && p.anisotropy > 1.0f)
@@ -1331,7 +1375,8 @@ void QueueClear(Image& im);
 uint32_t g_nextRenderSamples = 1;   // (msrtss: the next image made is drawn with this many samples; SetNextImageRenderSamples)
 uint32_t g_nextRenderbufferLayers = 1;   // (VR multiview: the next renderbuffer made has this many layers; SetNextRenderbufferLayers)
 std::unique_ptr<Image> MakeImage(uint32_t width, uint32_t height, uint32_t layers, uint32_t levels, uint32_t samples,
-                                 VkFormat format, bool array, bool sampled, VkImageUsageFlags extraUsage = 0, bool fClear = true)
+                                 VkFormat format, bool array, bool sampled, VkImageUsageFlags extraUsage = 0, bool fClear = true,
+                                 bool sampledOnly = false)
 {
     auto im = std::make_unique<Image>();
     im->width = width; im->height = height; im->layers = layers; im->levels = levels; im->samples = samples;
@@ -1346,7 +1391,7 @@ std::unique_ptr<Image> MakeImage(uint32_t width, uint32_t height, uint32_t layer
     ci.arrayLayers = layers;
     ci.samples = SampleBits(samples);
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    if (g_nextRenderSamples > 1 && samples == 1 && g_feat.msrtss)
+    if (!sampledOnly && g_nextRenderSamples > 1 && samples == 1 && g_feat.msrtss)
     {
         ci.flags |= VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT;
         im->renderSamples = uint8_t(g_nextRenderSamples);
@@ -1358,11 +1403,11 @@ std::unique_ptr<Image> MakeImage(uint32_t width, uint32_t height, uint32_t layer
     ci.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     const bool block = IsBlockFormat(format);   // (sampled and copied into only: no attachment, no clear)
     if (im->depth) ci.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-    else if (!block) ci.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    else if (!block && !sampledOnly) ci.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (sampled) ci.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
     if (block) fClear = false;
     // (not with msrtss: an in-place read of a single-sampled image drawn multisampled is not defined)
-    im->inputAttachment = (g_feat.localRead || g_feat.classicFetch) && !im->depth && !block && samples <= 1 && im->renderSamples <= 1;
+    im->inputAttachment = !sampledOnly && (g_feat.localRead || g_feat.classicFetch) && !im->depth && !block && samples <= 1 && im->renderSamples <= 1;
     if (im->inputAttachment) ci.usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
     ci.usage |= extraUsage;
     im->usage = ci.usage;
@@ -1427,6 +1472,77 @@ void ReleaseImage(std::unique_ptr<Image>& im)
     if (im->slot >= 0) (im->array ? Cur().garbageSlotsArray : Cur().garbageSlots2D).push_back(uint32_t(im->slot));
     Cur().garbageImages.push_back(std::move(im));
 }
+
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+// Optional post-processing surfaces. A separate path keeps the optimized
+// sample-only game texture allocation untouched. These private, single-level
+// images never use framebuffer fetch, MSAA, mip generation or array views.
+constexpr VkImageUsageFlags kPostFloatUsage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                            VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+VkImageFormatProperties QueryPostFloat()
+{
+    VkFormatProperties format{};
+    vkGetPhysicalDeviceFormatProperties(g_phys, kPostFloatFormat, &format);
+    constexpr VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT |
+        VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+    if ((format.optimalTilingFeatures & needed) != needed) return {};
+    const auto query = reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties>(
+        vkGetInstanceProcAddr(g_instance, "vkGetPhysicalDeviceImageFormatProperties"));
+    VkImageFormatProperties props{};
+    if (!query || query(g_phys, kPostFloatFormat, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, kPostFloatUsage, 0, &props) != VK_SUCCESS ||
+        !(props.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) return {};
+    return props;
+}
+
+std::unique_ptr<Image> MakePostFloatImage(uint32_t width, uint32_t height)
+{
+    const auto& limits = g_feat.postFloat;
+    if (width > limits.maxExtent.width || height > limits.maxExtent.height ||
+        VkDeviceSize(width) * height > limits.maxResourceSize / 8 ||
+        (g_freeSlots2D.empty() && g_nextSlot2D >= kMaxImages)) return {};
+    auto im = std::make_unique<Image>();
+    im->width = width;
+    im->height = height;
+    im->format = kPostFloatFormat;
+    im->usage = kPostFloatUsage;
+    im->sampled = im->immutable = true;
+    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ci.imageType = VK_IMAGE_TYPE_2D;
+    ci.format = im->format;
+    ci.extent = {width, height, 1};
+    ci.mipLevels = ci.arrayLayers = 1;
+    ci.samples = VK_SAMPLE_COUNT_1_BIT;
+    ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ci.usage = im->usage;
+    if (vkCreateImage(g_device, &ci, nullptr, &im->image) != VK_SUCCESS) return {};
+    // Nothing goes into the descriptor set or command stream until the
+    // complete texture and attachment exist. A failed trial can fall back.
+    auto failed = [&]() -> std::unique_ptr<Image> { DestroyImage(*im); return {}; };
+    VkMemoryRequirements req;
+    vkGetImageMemoryRequirements(g_device, im->image, &req);
+    int type = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (type < 0) type = FindMemoryType(req.memoryTypeBits, 0);
+    if (type < 0) return failed();
+    auto& heap = g_imageHeaps[uint32_t(type)];
+    if (!heap) heap = std::make_unique<Heap>(uint32_t(type), kImageBlockSize, false);
+    if (!heap->Allocate(req.size, req.alignment, &im->memory) ||
+        vkBindImageMemory(g_device, im->image, im->memory.block->memory, im->memory.offset) != VK_SUCCESS) return failed();
+    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vi.image = im->image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = im->format;
+    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    VkImageView view = VK_NULL_HANDLE;
+    if (vkCreateImageView(g_device, &vi, nullptr, &view) != VK_SUCCESS) return failed();
+    im->view = view;
+    if (vkCreateImageView(g_device, &vi, nullptr, &view) != VK_SUCCESS) return failed();
+    im->attachViews.emplace_back(0u, view);
+    WriteImageDescriptor(*im);
+    QueueClear(*im);
+    return im;
+}
+#endif
 
 // ------------------------------------------------------------------------------------------------ transfers
 // A copy, clear or mip chain into a buffer or image, queued on one of two lists: the main list (objects the frame's
@@ -1631,7 +1747,9 @@ bool g_instanceClassic = false;
 struct ClassicKey
 {
     VkFormat color = VK_FORMAT_UNDEFINED, depth = VK_FORMAT_UNDEFINED;
-    uint8_t ops[6] = {};   // colour load / store, depth load / store, stencil load / store
+    // Extension enum values (e.g. VK_ATTACHMENT_STORE_OP_NONE) need their full width.
+    VkAttachmentLoadOp colorLoad{}, depthLoad{}, stencilLoad{};
+    VkAttachmentStoreOp colorStore{}, depthStore{}, stencilStore{};
     bool fdm = false;      // a fragment density map attachment after them
     uint8_t viewMask = 0;  // (multiview) the subpass's views
     bool operator==(const ClassicKey&) const = default;
@@ -1644,7 +1762,7 @@ struct EndedInstance
     VkRenderPassBeginInfo* classic = nullptr;
     ClassicKey key;
 } g_ended;
-VkRenderPass ClassicRenderPass(const ClassicKey& k)
+VkRenderPass ClassicRenderPass(const ClassicKey& k, bool optional = false)
 {
     for (const auto& [key, rp] : g_classicPasses)
         if (key == k) return rp;
@@ -1652,17 +1770,17 @@ VkRenderPass ClassicRenderPass(const ClassicKey& k)
                                    {VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2}};
     at[0].format = k.color;
     at[0].samples = VK_SAMPLE_COUNT_1_BIT;
-    at[0].loadOp = VkAttachmentLoadOp(k.ops[0]);
-    at[0].storeOp = VkAttachmentStoreOp(k.ops[1]);
+    at[0].loadOp = k.colorLoad;
+    at[0].storeOp = k.colorStore;
     at[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     at[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     at[0].initialLayout = at[0].finalLayout = VK_IMAGE_LAYOUT_GENERAL;
     at[1].format = k.depth;
     at[1].samples = VK_SAMPLE_COUNT_1_BIT;
-    at[1].loadOp = VkAttachmentLoadOp(k.ops[2]);
-    at[1].storeOp = VkAttachmentStoreOp(k.ops[3]);
-    at[1].stencilLoadOp = VkAttachmentLoadOp(k.ops[4]);
-    at[1].stencilStoreOp = VkAttachmentStoreOp(k.ops[5]);
+    at[1].loadOp = k.depthLoad;
+    at[1].storeOp = k.depthStore;
+    at[1].stencilLoadOp = k.stencilLoad;
+    at[1].stencilStoreOp = k.stencilStore;
     at[1].initialLayout = at[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     VkAttachmentReference2 cref{VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, 0, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_ASPECT_COLOR_BIT};
     VkAttachmentReference2 iref = cref;
@@ -1734,7 +1852,11 @@ VkRenderPass ClassicRenderPass(const ClassicKey& k)
         ci.pCorrelatedViewMasks = &correlated;
     }
     VkRenderPass rp = VK_NULL_HANDLE;
-    VKCHECK(vkCreateRenderPass2(g_device, &ci, nullptr, &rp));
+    if (const VkResult r = vkCreateRenderPass2(g_device, &ci, nullptr, &rp); r != VK_SUCCESS)
+    {
+        if (optional && r != VK_ERROR_DEVICE_LOST) return VK_NULL_HANDLE;
+        Fatal("vkCreateRenderPass2 failed (%d)", int(r));
+    }
     g_classicPasses.push_back({k, rp});
     return rp;
 }
@@ -1901,12 +2023,12 @@ void BeginRenderingNow()
     {
         ClassicKey ck;
         ck.color = g_target.color->format;
-        ck.ops[0] = uint8_t(color.loadOp), ck.ops[1] = uint8_t(color.storeOp);
+        ck.colorLoad = color.loadOp, ck.colorStore = color.storeOp;
         if (g_target.depth)
         {
             ck.depth = g_target.depth->format;
-            ck.ops[2] = uint8_t(depth.loadOp), ck.ops[3] = uint8_t(depth.storeOp);
-            ck.ops[4] = uint8_t(stencil.loadOp), ck.ops[5] = uint8_t(stencil.storeOp);
+            ck.depthLoad = depth.loadOp, ck.depthStore = depth.storeOp;
+            ck.stencilLoad = stencil.loadOp, ck.stencilStore = stencil.storeOp;
         }
         ck.fdm = fdmImage != nullptr;
         ck.viewMask = uint8_t(ri.viewMask);
@@ -1973,9 +2095,9 @@ void StoreNoneUnwritten()
     {
         ClassicKey& ck = g_instanceClassicKey;
         bool changed = false;
-        if (color && ck.ops[1] == uint8_t(VK_ATTACHMENT_STORE_OP_STORE)) ck.ops[1] = uint8_t(VK_ATTACHMENT_STORE_OP_NONE), changed = true, ++g_storesNone;
-        if (depth && ck.depth != VK_FORMAT_UNDEFINED && ck.ops[3] == uint8_t(VK_ATTACHMENT_STORE_OP_STORE) && ck.ops[5] == uint8_t(VK_ATTACHMENT_STORE_OP_STORE))
-            ck.ops[3] = ck.ops[5] = uint8_t(VK_ATTACHMENT_STORE_OP_NONE), changed = true, ++g_storesNone;
+        if (color && ck.colorStore == VK_ATTACHMENT_STORE_OP_STORE) ck.colorStore = VK_ATTACHMENT_STORE_OP_NONE, changed = true, ++g_storesNone;
+        if (depth && ck.depth != VK_FORMAT_UNDEFINED && ck.depthStore == VK_ATTACHMENT_STORE_OP_STORE && ck.stencilStore == VK_ATTACHMENT_STORE_OP_STORE)
+            ck.depthStore = ck.stencilStore = VK_ATTACHMENT_STORE_OP_NONE, changed = true, ++g_storesNone;
         if (changed) g_recClassic->renderPass = ClassicRenderPass(ck);
     }
 }
@@ -2047,7 +2169,8 @@ void WaitValue(uint64_t value)
     if (!value) return;
     // (FrameTimes: the time this thread waited for the GPU, when it had to)
     uint64_t done = 0;
-    if (vkGetSemaphoreCounterValue(g_device, g_timeline, &done) == VK_SUCCESS && done >= value) return;
+    VKCHECK(vkGetSemaphoreCounterValue(g_device, g_timeline, &done));
+    if (done >= value) return;
     const auto t0 = std::chrono::steady_clock::now();
     VkSemaphoreWaitInfo wi{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
     wi.semaphoreCount = 1;
@@ -2191,15 +2314,26 @@ void TimePassEnd(uint32_t kind, uint32_t width, uint32_t height)
     else f.passInfo.push_back({b.width, b.height, uint32_t((g_target.color ? 1 : 0) | (g_target.depth ? 2 : 0))});
     ++f.passTimed;
 }
+#ifdef CANE_VK_POST_RAYS
+#include "gl_vulkan_rayquery.h"
+#endif
+
 void RetireFrame(Frame& f)
 {
     WaitValue(f.lastValue);   // (the CPU two frames ahead of the GPU waits here)
+#ifdef CANE_VK_POST_RAYS
+    PostRays::Retire(unsigned(&f - g_frames.data()));
+#endif
     ReadMarks(f, uint32_t(&f - g_frames.data()));
     ReadPassTimes(f, uint32_t(&f - g_frames.data()));
     ReadFrameTime(f, uint32_t(&f - g_frames.data()));
     for (VkDescriptorPool pool : f.setPools) vkResetDescriptorPool(g_device, pool, 0);
     f.setPoolIndex = 0;
     f.uniformSets.clear();
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+    for (VkPipeline pipeline : f.retiredPostPipelines) vkDestroyPipeline(g_device, pipeline, nullptr);
+    f.retiredPostPipelines.clear();
+#endif
     for (const Alloc& a : f.garbage) FreeAlloc(a);
     f.garbage.clear();
     for (auto& im : f.garbageImages) DestroyImage(*im);
@@ -2770,6 +2904,7 @@ void SetParam(SamplerParams& p, int& slot, GLenum pname, GLint value)
     case GL_TEXTURE_MAG_FILTER: p.magFilter = GLenum(value); break;
     case GL_TEXTURE_WRAP_S: p.wrapS = GLenum(value); break;
     case GL_TEXTURE_WRAP_T: p.wrapT = GLenum(value); break;
+    case 0x813B: // GL_TEXTURE_MAX_LOD
     case GL_TEXTURE_MAX_LEVEL: p.maxLevel = value; break;
     case kAnisotropyEnum: p.anisotropy = float(value); break;
     default: return;
@@ -2916,6 +3051,16 @@ void APIENTRY TexStorage2D(GLenum target, GLsizei levels, GLenum internalFormat,
     VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
     switch (internalFormat)
     {
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+    case GL_RGBA16F:
+    {
+        if (target != GL_TEXTURE_2D || levels != 1 || !PostEffectFloatSupported()) { SetError(GL_INVALID_OPERATION); return; }
+        auto image = MakePostFloatImage(uint32_t(width), uint32_t(height));
+        if (!image) { SetError(GL_OUT_OF_MEMORY); return; }
+        Replace(*t, std::move(image));
+        return;
+    }
+#endif
     case GL_DEPTH32F_STENCIL8: case GL_DEPTH_COMPONENT32F: format = g_feat.depthStencil; break;
     case GL_DEPTH24_STENCIL8: case GL_DEPTH_COMPONENT24: case GL_DEPTH_COMPONENT: format = g_feat.depth24; break;
     default:
@@ -2945,6 +3090,10 @@ void APIENTRY TexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsize
     ResTime rt;
     Texture* t = BoundTexture(target);
     if (!t || !t->image || level < 0 || width < 0 || height < 0) { SetError(GL_INVALID_OPERATION); return; }
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+    // Float surfaces are rendered into. The game's upload path is RGBA8.
+    if (t->image->format == kPostFloatFormat) { SetError(GL_INVALID_OPERATION); return; }
+#endif
     UploadPixels(*t->image, unsigned(level), 0, x, y, unsigned(width), unsigned(height), format, type, pixels);
 }
 // (Sly 1's world textures: BC1 / BC3 blocks, decoded here into the RGBA8 image)
@@ -3012,7 +3161,9 @@ void GenerateMips(Texture* t);
 void APIENTRY GenerateMipmap(GLenum target)
 {
     ResTime rt;
-    GenerateMips(BoundTexture(target));
+    Texture* t = BoundTexture(target);
+    if (t && t->image && t->image->format == kPostFloatFormat) return;
+    GenerateMips(t);
 }
 void GenerateMips(Texture* t)
 {
@@ -3046,7 +3197,7 @@ void APIENTRY GetTexLevelParameteriv(GLenum target, GLint level, GLenum pname, G
     if (pname == GL_TEXTURE_WIDTH) *value = GLint(std::max(1u, t->image->width >> level));
     else if (pname == GL_TEXTURE_HEIGHT) *value = GLint(std::max(1u, t->image->height >> level));
     else if (pname == GL_TEXTURE_DEPTH) *value = GLint(t->image->layers);
-    else if (pname == GL_TEXTURE_INTERNAL_FORMAT) *value = GL_RGBA8;
+    else if (pname == GL_TEXTURE_INTERNAL_FORMAT) *value = t->image->format == kPostFloatFormat ? GL_RGBA16F : GL_RGBA8;
 }
 void APIENTRY GenSamplers(GLsizei n, GLuint* names) { for (GLsizei i = 0; i < n; ++i) names[i] = g_samplers.Gen(); }
 void APIENTRY BindSampler(GLuint unit, GLuint name)
@@ -3072,6 +3223,10 @@ void APIENTRY SamplerParameterf(GLuint name, GLenum pname, GLfloat value)
     Sampler* sm = g_samplers.Ensure(name);
     if (!sm) return;
     if (pname == kAnisotropyEnum) { sm->params.anisotropy = value; sm->samplerSlot = -1; }
+    else if (pname == kLodBiasEnum) { // GL_TEXTURE_LOD_BIAS
+        sm->params.mipBias = int(std::clamp(value, -1.f, 1.f) * 4.f);
+        sm->samplerSlot = -1;
+    }
     else SetParam(sm->params, sm->samplerSlot, pname, GLint(value));
 }
 // ARB_bindless_texture: a handle is the image's slot (low half, never 0) and the sampler's (high half), which the
@@ -3213,8 +3368,8 @@ void RestoreInvalidatedStores()
     if (g_invalidatedDepth && g_recStencil) g_recStencil->storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     if (g_recClassic && (g_invalidatedColor || g_invalidatedDepth))
     {
-        if (g_invalidatedColor) g_instanceClassicKey.ops[1] = uint8_t(VK_ATTACHMENT_STORE_OP_STORE);
-        if (g_invalidatedDepth) g_instanceClassicKey.ops[3] = g_instanceClassicKey.ops[5] = uint8_t(VK_ATTACHMENT_STORE_OP_STORE);
+        if (g_invalidatedColor) g_instanceClassicKey.colorStore = VK_ATTACHMENT_STORE_OP_STORE;
+        if (g_invalidatedDepth) g_instanceClassicKey.depthStore = g_instanceClassicKey.stencilStore = VK_ATTACHMENT_STORE_OP_STORE;
         g_recClassic->renderPass = ClassicRenderPass(g_instanceClassicKey);
     }
     g_invalidatedColor = g_invalidatedDepth = false;
@@ -3240,9 +3395,9 @@ void APIENTRY InvalidateFramebuffer(GLenum target, GLsizei n, const GLenum* atta
         if (g_ended.classic)
         {
             ClassicKey ck = g_ended.key;
-            if (ck.ops[3] != uint8_t(VK_ATTACHMENT_STORE_OP_DONT_CARE) || ck.ops[5] != uint8_t(VK_ATTACHMENT_STORE_OP_DONT_CARE))
+            if (ck.depthStore != VK_ATTACHMENT_STORE_OP_DONT_CARE || ck.stencilStore != VK_ATTACHMENT_STORE_OP_DONT_CARE)
             {
-                ck.ops[3] = ck.ops[5] = uint8_t(VK_ATTACHMENT_STORE_OP_DONT_CARE);
+                ck.depthStore = ck.stencilStore = VK_ATTACHMENT_STORE_OP_DONT_CARE;
                 g_ended.classic->renderPass = ClassicRenderPass(ck);
                 ++g_storesDropped;
             }
@@ -3281,14 +3436,14 @@ void APIENTRY InvalidateFramebuffer(GLenum target, GLsizei n, const GLenum* atta
     {
         ClassicKey& ck = g_instanceClassicKey;
         bool changed = false;
-        if (depth && stencil && ck.depth != VK_FORMAT_UNDEFINED && ck.ops[3] == uint8_t(VK_ATTACHMENT_STORE_OP_STORE))
+        if (depth && stencil && ck.depth != VK_FORMAT_UNDEFINED && ck.depthStore == VK_ATTACHMENT_STORE_OP_STORE)
         {
-            ck.ops[3] = ck.ops[5] = uint8_t(VK_ATTACHMENT_STORE_OP_DONT_CARE);
+            ck.depthStore = ck.stencilStore = VK_ATTACHMENT_STORE_OP_DONT_CARE;
             g_invalidatedDepth = changed = true;
         }
-        if (color && g_target.color && !g_target.color->external && ck.ops[1] == uint8_t(VK_ATTACHMENT_STORE_OP_STORE))
+        if (color && g_target.color && !g_target.color->external && ck.colorStore == VK_ATTACHMENT_STORE_OP_STORE)
         {
-            ck.ops[1] = uint8_t(VK_ATTACHMENT_STORE_OP_DONT_CARE);
+            ck.colorStore = VK_ATTACHMENT_STORE_OP_DONT_CARE;
             g_invalidatedColor = changed = true;
         }
         if (changed) g_recClassic->renderPass = ClassicRenderPass(ck), ++g_storesDropped;
@@ -3532,7 +3687,8 @@ void ApplyTarget()
         g_pendingBegin = t.color || t.depth;
         g_pendingClear = PendingClear{};
     }
-    const uint8_t colorFormat = t.color ? 1 : 0, depthFormat = t.depth ? 1 : 0;
+    const uint8_t colorFormat = !t.color ? 0 : t.color->format == kPostFloatFormat ? 2 : 1;
+    const uint8_t depthFormat = t.depth ? 1 : 0;
     b.multiview = t.views > 1;
     if (colorFormat != b.colorFormat || depthFormat != b.depthFormat || samples != b.samples || msrtssWas != b.msrtss || fdmWas != b.fdm ||
         multiviewWas != b.multiview)
@@ -3794,12 +3950,15 @@ double MsSince(std::chrono::steady_clock::time_point t0)
 // copied, so the prewarm worker never reads the game thread's tables)
 struct PipelineSource
 {
+#ifdef CANE_VK_POST_RAYS
+    VkPipelineLayout rayLayout = VK_NULL_HANDLE;
+#endif
     std::array<VkShaderModule, 3> modules{}, modulesMv{};
     VertexLayout layout;
     VkRenderPass classic = VK_NULL_HANDLE;
     SpecData spec;
 };
-VkPipeline CreatePipeline(const PipelineKey& k, const PipelineSource& p, bool fGameThread = true)
+VkPipeline CreatePipeline(const PipelineKey& k, const PipelineSource& p, bool fGameThread = true, bool optional = false)
 {
     std::array<VkPipelineShaderStageCreateInfo, 3> stages{};
     uint32_t nStages = 0;
@@ -3885,7 +4044,7 @@ VkPipeline CreatePipeline(const PipelineKey& k, const PipelineSource& p, bool fG
     VkPipelineDynamicStateCreateInfo dy{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
     dy.dynamicStateCount = uint32_t(dynamic.size());
     dy.pDynamicStates = dynamic.data();
-    const VkFormat colorFormat = VK_FORMAT_R8G8B8A8_UNORM;
+    const VkFormat colorFormat = k.colorFormat == 2 ? kPostFloatFormat : VK_FORMAT_R8G8B8A8_UNORM;
     VkPipelineRenderingCreateInfo rci{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
     rci.colorAttachmentCount = k.colorFormat ? 1 : 0;
     rci.pColorAttachmentFormats = &colorFormat;
@@ -3915,11 +4074,23 @@ VkPipeline CreatePipeline(const PipelineKey& k, const PipelineSource& p, bool fG
     ci.pColorBlendState = &cb;
     ci.pDynamicState = &dy;
     ci.layout = g_pipelineLayout;
-    VkPipeline pipeline;
+#ifdef CANE_VK_POST_RAYS
+    if (p.rayLayout) ci.layout = p.rayLayout;
+#endif
+    VkPipeline pipeline = VK_NULL_HANDLE;
     const auto t0 = std::chrono::steady_clock::now();
-    const VkResult r = FForcedFailure("pipeline") ? VK_ERROR_INITIALIZATION_FAILED
-                                                  : vkCreateGraphicsPipelines(g_device, g_pipelineCache, 1, &ci, nullptr, &pipeline);
-    if (r != VK_SUCCESS) Fatal("vkCreateGraphicsPipelines failed (%d)", int(r));
+    const VkResult r = FForcedFailure("pipeline") || (optional && FForcedFailure("postpipeline"))
+        ? VK_ERROR_INITIALIZATION_FAILED : vkCreateGraphicsPipelines(g_device, g_pipelineCache, 1, &ci, nullptr, &pipeline);
+    if (r != VK_SUCCESS)
+    {
+        if (optional && r != VK_ERROR_DEVICE_LOST)
+        {
+            std::fprintf(stderr, "Vulkan: post pipeline rejected (%d), colour %u, samples %u\n", int(r),
+                         unsigned(k.colorFormat), unsigned(k.samples));
+            return VK_NULL_HANDLE;
+        }
+        Fatal("vkCreateGraphicsPipelines failed (%d)", int(r));
+    }
     if (fGameThread)
     {
         ++g_stats.pipelinesCreated;
@@ -3929,15 +4100,15 @@ VkPipeline CreatePipeline(const PipelineKey& k, const PipelineSource& p, bool fG
     return pipeline;
 }
 // (classic fetch) the render pass object a pipeline of this key is made for: any load / store variant is compatible
-VkRenderPass ClassicPassFor(const PipelineKey& k)
+VkRenderPass ClassicPassFor(const PipelineKey& k, bool optional = false)
 {
     if (!k.pad[1]) return VK_NULL_HANDLE;
     ClassicKey compat;
-    compat.color = VK_FORMAT_R8G8B8A8_UNORM;
+    compat.color = k.colorFormat == 2 ? kPostFloatFormat : VK_FORMAT_R8G8B8A8_UNORM;
     compat.depth = k.depthFormat ? g_feat.depthStencil : VK_FORMAT_UNDEFINED;
     compat.fdm = (k.pad[2] & 1) != 0;
     compat.viewMask = (k.pad[2] & 2) ? 3 : 0;
-    return ClassicRenderPass(compat);
+    return ClassicRenderPass(compat, optional);
 }
 
 // ------------------------------------------------------------------------------------------------ pipeline prewarm
@@ -4026,6 +4197,11 @@ uint64_t EntryHash(const ManifestEntry& e) { return Fnv64(&e, sizeof e); }
 void NoteManifest(const PipelineKey& k, const Program& p, const VertexLayout& layout)
 {
     if (!g_prewarmOn || g_scope == INT32_MIN || !p.info) return;
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+    // Interactive post modules can be replaced during a level. They are
+    // prepared synchronously and never borrowed by the prewarm worker.
+    if (IsPostV2(p)) return;
+#endif
     ManifestEntry e;
     std::memset(&e, 0, sizeof e);
     e.program = ProgramHash(p);
@@ -4139,7 +4315,7 @@ bool WaitPrewarm(unsigned waitMs)
     return g_prewarmIdleCv.wait_for(lock, std::chrono::milliseconds(waitMs), [] { return g_prewarmJobs.empty() && !g_prewarmBusy; });
 }
 
-VkPipeline PipelineFor(const PipelineKey& k, const Program& p)
+VkPipeline PipelineFor(const PipelineKey& k, const Program& p, bool optional = false)
 {
     {
         std::unique_lock<std::mutex> lock(g_pipeMutex, std::defer_lock);
@@ -4159,11 +4335,16 @@ VkPipeline PipelineFor(const PipelineKey& k, const Program& p)
         }
     }
     PipelineSource src;
+#ifdef CANE_VK_POST_RAYS
+    if (p.rayQuery) src.rayLayout = PostRays::pipelineLayout;
+#endif
     src.modules = p.modules, src.modulesMv = p.modulesMv;
     src.layout = g_layouts[k.layout];
-    src.classic = ClassicPassFor(k);
+    src.classic = ClassicPassFor(k, optional);
+    if (k.pad[1] && !src.classic) return VK_NULL_HANDLE;
     src.spec = g_specSets[k.spec];
-    const VkPipeline pipeline = CreatePipeline(k, src);
+    const VkPipeline pipeline = CreatePipeline(k, src, true, optional);
+    if (!pipeline) return VK_NULL_HANDLE;
     {
         std::unique_lock<std::mutex> lock(g_pipeMutex, std::defer_lock);
         if (g_prewarmOn) lock.lock();
@@ -4306,12 +4487,13 @@ void ApplyResources(Program& p)
     {
         const auto [image, sampler] = TextureSlots(p.samplerUnit[k], p.samplerArray[k]);
         uint32_t pair[2] = {image, sampler};
-        uint8_t* at = p.constants.data() + 8 * k;
+        const uint32_t offset = p.samplerOffset[k];
+        uint8_t* at = p.constants.data() + offset;
         if (std::memcmp(at, pair, 8) != 0)
         {
             std::memcpy(at, pair, 8);
-            p.dirtyLo = std::min(p.dirtyLo, 8 * k);
-            p.dirtyHi = std::max(p.dirtyHi, 8 * k + 8);
+            p.dirtyLo = std::min(p.dirtyLo, offset);
+            p.dirtyHi = std::max(p.dirtyHi, offset + 8);
         }
     }
     // (the push constants outlive pipeline binds: only the bytes that differ from what the command buffer holds are
@@ -4483,6 +4665,9 @@ bool PrepareDraw(GLenum mode)
     ApplyTarget();
     Program* p = g_programs.Get(s.program);
     if (!p || !(g_target.color || g_target.depth)) return false;
+#ifdef CANE_VK_POST_RAYS
+    if (p->rayQuery && !PostRays::Ready(*p)) return false;
+#endif
     if (p->fetch && (!g_target.color || !g_target.color->inputAttachment)) return false;   // (FramebufferFetchUsable said no)
     // (an instance begun before the first CANE_FETCH program: begun again in the local-read layout)
     if (p->fetch && g_inRendering && !g_instanceLocalRead && !g_instanceClassic) EndRendering();
@@ -4494,6 +4679,9 @@ bool PrepareDraw(GLenum mode)
     ApplyDynamic();
     ApplyResources(*p);
     if (p->fetch) ApplyFetch();
+#ifdef CANE_VK_POST_RAYS
+    if (p->rayQuery) PostRays::Bind();
+#endif
     ApplyVertexInput();
     ++g_stats.draws;
     return true;
@@ -4956,8 +5144,12 @@ uint32_t PacketCreateTexture(const cane::draw::TextureDesc& d)
     const bool array = d.layers > 0;
     const uint32_t layers = array ? d.layers : 1u;
     const unsigned levels = d.storage ? std::min<unsigned>(std::max(1u, d.levels), FullLevels(d.width, d.height)) : 1u;
-    // (every texel written by the upload below: no clear first; with more levels the others are still GL's zeros)
-    Replace(*t, MakeImage(d.width, d.height, layers, levels, 1, VK_FORMAT_R8G8B8A8_UNORM, array, true, 0, !(d.pixels && levels == 1)));
+    // Keep zero initialization for all callers that can leave levels unwritten.
+    const bool fullUpload = d.pixels && (levels == 1 || d.sampledMipChain);
+    // Replacement PNGs are uploaded and mipmapped, never rendered into. Allocating
+    // them as color/input attachments can corrupt filtered blocks on AMD Vulkan.
+    const bool sampledOnly = d.sampledMipChain;
+    Replace(*t, MakeImage(d.width, d.height, layers, levels, 1, VK_FORMAT_R8G8B8A8_UNORM, array, true, 0, !fullUpload, sampledOnly));
     t->image->immutable = d.storage != 0;
     static const GLenum kWrap[3] = {GL_REPEAT, GL_CLAMP_TO_EDGE, GL_MIRRORED_REPEAT};
     static const GLenum kFilter[6] = {GL_NEAREST, GL_LINEAR, GL_NEAREST_MIPMAP_NEAREST, GL_LINEAR_MIPMAP_NEAREST, GL_NEAREST_MIPMAP_LINEAR,
@@ -5117,6 +5309,8 @@ uint32_t PacketCreateSampler(const cane::draw::SamplerDesc& d)
     // (as the GL calls: glSamplerParameterf with the wanted value clamped to GL_MAX_TEXTURE_MAX_ANISOTROPY, when above 1)
     const float aniso = std::min(d.anisotropy, g_feat.anisotropy ? g_feat.anisotropyMax : 1.0f);
     if (aniso > 1.0f) sm->params.anisotropy = aniso;
+    sm->params.maxLevel = d.maxLevel;
+    sm->params.mipBias = d.mipBias;
     sm->samplerSlot = -1;
     return name;
 }
@@ -5367,6 +5561,12 @@ void APIENTRY BlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint 
     Image* src = ColorImageOf(s.readFramebuffer, &sl, &sla);
     Image* dst = ColorImageOf(s.drawFramebuffer, &dl, &dla);
     if (!src || !dst || src == dst) return;
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+    // vkCmdResolveImage cannot perform a format conversion. Resolve the
+    // multisampled scene first and draw the first effect into a float target.
+    if ((src->format == kPostFloatFormat || dst->format == kPostFloatFormat) && (src->samples > 1 || dst->samples > 1))
+    { SetError(GL_INVALID_OPERATION); return; }
+#endif
     const GLint sw = GLint(std::max(1u, src->width >> sl)), sh = GLint(std::max(1u, src->height >> sl));
     const GLint dw = GLint(std::max(1u, dst->width >> dl)), dh = GLint(std::max(1u, dst->height >> dl));
     bool flipX = false, flipY = false;
@@ -5441,19 +5641,60 @@ void APIENTRY BlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint 
 void APIENTRY FinishGL() { Finish(); }
 
 Alloc g_readback;
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+// Only for explicit inspection of a post-processing attachment. Preserve
+// negative and overbright values in float readbacks, clamp only for RGBA8.
+float PostFloatComponent(uint16_t h)
+{
+    const uint32_t exp = (h >> 10) & 31u, mantissa = h & 1023u;
+    if (!exp) return std::ldexp(float(mantissa), -24) * (h & 0x8000u ? -1.0f : 1.0f);
+    const uint32_t fexp = exp == 31 ? 255u : exp + 112u;
+    return std::bit_cast<float>((uint32_t(h & 0x8000u) << 16) | (fexp << 23) | (mantissa << 13));
+}
+void ReadPostFloat(const uint8_t* src, GLsizei width, GLsizei height, GLenum type, void* pixels)
+{
+    const size_t components = size_t(width) * 4;
+    const size_t pitch = components * sizeof(uint16_t);
+    const size_t outPitch = Align(components * ComponentBytes(type), VkDeviceSize(std::max(1, s.packAlignment)));
+    for (GLsizei y = 0; y < height; ++y)
+    {
+        uint8_t* out = static_cast<uint8_t*>(pixels) + size_t(y) * outPitch;
+        const uint8_t* row = src + size_t(y) * pitch;
+        if (type == GL_HALF_FLOAT) { std::memcpy(out, row, pitch); continue; }
+        for (size_t i = 0; i < components; ++i)
+        {
+            uint16_t half;
+            std::memcpy(&half, row + i * sizeof(half), sizeof(half));
+            const float value = PostFloatComponent(half);
+            if (type == GL_FLOAT) std::memcpy(out + i * sizeof(value), &value, sizeof(value));
+            else out[i] = uint8_t(std::min(1.0f, std::max(0.0f, value)) * 255.0f + 0.5f);
+        }
+    }
+}
+#endif
 void APIENTRY ReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void* pixels)
 {
     if (!pixels || width <= 0 || height <= 0) return;
-    if (format != GL_RGBA || type != GL_UNSIGNED_BYTE) { std::memset(pixels, 0, size_t(width) * size_t(height) * (format == GL_RGBA ? 4 : 1)); return; }
     if (!g_recording) BeginFrame();
     unsigned level, layer;
     Image* im = ColorImageOf(s.readFramebuffer, &level, &layer);
     if (!im || im->samples > 1) return;
+    size_t pixelBytes = 4;
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+    if (im->format == kPostFloatFormat)
+    {
+        if (format != GL_RGBA || (type != GL_UNSIGNED_BYTE && type != GL_HALF_FLOAT && type != GL_FLOAT))
+        { SetError(GL_INVALID_OPERATION); return; }
+        pixelBytes = 8;
+    }
+    else
+#endif
+    if (format != GL_RGBA || type != GL_UNSIGNED_BYTE) { std::memset(pixels, 0, size_t(width) * size_t(height) * (format == GL_RGBA ? 4 : 1)); return; }
     const GLint w = GLint(std::max(1u, im->width >> level)), h = GLint(std::max(1u, im->height >> level));
     x = std::clamp(x, 0, w); y = std::clamp(y, 0, h);
     width = std::min<GLsizei>(width, w - x); height = std::min<GLsizei>(height, h - y);
     if (width <= 0 || height <= 0) return;
-    const VkDeviceSize bytes = VkDeviceSize(width) * VkDeviceSize(height) * 4;
+    const VkDeviceSize bytes = VkDeviceSize(width) * VkDeviceSize(height) * pixelBytes;
     if (!g_readback || g_readback.size < bytes)
     {
         if (g_readback) { Finish(); FreeAlloc(g_readback); }
@@ -5478,8 +5719,11 @@ void APIENTRY ReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum
     b.targetDirty = true;
     Finish();
     const VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, nullptr, g_readback.block->memory, 0, VK_WHOLE_SIZE};
-    vkInvalidateMappedMemoryRanges(g_device, 1, &range);
+    VKCHECK(vkInvalidateMappedMemoryRanges(g_device, 1, &range));
     const uint8_t* src = g_readback.Cpu();
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+    if (pixelBytes == 8) { ReadPostFloat(src, width, height, type, pixels); return; }
+#endif
     const size_t pitch = size_t(width) * 4;
     const size_t outPitch = Align(pitch, VkDeviceSize(std::max(1, s.packAlignment)));
     for (GLsizei row = 0; row < height; ++row)
@@ -5511,6 +5755,25 @@ void APIENTRY DeleteProgram(GLuint program)
 {
     auto p = g_programs.Take(program);
     if (!p) return;
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+    if (IsPostV2(*p))
+    {
+        // Hot-reload can replace many programs. No worker holds these modules.
+        // Recorded draws may still refer to the pipelines until frame retire.
+        if (!g_recording) BeginFrame();
+        std::lock_guard<std::mutex> lock(g_pipeMutex);
+        for (auto it = g_pipelines.begin(); it != g_pipelines.end();)
+        {
+            if (it->first.program != p->serial) { ++it; continue; }
+            if (b.pipeline == it->second) { b.pipeline = VK_NULL_HANDLE; b.pipelineDirty = true; }
+            Cur().retiredPostPipelines.push_back(it->second);
+            g_pipeScopeMark.erase(it->second);
+            it = g_pipelines.erase(it);
+        }
+        for (VkShaderModule m : p->modules) if (m) vkDestroyShaderModule(g_device, m, nullptr);
+        p->modules = {};
+    }
+#endif
     // (its modules stay until the end: pipelines made from them may still be bound; a few kilobytes, once per program)
     for (VkShaderModule m : p->modules) if (m) g_retiredModules.push_back(m);
     for (VkShaderModule m : p->modulesMv) if (m) g_retiredModules.push_back(m);
@@ -5791,6 +6054,7 @@ void APIENTRY GetFloatv(GLenum pname, GLfloat* v)
     switch (pname)
     {
     case kMaxAnisotropyEnum: *v = g_feat.anisotropy ? g_feat.anisotropyMax : 1.0f; break;
+    case kMaxLodBiasEnum: *v = std::min(1.0f, g_props.limits.maxSamplerLodBias); break;
     case GL_LINE_WIDTH: *v = s.lineWidth; break;
     case GL_POINT_SIZE: *v = 1.0f; break;
     case GL_DEPTH_RANGE: v[0] = s.depthNear; v[1] = s.depthFar; break;
@@ -6715,6 +6979,9 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         if (!pdXr) return fail("the OpenXR runtime named no Vulkan device");
         devices.assign(1, pdXr);
     }
+#ifdef CANE_VK_POST_RAYS
+    bool rayCandidate = false;
+#endif
     const char* szWanted = std::getenv("SLY2N_VKDEVICE");
     std::string reasons;
     int bestScore = -1;
@@ -6819,6 +7086,13 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
             g_queueFamily = uint32_t(family);
             g_props = props;
             g_devApi = devApi;
+#ifdef CANE_VK_POST_RAYS
+            // Do not change device selection. AS builds require a compute-capable queue.
+            rayCandidate = !g_external && PostRays::Requested() && devApi >= VK_API_VERSION_1_3 &&
+                           (queues[family].queueFlags & VK_QUEUE_COMPUTE_BIT) && f12.bufferDeviceAddress &&
+                           std::all_of(std::begin(PostRays::Extensions), std::end(PostRays::Extensions),
+                                       [&](const char* name) { return HasExtension(exts, name); });
+#endif
             g_old = old;
             g_feat = Features{};
             g_feat.geometry = f2.features.geometryShader;
@@ -6852,6 +7126,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
             g_feat.classicFetch = !g_feat.localRead && wantLocalRead && f12.imagelessFramebuffer && pushDescriptors &&
                                   pp.maxPushDescriptors > kMaxBindings &&
                                   !(std::getenv("SLY2N_VKCLASSICFETCH") && std::atoi(std::getenv("SLY2N_VKCLASSICFETCH")) == 0);
+            g_feat.memoryBudget = HasExtension(exts, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
             g_feat.samples = props.limits.framebufferColorSampleCounts & props.limits.framebufferDepthSampleCounts &
                              props.limits.framebufferStencilSampleCounts;
             // (VR's two views in one pass; SLY2N_VKMULTIVIEW=0: not offered)
@@ -6860,6 +7135,24 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         }
     }
     if (!g_phys) return fail("no suitable Vulkan device (" + reasons + ")");
+    VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    // (core 1.2: a 1.1 device's driver name stays empty)
+    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, g_devApi >= VK_API_VERSION_1_2 ? &driver : nullptr};
+    vkGetPhysicalDeviceProperties2(g_phys, &p2);
+    const auto isDriver = [&](const char* szDevice, const char* szRelease) {
+        return std::strcmp(g_props.deviceName, szDevice) == 0 && std::strstr(driver.driverInfo, szRelease) != nullptr;
+    };
+    // Galaxy A55: the driver advertises all three EDS3 blend commands, but
+    // shadow volumes can turn opaque black. Use the existing pipeline-keyed
+    // blend equations and write masks on this release. Keep shadows enabled.
+    if (g_feat.eds3 && isDriver("Samsung Xclipse 530", "SPAL Driver version: 25.3.21,"))
+    {
+        g_feat.eds3 = false;
+        std::printf("Vulkan: %s: static blend state for shadow compatibility\n", g_props.deviceName);
+    }
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+    g_feat.postFloat = QueryPostFloat();
+#endif
     // (diagnosis on a device we cannot test: SLY2N_VKNOFEAT=a,b,...: those optional features taken as missing, so the
     // paths without them run: eds3 (dynamic blend), dualsrc, provoking (last provoking vertex), geometry, demote,
     // float16, nonuniform (bindless textures), depthbounds, multiview)
@@ -6872,6 +7165,9 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         if (off("geometry")) g_feat.geometry = false, g_feat.multiviewGeometry = false;
         if (off("demote")) g_feat.demote = false;
         if (off("float16")) g_feat.float16 = false;
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+        if (off("postfloat")) g_feat.postFloat = {};
+#endif
         if (off("nonuniform")) g_feat.nonUniform = false;
         if (off("depthbounds")) g_feat.depthBounds = false;
         if (off("multiview")) g_feat.multiview = false, g_feat.multiviewGeometry = false;
@@ -6962,8 +7258,14 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     dci.enabledExtensionCount = uint32_t(deviceExtensions.size());
     dci.ppEnabledExtensionNames = deviceExtensions.data();
     if (FForcedFailure("device")) return fail("vkCreateDevice failed");
-    if (g_external ? g_external->createDevice(g_external->user, vkGetInstanceProcAddr, g_phys, &dci, &g_device) != VK_SUCCESS
-                   : vkCreateDevice(g_phys, &dci, nullptr, &g_device) != VK_SUCCESS)
+#ifdef CANE_VK_POST_RAYS
+    if (!rayCandidate && PostRays::Requested()) PostRays::Fallback("unsupported device or queue");
+    const bool rayDevice = rayCandidate && PostRays::TryDevice(dci, f12, f13);
+#else
+    constexpr bool rayDevice = false;
+#endif
+    if (!rayDevice && (g_external ? g_external->createDevice(g_external->user, vkGetInstanceProcAddr, g_phys, &dci, &g_device) != VK_SUCCESS
+                                  : vkCreateDevice(g_phys, &dci, nullptr, &g_device) != VK_SUCCESS))
         return fail(g_external ? "the OpenXR runtime could not create the Vulkan device" : "vkCreateDevice failed");
     if (!LoadDevice(g_device, g_devApi, error)) return fail(error ? *error : "device entry points");
     // The local vkCmd* wrappers always exist. Check the optional driver entry points they call.
@@ -7047,6 +7349,9 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         pli.pushConstantRangeCount = 1;
         pli.pPushConstantRanges = &range;
         if (vkCreatePipelineLayout(g_device, &pli, nullptr, &g_pipelineLayout) != VK_SUCCESS) return fail("pipeline layout");
+#ifdef CANE_VK_POST_RAYS
+        if (rayDevice) PostRays::CreateLayout(pli);
+#endif
         const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kMaxImages + kMaxArrays}, {VK_DESCRIPTOR_TYPE_SAMPLER, kMaxSamplers}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         dpi.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
@@ -7137,16 +7442,9 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         std::memcpy(g_generic.Cpu() + 256 + i * 16, iv, 16);
     }
 
-    VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
-    // (core 1.2: a 1.1 device's driver name stays empty)
-    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, g_devApi >= VK_API_VERSION_1_2 ? &driver : nullptr};
-    vkGetPhysicalDeviceProperties2(g_phys, &p2);
     // Keep the attribute-based draw path on these tested drivers. With the near-clip geometry stage,
     // pulled draws fault the GPU even after the geometry compiler issue is avoided. Other tiler
     // optimizations stay enabled; SLY2N_VKPULL still permits explicit retesting on driver updates.
-    const auto isDriver = [&](const char* szDevice, const char* szRelease) {
-        return std::strcmp(g_props.deviceName, szDevice) == 0 && std::strstr(driver.driverInfo, szRelease) != nullptr;
-    };
     g_feat.avoidVertexPulling = g_props.vendorID == 0x13B5 && driver.driverID == VK_DRIVER_ID_ARM_PROPRIETARY &&
         (isDriver("Mali-G615 MC6", "r44p1-") || isDriver("Mali-G720 MC8", "r49p1-"));
     if (g_feat.avoidVertexPulling)
@@ -7255,7 +7553,13 @@ void PrewarmPipelines(int32_t scope, unsigned waitMs)
     // (the live programs by their manifest hash)
     std::unordered_map<uint32_t, std::vector<const Program*>> programs;
     for (GLuint name = 1; name < g_programs.Limit(); ++name)
-        if (const Program* p = g_programs.Get(name); p && p->info) programs[ProgramHash(*p)].push_back(p);
+        if (const Program* p = g_programs.Get(name); p && p->info)
+        {
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+            if (IsPostV2(*p)) continue;
+#endif
+            programs[ProgramHash(*p)].push_back(p);
+        }
     for (const auto& pp : g_prePrograms) programs[ProgramHash(*pp)].push_back(pp.get());
     // (a program the game makes on first use, later in the frame: made now, CreateProgram hands it over then)
     for (const ManifestEntry& e : g_manifest)
@@ -7338,6 +7642,143 @@ void GpuMark(const char* label)
     vkCmdWriteTimestamp(Main(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_markPool, g_frameIndex * kMarks + uint32_t(f.markLabels.size()));
     f.markLabels.push_back(label);
 }
+SceneLimits QuerySceneLimits()
+{
+    if (!g_device || !g_phys) return {};
+    const auto& limits = g_props.limits;
+    SceneLimits out{};
+    out.width = std::min({limits.maxImageDimension2D, limits.maxFramebufferWidth, limits.maxViewportDimensions[0]});
+    out.height = std::min({limits.maxImageDimension2D, limits.maxFramebufferHeight, limits.maxViewportDimensions[1]});
+    out.samples = g_feat.samples & (2u | 4u | 8u | 16u);
+    const auto query = reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties>(
+        vkGetInstanceProcAddr(g_instance, "vkGetPhysicalDeviceImageFormatProperties"));
+    auto check = [&](VkFormat format, VkImageUsageFlags use, bool ms) {
+        VkImageFormatProperties props{};
+        const VkImageUsageFlags usage = use | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (!query || query(g_phys, format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, usage,
+                            ms && g_feat.msrtss ? VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT : 0,
+                            &props) != VK_SUCCESS) {
+            out.samples = 0;
+            return;
+        }
+        if (ms && !g_feat.msrtss) out.samples &= props.sampleCounts;
+        out.width = std::min(out.width, props.maxExtent.width);
+        out.height = std::min(out.height, props.maxExtent.height);
+    };
+    check(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+          ((g_feat.localRead || g_feat.classicFetch) ? VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT : 0u), false);
+    check(g_feat.depthStencil, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, false);
+    check(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, true);
+    check(g_feat.depthStencil, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, true);
+
+    uint32_t heap = 0;
+    for (uint32_t i = 0; i < g_memProps.memoryHeapCount; ++i) {
+        const auto& h = g_memProps.memoryHeaps[i];
+        if ((h.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && h.size > out.heap)
+            out.heap = h.size, heap = i;
+    }
+    if (out.heap && g_feat.memoryBudget) {
+        const auto read = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties2>(
+            vkGetInstanceProcAddr(g_instance, "vkGetPhysicalDeviceMemoryProperties2"));
+        if (read) {
+            VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+            VkPhysicalDeviceMemoryProperties2 mem{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, &budget};
+            read(g_phys, &mem);
+            const auto total = budget.heapBudget[heap], used = budget.heapUsage[heap];
+            out.budgetKnown = total != 0;
+            out.freeBytes = total > used ? total - used : 0;
+        }
+    }
+    return out;
+}
+
+bool TrySceneStorage(int width, int height, int samples, SceneStorage& out)
+{
+    if (!g_device || width <= 0 || height <= 0 || samples < 0 || samples > 16 ||
+        (samples > 1 && (!(g_feat.samples & uint32_t(samples)) || (samples & (samples - 1)))) ||
+        (g_freeSlots2D.empty() && g_nextSlot2D >= kMaxImages)) return false;
+    if (!g_recording) BeginFrame();
+
+    // A resize is optional. Probe the full colour/depth pair and its MSAA
+    // pair without entering MakeImage's fatal path for mandatory resources.
+    // Keep game textures and their sampled-only fast path untouched.
+    std::array<std::unique_ptr<Image>, 4> pending{};
+    const unsigned count = samples > 1 ? 4u : 2u;
+    auto abortTrial = [&]() {
+        for (auto& image : pending) if (image) DestroyImage(*image);
+        return false;
+    };
+    for (unsigned i = 0; i < count; ++i) {
+        if (i == 2 && FForcedFailure("scenemsaa")) return abortTrial();
+        pending[i] = std::make_unique<Image>();
+        Image& im = *pending[i];
+        im.width = uint32_t(width);
+        im.height = uint32_t(height);
+        im.depth = (i & 1u) != 0;
+        im.format = im.depth ? g_feat.depthStencil : VK_FORMAT_R8G8B8A8_UNORM;
+        if (im.depth) im.aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+        im.sampled = i == 0;
+        im.inputAttachment = im.sampled && (g_feat.localRead || g_feat.classicFetch);
+        im.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                   (im.depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+        if (im.sampled) im.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (im.inputAttachment) im.usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+        VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        if (i >= 2 && g_feat.msrtss) {
+            ci.flags = VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT;
+            im.renderSamples = uint8_t(samples);
+        } else if (i >= 2) im.samples = uint32_t(samples);
+        ci.imageType = VK_IMAGE_TYPE_2D;
+        ci.format = im.format;
+        ci.extent = {im.width, im.height, 1};
+        ci.mipLevels = ci.arrayLayers = 1;
+        ci.samples = SampleBits(im.samples);
+        ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ci.usage = im.usage;
+        VkImage image = VK_NULL_HANDLE;
+        if (vkCreateImage(g_device, &ci, nullptr, &image) != VK_SUCCESS) return abortTrial();
+        im.image = image;
+        VkMemoryRequirements req;
+        vkGetImageMemoryRequirements(g_device, im.image, &req);
+        int type = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        if (type < 0) type = FindMemoryType(req.memoryTypeBits, 0);
+        if (type < 0) return abortTrial();
+        auto& heap = g_imageHeaps[uint32_t(type)];
+        if (!heap) heap = std::make_unique<Heap>(uint32_t(type), kImageBlockSize, false);
+        if (!heap->Allocate(req.size, req.alignment, &im.memory) ||
+            vkBindImageMemory(g_device, im.image, im.memory.block->memory, im.memory.offset) != VK_SUCCESS)
+            return abortTrial();
+        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        vi.image = im.image;
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = im.format;
+        vi.subresourceRange = {im.aspect, 0, 1, 0, 1};
+        VkImageView view = VK_NULL_HANDLE;
+        if (vkCreateImageView(g_device, &vi, nullptr, &view) != VK_SUCCESS) return abortTrial();
+        im.attachViews.emplace_back(0u, view);
+        if (im.sampled) {
+            if (vkCreateImageView(g_device, &vi, nullptr, &view) != VK_SUCCESS) return abortTrial();
+            im.view = view;
+        }
+    }
+    WriteImageDescriptor(*pending[0]);
+    for (unsigned i = 0; i < count; ++i) QueueClear(*pending[i]);
+    out = {};
+    out.colour = g_textures.Gen();
+    auto& texture = *g_textures.Get(out.colour);
+    texture.params.minFilter = texture.params.magFilter = GL_LINEAR;
+    texture.image = std::move(pending[0]);
+    auto renderbuffer = [&](unsigned i) {
+        const GLuint name = g_renderbuffers.Gen();
+        g_renderbuffers.Get(name)->image = std::move(pending[i]);
+        return name;
+    };
+    out.depth = renderbuffer(1);
+    if (count > 2) out.msColour = renderbuffer(2), out.msDepth = renderbuffer(3);
+    b.targetDirty = true;
+    return true;
+}
+
 MemStats MemoryStats()
 {
     MemStats st;
@@ -7769,10 +8210,11 @@ void FrameTimes(double* pmsGpu, uint32_t* pframesGpu, double* pmsWait)
     *pmsWait = g_gpuWaitMs;
 }
 
-#ifdef _WIN32
-GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes)
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+namespace
 {
-    if (!g_device || !g_setLayoutUniforms || !vertex || !fragment || !vsBytes || !fsBytes || vsBytes % 4 || fsBytes % 4) return 0;
+const Shaders::Program& PostLayout(bool extended)
+{
     static constexpr Shaders::Uniform uniforms[] = {
         {"sceneTexture", 0, 8, 1, 8, 32, 0, 4},
         {"depthTexture", 8, 8, 1, 8, 32, 1, 4},
@@ -7794,13 +8236,35 @@ GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* 
         info.samplerCount = 2;
         return info;
     }();
+    static const Shaders::Program v2 = [] {
+        Shaders::Program info = layout;
+        info.key = "slyforge.post.v2";
+        info.pushSize = kPostFrameBytesV2;
+        // Keep only scene and depth in the 400-byte prefix. Surface-map v1
+        // effects also use this tail: SetPostEffectDataV2 owns the extra pairs.
+        return info;
+    }();
+    return extended ? v2 : layout;
+}
+
+GLuint BuildPostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes,
+                       const Shaders::Program& layout)
+{
+    if (!g_device || !g_setLayoutUniforms || !vertex || !fragment || !vsBytes || !fsBytes || vsBytes % 4 || fsBytes % 4 ||
+        layout.pushSize > g_props.limits.maxUniformBufferRange) return 0;
     auto p = std::make_unique<Program>();
     p->info = &layout;
     p->uniformBuffer = true;
     p->serial = ++g_programSerial;
     p->constants.resize(layout.pushSize);
     p->samplerCount = layout.samplerCount;
-    p->samplerUnit[1] = 1;
+    for (uint32_t i = 0; i < layout.uniformCount; ++i)
+    {
+        const auto& u = layout.uniforms[i];
+        if (u.type < 32 || u.binding >= p->samplerCount) continue;
+        p->samplerUnit[u.binding] = uint8_t(u.binding);
+        p->samplerOffset[u.binding] = u.offset;
+    }
     Shaders::Program hashInput = layout;
     for (unsigned k : {0u, 2u}) {
         VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -7815,6 +8279,151 @@ GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* 
     }
     p->hash = ProgramHashOf(&hashInput, true);
     return g_programs.Adopt(std::move(p));
+}
+}  // namespace
+
+GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes)
+{
+    return BuildPostEffect(vertex, vsBytes, fragment, fsBytes, PostLayout(false));
+}
+
+GLuint CreatePostEffectV2(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes)
+{
+    return BuildPostEffect(vertex, vsBytes, fragment, fsBytes, PostLayout(true));
+}
+
+bool RayQuerySupported()
+{
+#ifdef CANE_VK_POST_RAYS
+    return g_device && PostRays::pipelineLayout;
+#else
+    return false;
+#endif
+}
+
+GLuint CreatePostEffectV2Ray(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes)
+{
+#ifdef CANE_VK_POST_RAYS
+    if (!RayQuerySupported()) return 0;
+    const GLuint id = BuildPostEffect(vertex, vsBytes, fragment, fsBytes, PostLayout(true));
+    if (id) g_programs.Get(id)->rayQuery = true;
+    return id;
+#else
+    (void)vertex; (void)vsBytes; (void)fragment; (void)fsBytes;
+    return 0;
+#endif
+}
+
+bool SetPostEffectRayScene(GLuint program, const float* xyz, unsigned triangles)
+{
+#ifdef CANE_VK_POST_RAYS
+    Program* p = g_programs.Get(program);
+    if (!RayQuerySupported() || !p || !p->rayQuery) return false;
+    p->rayFrame = 0;
+    if (!xyz || !triangles || triangles > PostRays::MaxTriangles) return false;
+    for (unsigned i = 0; i < triangles * 9; ++i)
+        if (!std::isfinite(xyz[i])) return false;
+    if (!g_recording) BeginFrame();
+    if (!PostRays::slots[g_frameIndex].SubmitScene(xyz, triangles)) return false;
+    p->rayFrame = Cur().serial;
+    return true;
+#else
+    (void)program; (void)xyz; (void)triangles;
+    return false;
+#endif
+}
+
+bool PostEffectFloatSupported()
+{
+    return g_device && g_setLayoutUniforms && g_feat.postFloat.maxExtent.width != 0;
+}
+
+bool PreflightPostEffectV2(GLuint program, GLuint framebuffer)
+{
+    const Program* p = g_programs.Get(program);
+    if (!g_device || !p || !IsPostV2(*p)) return false;
+#ifdef CANE_VK_POST_RAYS
+    if (p->rayQuery && (!RayQuerySupported() || FForcedFailure("raypipeline"))) return false;
+#endif
+    const Framebuffer* fb = g_framebuffers.Get(framebuffer);
+    if (framebuffer && (!fb || !fb->drawColor || fb->color.level || fb->color.views > 1 || fb->depth.views > 1)) return false;
+    const Image* color = fb ? AttachmentImage(fb->color) : g_windowImage.get();
+    const Image* depth = fb ? AttachmentImage(fb->depth) : nullptr;
+    if (!color || color->external || color->array || color->densityMap || !(color->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) ||
+        (color->format != VK_FORMAT_R8G8B8A8_UNORM && color->format != kPostFloatFormat)) return false;
+    if (fb && fb->depth.object && (!depth || depth->array || depth->format != g_feat.depthStencil || fb->depth.level ||
+        depth->samples != color->samples || depth->renderSamples != color->renderSamples ||
+        depth->width != color->width || depth->height != color->height)) return false;
+
+    // Same key as ApplyTarget + ApplyPipeline for the post triangle. The
+    // attachment type, active MSAA and render-pass mode can change on resize.
+    PipelineKey key;
+    key.program = p->serial;
+    key.layout = InternLayout(VertexLayout{});
+    key.topology = uint8_t(Topology(GL_TRIANGLES));
+    key.colorFormat = color->format == kPostFloatFormat ? 2 : 1;
+    key.depthFormat = depth ? 1 : 0;
+    key.samples = uint8_t(color->renderSamples > 1 ? color->renderSamples : color->samples);
+    key.pad[0] = color->renderSamples > 1 ? 1 : 0;
+    key.pad[1] = g_feat.classicFetch && g_fetchUsed && color->inputAttachment && !key.pad[0] ? 1 : 0;
+    return PipelineFor(key, *p, true) != VK_NULL_HANDLE;
+}
+
+bool SetPostEffectDataV2(GLuint program, const void* data, size_t bytes, unsigned extraInputs)
+{
+    if (!g_device || !data || !program || s.program != program || extraInputs > kPostExtraInputs ||
+        (bytes != kPostLightBytes && bytes != kPostPayloadBytes)) return false;
+    Program* p = g_programs.Get(program);
+    if (!p || !IsPostV2(*p) || p->samplerUnit[0] != 0 || p->samplerUnit[1] != 1 ||
+        s.blend || s.colorMask != 0xF || s.polygonMode != GL_FILL || g_drawSpec) return false;
+#ifdef CANE_VK_POST_RAYS
+    if (p->rayQuery && !PostRays::Ready(*p)) return false;
+#endif
+    if (!g_recording) BeginFrame();
+
+    // Validate the actual attachments, not the previous pass's cached g_target.
+    const Framebuffer* fb = g_framebuffers.Get(s.drawFramebuffer);
+    const Image* color = fb ? AttachmentImage(fb->color) : g_windowImage.get();
+    const Image* depth = fb ? AttachmentImage(fb->depth) : nullptr;
+    if (!color || (fb && !fb->drawColor)) return false;
+    for (unsigned unit = 0; unit < 2 + extraInputs; ++unit)
+    {
+        const Texture* t = g_textures.Get(s.units[unit][0]);
+        const Image* im = t ? t->image.get() : nullptr;
+        if (!im || !im->sampled || im->array || im->samples != 1 || im == color || im == depth) return false;
+    }
+
+    if (!PreflightPostEffectV2(program, s.drawFramebuffer)) return false;
+    // A very large set of world uploads can force Ring() to submit. Drain
+    // before PrepareDraw binds the target and pipeline, never mid-draw.
+    Frame& f = Cur();
+    if (f.ring.size() * kRingChunkSize >= kRingBudget &&
+        std::none_of(f.ring.begin(), f.ring.end(), [](const RingChunk& chunk) {
+            return Align(chunk.cursor, g_uniformAlign) + kPostFrameBytesV2 <= chunk.alloc.size;
+        })) DrainRing();
+#ifdef CANE_VK_POST_RAYS
+    if (p->rayQuery && !PostRays::Ready(*p)) return false;
+#endif
+
+    std::array<uint32_t, 2 * kPostExtraInputs> pairs{};
+    const auto scene = TextureSlots(0, false);
+    if (!scene.first || !TextureSlots(1, false).first) return false;
+    for (unsigned i = 0; i < kPostExtraInputs; ++i)
+    {
+        const auto slots = i < extraInputs ? TextureSlots(2 + i, false) : scene;
+        if (!slots.first) return false;
+        pairs[2 * i] = slots.first;
+        pairs[2 * i + 1] = slots.second;
+    }
+    // Raw byte copies keep all 128 mask bits intact, including NaN bit
+    // patterns. ApplyResources uploads the full block into the frame's ring.
+    uint8_t* tail = p->constants.data() + kPostFrameBytes;
+    std::memcpy(tail, data, bytes);
+    if (bytes < kPostPayloadBytes) std::memset(tail + bytes, 0, kPostPayloadBytes - bytes);
+    std::memcpy(p->constants.data() + kPostInputOffset, pairs.data(), sizeof(pairs));
+    p->dirtyLo = std::min(p->dirtyLo, kPostFrameBytes);
+    p->dirtyHi = kPostFrameBytesV2;
+    return true;
 }
 #endif
 
@@ -7975,6 +8584,9 @@ void DestroyAll()
         for (Frame& f : g_frames)
         {
             f.lastValue = 0;
+            // (the frame begun last was never submitted: its timestamps would never become available, and a
+            // WAIT_BIT read of them spun for minutes; the timings are of no use now)
+            f.frameTimed = false, f.passTimed = 0, f.markLabels.clear();
             RetireFrame(f);
             if (f.pool) vkDestroyCommandPool(g_device, f.pool, nullptr);
             if (f.acquire) vkDestroySemaphore(g_device, f.acquire, nullptr);
@@ -8026,6 +8638,9 @@ void DestroyAll()
         if (g_pipelineCache) vkDestroyPipelineCache(g_device, g_pipelineCache, nullptr);
         g_pipelineCache = VK_NULL_HANDLE;
         if (g_descriptorPool) vkDestroyDescriptorPool(g_device, g_descriptorPool, nullptr);
+#ifdef CANE_VK_POST_RAYS
+        PostRays::Destroy();
+#endif
         if (g_pipelineLayout) vkDestroyPipelineLayout(g_device, g_pipelineLayout, nullptr);
         if (g_setLayoutTextures) vkDestroyDescriptorSetLayout(g_device, g_setLayoutTextures, nullptr);
         if (g_setLayoutBuffers) vkDestroyDescriptorSetLayout(g_device, g_setLayoutBuffers, nullptr);

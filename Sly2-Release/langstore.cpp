@@ -629,6 +629,15 @@ bool FStoreTextWide()
     return p && p->fWide;
 }
 
+std::string StrIsoLanguageText()
+{
+    const int lang = LangText();
+    if (lang == LANG_Norwegian) return "nb";
+    if (lang >= 0 && lang < LANG_Max) return s_aszIso[lang];
+    const LANGPACK* p = PpackOfLang(lang);
+    return p && !p->code.empty() ? p->code : s_aszIso[LANG_English];
+}
+
 const std::unordered_map<std::string, std::string>* PmpPortTextShown()
 {
     if (s_apack.empty()) return nullptr;

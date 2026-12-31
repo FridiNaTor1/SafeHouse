@@ -6,11 +6,19 @@ void CEditor::DrawSceneContext()
     if (m_sceneOpen)
     {
         m_sceneOpen = false;
+        // Empty ground keeps the inspector selection but has no object
+        // commands. A previous pick must never become this menu's target.
+        m_sceneMenuSelection.clear();
+        LO* object=nullptr;
         if (m_top.active && TopNpcLayer(m_forgeLayout.viewport.min, m_forgeLayout.viewport.max, true, m_scenePressPoint))
-            m_fOutScroll = true;
-        else if (LO* hit = ObjectAt(m_scenePressPoint.x, m_scenePressPoint.y))
+            object=m_plSel;
+        else object=ObjectAt(m_scenePressPoint.x, m_scenePressPoint.y);
+        if (object)
         {
-            if (!FSelected(hit)) SelectOnly(hit);
+            if (!FSelected(object)) SelectOnly(object);
+            else Select(object);
+            m_sceneMenuSelection=KeysOfSelection();
+            m_sceneMenuPrimary=KeyOfLo(object);
             m_fOutScroll = true;
         }
         m_sceneHasTarget = !m_aclip.empty() && AimPlacement(m_scenePressPoint.x, m_scenePressPoint.y, m_sceneTarget);
@@ -34,20 +42,35 @@ void CEditor::DrawSceneContext()
             if (m_fScripted && key && enabled) m_sceneTestPoints[key] = {(lo.x+hi.x)*.5f,(lo.y+hi.y)*.5f};
             return clicked;
         };
-        if (m_plSel)
+        if (m_plSel && !m_sceneMenuSelection.empty() && KeyOfLo(m_plSel)==m_sceneMenuPrimary &&
+            KeysOfSelection()==m_sceneMenuSelection)
         {
             const bool multiple = m_asel.size() > 1;
-            const auto name = multiple ? std::to_string(m_asel.size()) + " " + T("objects") : NameOfObject(m_plSel);
+            const auto name = multiple ? std::to_string(m_asel.size()) + " " + T("objects") :
+                NameOfObject(m_plSel)+"  #"+std::to_string(m_plSel->oidInstance>0 ? int(m_plSel->oidInstance) : int(m_plSel->oid));
             ImGui::PushTextWrapPos(254);
             ImGui::TextColored(st::vec(st::text), "%s", name.c_str());
             ImGui::PopTextWrapPos();
             ImGui::Separator();
 #if defined(_WIN32) && EDGAME_SLY3
-            if (!multiple) DrawActorMenu(m_plSel);
+            if (!multiple && EditTarget(m_plSel)==m_plSel) DrawActorMenu(m_plSel);
 #endif
             const auto places = PlacesOfSelection();
-            const bool movable = !places.empty();
-            if (!movable)
+            const bool movable = places.size()==m_asel.size() && std::all_of(m_asel.begin(),m_asel.end(),
+                [&](LO* p){return EditTarget(p)==p;});
+            const bool removable=TreeCanDelete();
+            LO* owner=multiple ? nullptr : EditTarget(m_plSel);
+            if (owner && owner!=m_plSel)
+            {
+                const auto select=std::string(EnvText("Plaatsing selecteren","Select placement"))+
+                    "  #"+std::to_string(owner->oidInstance>0 ? int(owner->oidInstance) : int(owner->oid));
+                if (ImGui::MenuItem(select.c_str()))
+                {
+                    m_outFilter[0]=0; m_outType=-1; m_treeScope=0;
+                    SelectOnly(owner); m_fOutScroll=true; FrameSelected();
+                }
+            }
+            else if (!movable)
             {
                 ImGui::PushTextWrapPos(250);
                 ImGui::TextDisabled("%s", T("The level has no saved transform for this selection."));
@@ -87,7 +110,10 @@ void CEditor::DrawSceneContext()
             ImGui::Separator();
             if (action(11,T("Duplicate"),"Ctrl+D",movable)) DuplicateSelection();
             if (action(15,T("Copy"),"Ctrl+C",movable)) CopySelection();
-            if (action(12,T("Delete"),"Del")) DeleteSelection();
+            if (action(12,T("Delete"),"Del",removable)) DeleteSelection();
+            if (!removable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s",EnvText("Kies alleen afzonderlijk verwijderbare plaatsingen.",
+                    "Select only placements that can be removed individually."));
             ImGui::Separator();
         }
         else if (ImGui::MenuItem(T("Show all"),"Alt+H")) ShowAll();

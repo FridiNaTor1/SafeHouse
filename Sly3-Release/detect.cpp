@@ -10,6 +10,7 @@
 #include "worldglobals.h"
 #include "worldaccess.h"
 #include "guard.h"
+#include "vehicle.h"
 #include "vehicle_host.h"
 
 #include "activate.h"
@@ -139,7 +140,8 @@ bool FSightBlocked(const DETECTOR* pdet, LO* pso)
     const glm::vec3 pt = PosAi(pso);  // (D_2BDBF0 (0, 0, 0) in the target's frame, 0x1A6F00)
     // Unlike a walking player, a vehicle is solid. Its own body must not hide
     // its centre from a guard. Keep all other geometry in the visibility test.
-    const LO* drivenRoot = sly3::FModVehicleDriverActive(g_psw, pso) ? PloRoot(pso) : nullptr;
+    const LO* drivenRoot = FDrivingMissionRcCar3(pso) || sly3::FModVehicleDriverActive(g_psw, pso)
+                               ? PloRoot(pso) : nullptr;
     const glm::vec3 mn = glm::min(eye, pt), mx = glm::max(eye, pt);
     std::vector<SOE*> apsoe;
     for (OXA* poxa : g_physw.apoxaActive)

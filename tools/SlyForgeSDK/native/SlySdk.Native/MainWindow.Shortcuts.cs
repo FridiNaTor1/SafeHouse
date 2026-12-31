@@ -12,6 +12,7 @@ public partial class MainWindow
     private event Action? ShortcutLabelsChanged;
 
     private string ShortcutKey(string action) => ShellShortcuts[action];
+    internal string PlaytestShortcut => ShortcutKey("playtest");
     private string ShortcutText(string text) => ShellShortcuts.Describe(text);
     private string ShortcutTip(string nl, string en) => ShortcutText(T(nl, en));
 
@@ -62,7 +63,12 @@ public partial class MainWindow
         UpdateNativeSourceControls();
         UpdateEditorFocusButton();
         RefreshWelcomeLanguage();
-        if (current == "worlds") UpdateWorldEditControls();
+        UpdateHandbookKeyGuide();
+        if (current == "worlds")
+        {
+            UpdateWorldEditControls();
+            if (activeWorld == null && HasDesignedLevel) WorldChooseHint.Text = DesignedLevelPlaytestHint;
+        }
         if (current == "scripts") UpdateLuaDebuggerControls();
         if (current == "assets") RefreshJointMap();
         RefreshShortcutLabels();
@@ -80,7 +86,7 @@ public partial class MainWindow
                 item.InputGestureText = ShortcutKey(id!);
         }
         foreach (var control in new[] { ToolbarNew, ToolbarOpen, SaveProjectButton, ToolbarHome, ProjectOverviewButton,
-                     ToolbarAssets, ToolbarScripts, ToolbarCommands, ToolbarGuide, FocusEditorButton })
+                     ToolbarAssets, ToolbarScripts, ToolbarShader, ToolbarCommands, ToolbarGuide, FocusEditorButton })
         {
             var action = control == ToolbarGuide ? "getting-started" :
                 control == FocusEditorButton ? "focus-editor" : control.Tag as string;

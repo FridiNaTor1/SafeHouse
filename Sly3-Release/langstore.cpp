@@ -543,6 +543,15 @@ bool FStoreTextWide()
     return p && p->FWide();
 }
 
+std::string StrIsoLanguageText()
+{
+    const int lang = LangText();
+    if (lang == LANG_Norwegian) return "nb";
+    if (lang >= 0 && lang < LANG_Max) return s_aszIso[lang];
+    const LANGPACK* p = PpackOfLang(lang);
+    return p && !p->code.empty() ? p->code : s_aszIso[LANG_English];
+}
+
 void ApplyLanguageStoreText(std::vector<std::pair<int, std::string>>& atext, bool fDiscMods)
 {
     if (s_apack.empty() || fDiscMods != FLanguageOnDisc(g_nLang)) return;

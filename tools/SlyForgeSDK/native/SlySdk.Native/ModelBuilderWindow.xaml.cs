@@ -68,11 +68,16 @@ public partial class ModelBuilderWindow : Window
         attachmentPoints = initial.AttachmentPoints ?? [];
         doorMotions = initial.DoorMotions ?? [];
         InitializeComponent();
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+        ModelFooter.SizeChanged += (_, _) => DockPanel.SetDock(ModelActions,
+            ModelFooter.ActualWidth < 84 * FontSize ? Dock.Bottom : Dock.Right);
         InitializeTopologyEditing();
         InitializeHandles();
         SetLabels();
         InitializeInspector();
         InitializeWorkshop();
+        InitializeBlender();
         if (localPreview)
         {
             Title = T("Modelbouwer \u00b7 lokaal spelmodel", "Model Builder \u00b7 linked game model");
@@ -99,16 +104,37 @@ public partial class ModelBuilderWindow : Window
             {
                 if (!refreshing && meshDrag == null) dirty = true;
             };
-        Loaded += (_, _) => { FrameModel(); RefreshTexturePalette(); };
+        Loaded += (_, _) =>
+        {
+            PartLibrary.IsEnabled = ReadLibrary != null;
+            ShowSlyReference.IsEnabled = ReadSlyReference != null;
+            RefreshInspector();
+            FrameModel();
+            RefreshTexturePalette();
+        };
+        // A blank workbench draft also hides the project-placement checkbox.
+        // Compare its actual contents instead of using the dialog's destination.
+        string? blankName = initial.Parts.Length == 0 && initial.AttachmentPoints is not { Length: > 0 } &&
+            initial.DoorMotions is not { Length: > 0 } ? initial.Name : null;
+        bool initialPivots = initial.PreservePartPivots;
         Closing += (_, args) =>
         {
-            if (SavedDocument is null && dirty && MessageBox.Show(this,
+            if (blenderWork != null) { args.Cancel = true; blenderWork.Cancel(); return; }
+            bool backAtStart = parts.Length == 0 && attachmentPoints.Length == 0 && doorMotions.Length == 0 &&
+                ModelName.Text == blankName && PreservePartPivots.IsChecked == initialPivots;
+            if (SavedDocument is null && dirty && !backAtStart && MessageBox.Show(this,
                 T("De modelbouwer sluiten en de niet-opgeslagen wijzigingen verwijderen?", "Close the model builder and discard draft changes?"),
                 Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
                 args.Cancel = true;
         };
         PreviewKeyDown += (_, e) =>
         {
+            if (blenderWork != null)
+            {
+                if (e.Key == Key.Escape) blenderWork.Cancel();
+                if (e.Key is not (Key.Enter or Key.Space or Key.Tab)) e.Handled = true;
+                return;
+            }
             if (uvDrag != null)
             {
                 if (e.Key == Key.Escape) EndUvDrag(false);
@@ -129,7 +155,7 @@ public partial class ModelBuilderWindow : Window
                 return;
             }
             if (Keyboard.Modifiers != ModifierKeys.Control) return;
-            if (e.Key == Key.S) { SaveModelClick(this, e); e.Handled = true; }
+            if (e.Key == Key.S) { if (SaveModel.IsEnabled) SaveModelClick(this, e); e.Handled = true; }
             if (e.OriginalSource is TextBoxBase) return;
             if (e.Key == Key.Z) { ChangeHistory(undo, redo); e.Handled = true; }
             if (e.Key == Key.Y) { ChangeHistory(redo, undo); e.Handled = true; }
@@ -152,7 +178,6 @@ public partial class ModelBuilderWindow : Window
         ShowSlyReference.Content = T("Sly-referentie", "Sly reference");
         ShowSlyReference.ToolTip = T("Toon Sly in de bind pose op zijn originele schaal.", "Show Sly in the bind pose at his original scale.");
         InspectorCaption.Text = "Inspector";
-        EmptyMeshCaption.Text = T("Voeg een vorm toe om te beginnen.", "Add a shape to begin.");
         PositionLabel.Text = T("Positie · X / Y / Z", "Position · X / Y / Z");
         RotationLabel.Text = T("Rotatie (graden) · X / Y / Z", "Rotation (degrees) · X / Y / Z");
         ScaleLabel.Text = T("Schaalfactor · X / Y / Z", "Scale factor · X / Y / Z");
@@ -307,7 +332,9 @@ public partial class ModelBuilderWindow : Window
 
     private void ShowMeshToolHint()
     {
-        BuilderStatus.Text = IsDoorPreview
+        BuilderStatus.Text = parts.Length == 0 && AttachmentFields.Visibility != Visibility.Visible
+            ? T("Kies een vorm om te beginnen.", "Choose a shape to start.")
+            : IsDoorPreview
             ? T("Sleep de tijdlijn om de beweging te bekijken. Kies Scharnier om het draaipunt aan te passen.",
                 "Drag the timeline to preview motion. Choose Edit hinge to adjust the rotation center.")
             : UvOpen
@@ -343,7 +370,7 @@ public partial class ModelBuilderWindow : Window
         MaterialFields.Visibility = tab == "surface" ? Visibility.Visible : Visibility.Collapsed;
         AttachmentFields.Visibility = tab == "attachment" ? Visibility.Visible : Visibility.Collapsed;
         DoorMotionFields.Visibility = tab == "door-motion" ? Visibility.Visible : Visibility.Collapsed;
-        MeshTools.IsEnabled = !IsDoorPreview;
+        MeshTools.IsEnabled = parts.Length > 0 && !IsDoorPreview;
         if (tab == "door-motion") SelectLinkedMotion();
         if (tab == "attachment") SelectLinkedHinge();
         if (IsolatePart.IsChecked == true) ApplyIsolation();
@@ -461,8 +488,20 @@ public partial class ModelBuilderWindow : Window
         RebuildDoorMotions(selectedMotion ?? DoorMotionList.SelectedIndex);
         refreshing = false;
         SelectFace(null);
-        if (parts.Length == 0) IsolatePart.IsChecked = false;
-        FramePart.IsEnabled = IsolatePart.IsEnabled = parts.Length > 0;
+        bool hasParts = parts.Length != 0;
+        if (!hasParts)
+        {
+            IsolatePart.IsChecked = false;
+            FindPart.Clear();
+            InspectorScroll.ScrollToTop();
+        }
+        FrameAll.IsEnabled = FindPart.IsEnabled = ShowEdges.IsEnabled = hasParts;
+        PartList.Visibility = hasParts ? Visibility.Visible : Visibility.Collapsed;
+        PartsHint.Visibility = hasParts ? Visibility.Collapsed : Visibility.Visible;
+        PartsHint.Text = T("Je onderdelen verschijnen hier. Kies een vorm of open je model.", "Your parts will appear here. Pick a shape or open a model.");
+        MeshSnap.IsEnabled = MeshStep.IsEnabled = PlaceInScene.IsEnabled = PreservePartPivots.IsEnabled = hasParts;
+        MeshTools.IsEnabled = hasParts && !IsDoorPreview;
+        AddJetpack.Visibility = hasParts || localPreview ? Visibility.Visible : Visibility.Collapsed;
         RenderModel();
         ScrollToPart();
         UndoEdit.IsEnabled = undo.Count > 0;
@@ -484,7 +523,7 @@ public partial class ModelBuilderWindow : Window
 
     private void UpdateFields(int vertex = -1)
     {
-        PartFields.IsEnabled = SelectedPart is not null;
+        FramePart.IsEnabled = IsolatePart.IsEnabled = PartFields.IsEnabled = SelectedPart is not null;
         RefreshInspector();
         RefreshFinishGroup();
         if (localPreview)
@@ -495,6 +534,7 @@ public partial class ModelBuilderWindow : Window
         }
         if (SelectedPart is not { } part)
         {
+            ViewportCaption.ToolTip = null;
             PartName.Text = "";
             ColorHex.Text = "";
             VertexList.ItemsSource = null;
@@ -752,7 +792,7 @@ public partial class ModelBuilderWindow : Window
         MeshVisual.Content = mesh;
         ApplyIsolation();
         UpdateSlyReferencePlacement();
-        EmptyMesh.Visibility = parts.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ViewportCaption.Text = parts.Length == 0 ? T("Leeg werkvlak", "Blank canvas") : T("3D-weergave", "3D view");
         MeshBudget.Text = T($"{parts.Length}/{PartLimit} onderdelen · {triangles} driehoeken",
             $"{parts.Length}/{PartLimit} parts · {triangles} triangles");
         MarkSelection();
@@ -888,6 +928,7 @@ public partial class ModelBuilderWindow : Window
 
     private void SaveModelClick(object sender, RoutedEventArgs e) => TryEdit(() =>
     {
+        if (!SaveModel.IsEnabled) return;
         var document = CollectDocument();
         var glb = localPreview ? document.BuildLocalPreview() : document.BuildGlb();
         ValidateProjectModel?.Invoke(glb);
@@ -898,15 +939,15 @@ public partial class ModelBuilderWindow : Window
 
     private void ExportGlbClick(object sender, RoutedEventArgs e) => TryEdit(() =>
     {
-        if (localPreview) return;
+        if (localPreview || !ExportGlb.IsEnabled) return;
         var document = CollectDocument();
         var glb = document.BuildGlb();
         var filename = string.Join("-", document.Name.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
-        var picker = new SaveFileDialog { FileName = filename + ".glb", Filter = "Binary glTF|*.glb", DefaultExt = ".glb" };
+        var picker = new SaveFileDialog { FileName = filename + ".glb", Filter = "Binary glTF|*.glb", DefaultExt = ".glb",
+            CreateTestFile = false, OverwritePrompt = true };
         if (picker.ShowDialog(this) != true) return;
-        var staging = picker.FileName + $".{Guid.NewGuid():N}.building";
-        try { File.WriteAllBytes(staging, glb); File.Move(staging, picker.FileName, overwrite: true); }
-        finally { File.Delete(staging); }
+        AssetFileExport.Write(picker.FileName, ".glb", stream => stream.Write(glb),
+            T("Kies een nieuw .glb-bestand.", "Choose a new .glb file."));
         BuilderStatus.Text = T($"GLB geëxporteerd · {picker.FileName}", $"GLB exported · {picker.FileName}");
     });
 

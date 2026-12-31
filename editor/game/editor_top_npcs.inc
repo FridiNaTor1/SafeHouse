@@ -65,7 +65,12 @@ bool CEditor::TopNpcLayer(ImVec2 lo, ImVec2 hi, bool pick, ImVec2 pickAt)
     {
         if (!hot) return false;
         LO* target = hot->shown->actor;
-        if (io.KeyCtrl) ToggleSelected(target);
+        if (ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+        {
+            if (FSelected(target)) Select(target);
+            else SelectOnly(target);
+        }
+        else if (io.KeyCtrl) ToggleSelected(target);
         else if (io.KeyShift) AddSelected(target);
         else
         {

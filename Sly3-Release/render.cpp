@@ -2,8 +2,10 @@
 
 #include "hackgame3.h"
 #include "fastpaths.h"
+#include "graphics_quality.h"
 #include "texmod.h"
 #include "render.h"
+#include "debugmenu.h"
 #include "simdmat.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/command_rights.h"
@@ -11,6 +13,13 @@
 #include "runtime/world_tile.h"
 #include "runtime/library.h"
 #include "runtime/pack_materials.h"
+#include "optics3.h"
+#include "shader_studio_material.h"
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+#include "shader_studio_projection.h"
+#include "shader_water_mask.h"
+#include "shader_studio_weather.h"
+#endif
 #include "shader_menu.h"
 void slyforge::packs::configureMaterials(const std::filesystem::path& pack) { materials.configure(pack); }
 #endif
@@ -170,8 +179,6 @@ std::vector<GLuint> s_atexRetired;
 int s_cframeTexCache = 0;
 GLuint s_texWhite = 0;
 GLuint s_asampler[16] = {};  // bit 0 clamp S, 1 clamp T, 2 nearest, 3 mipmapped (a texture mod's own mip chain: texmod.h)
-// The mipmapped samplers' anisotropy (texture mods only; SLY2N_MODANISO=N, 1: off): clamped to the GPU's maximum
-const float s_rModAniso = std::getenv("SLY2N_MODANISO") ? float(std::atof(std::getenv("SLY2N_MODANISO"))) : 8.0f;
 // The sampler for a texture: the mipmapped one for a texture mod
 inline uint8_t SamplerFor(GLuint tex, uint8_t sampler) { return uint8_t(sampler | (FTextureIsMod(tex) ? 8 : 0)); }
 GLuint s_vaoEmpty = 0;
@@ -329,9 +336,9 @@ bool prepareRenderer()
     if (rendererReady) QueryGlobUniforms();
     return rendererReady;
 }
-uint32_t upload(unsigned width, unsigned height, const uint8_t* rgba)
+static uint32_t uploadRgba(unsigned width, unsigned height, const uint8_t* rgba)
 {
-    if (!rendererReady || !g_gl.window || !rgba) return 0;
+    if (!g_gl.window || !rgba) return 0;
     // Keep atlases out of the stock BMP cache and texture replacement system.
     // The array renderer falls back to the bound texture for these private names.
     if (const cane::draw::Packets* pk = PpacketsTex())
@@ -361,12 +368,51 @@ uint32_t upload(unsigned width, unsigned height, const uint8_t* rgba)
     return 0;
 }
 
+uint32_t upload(unsigned width, unsigned height, const uint8_t* rgba)
+{
+    return rendererReady ? uploadRgba(width, height, rgba) : 0;
+}
+
 void retire(uint32_t texture)
 {
     s_mptexlayer.erase(texture);
     s_atexRetired.push_back(texture);
 }
 } // namespace slyforge::commands::materialApi
+
+OpticFrame3 GetOpticFrame3(bool engineer)
+{
+    namespace packs = slyforge::packs;
+    auto& set = packs::materials;
+    if (set.optics.ink) return {0, set.optics.mist, set.optics.ink};
+    const unsigned slot = engineer && set.optics.rim[1] != set.optics.rim[0] ? 1u : 0u;
+    const auto& file = set.optics.rim[slot];
+    if (file.empty()) return {};
+    auto& cached = set.rims[slot];
+    if (!cached.tried)
+    {
+        cached.tried = true;
+        try
+        {
+            // Validate loose packs too. Never decode an unbounded image, and
+            // keep straight alpha for the HUD rather than PS2 palette alpha.
+            auto dir = set.directory.parent_path() / "Textures";
+            packs::require(packs::plain(dir, true), "Invalid optics folder");
+            auto raw = packs::read(dir / file, 8u << 20);
+            const auto* src = reinterpret_cast<const stbi_uc*>(raw.data());
+            int w = 0, h = 0, n = 0;
+            packs::require(stbi_info_from_memory(src, int(raw.size()), &w, &h, &n) &&
+                           w == 1024 && h == 1536 && n == 4, "Expected a 1024x1536 RGBA optics frame");
+            std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> image(
+                stbi_load_from_memory(src, int(raw.size()), &w, &h, &n, 4), stbi_image_free);
+            packs::require(bool(image), "Undecodable optics frame");
+            cached.texture = slyforge::commands::materialApi::uploadRgba(w, h, image.get());
+            packs::require(cached.texture != 0, "Could not upload optics frame");
+        }
+        catch (const std::exception& e) { std::fprintf(stderr, "resource-packs: optics: %.160s\n", e.what()); }
+    }
+    return {cached.texture, set.optics.mist};
+}
 namespace {
 #endif
 
@@ -382,6 +428,17 @@ void DeleteRetiredTextures()
 #endif
     if (!s_atexFreed.empty())
     {
+        // The driver can immediately reuse a deleted texture name. In
+        // particular a material atlas doesn't call NoteTexMinAlpha itself.
+        for (GLuint tex : s_atexFreed)
+        {
+            s_mptexMinA.erase(tex);
+            s_mptexMaxA.erase(tex);
+#ifdef SLY_RUNTIME_BEHAVIOR
+            slyforge::packs::materials.forget(tex);
+#endif
+        }
+        s_aallpass.clear();
         ForgetTexHandles(s_atexFreed);
         if (const cane::draw::Packets* pk = PpacketsTex()) pk->deleteTextures(uint32_t(s_atexFreed.size()), s_atexFreed.data());
         else glDeleteTextures(GLsizei(s_atexFreed.size()), s_atexFreed.data());
@@ -491,6 +548,14 @@ void InitCommon()
     }
     NoteTexMinAlpha(s_texWhite, 0x80, 0x80);
     s_mptexsize[s_texWhite] = {1, 1};
+    // Mipmapped replacement textures only. Read after Settings.ini, before
+    // immutable sampler handles are issued. Keep the explicit debug override.
+    const auto& tuning = sly3::quality::limits;
+    const int maxMip = tuning.maxMip == 12 ? 1000 : tuning.maxMip;
+    const char* overrideAniso = std::getenv("SLY2N_MODANISO");
+    const float modAniso = overrideAniso ? float(std::atof(overrideAniso)) : float(sly3::quality::limits.anisotropy);
+    if (std::getenv("SLY3_QUALITY_TRACE"))
+        std::printf("quality: sampler-request=%.1f override=%d\n", double(modAniso), int(overrideAniso != nullptr));
     if (const cane::draw::Packets* pks = PpacketsSampler())
     {
         // (native samplers: the same sixteen as the GL calls below)
@@ -501,8 +566,13 @@ void InitCommon()
             d.wrapS = (i & 1) ? kWrapClampToEdge : kWrapRepeat;
             d.wrapT = (i & 2) ? kWrapClampToEdge : kWrapRepeat;
             d.magFilter = (i & 4) ? kFilterNearest : kFilterLinear;
-            d.minFilter = !(i & 8) ? d.magFilter : (i & 4) ? kFilterNearestMipNearest : kFilterLinearMipLinear;
-            if ((i & 8) && !(i & 4)) d.anisotropy = s_rModAniso;   // (clamped to the device's maximum by the entry)
+            d.minFilter = !(i & 8) ? d.magFilter : (i & 4) ? kFilterNearestMipNearest :
+                          tuning.mipFilter ? kFilterLinearMipLinear : kFilterLinearMipNearest;
+            if (i & 8) {
+                d.maxLevel = maxMip;
+                d.mipBias = tuning.mipBias;
+            }
+            if ((i & 8) && !(i & 4)) d.anisotropy = modAniso;   // (clamped to the device's maximum by the entry)
             s_asampler[i] = pks->createSampler(d);
         }
     }
@@ -513,7 +583,7 @@ void InitCommon()
     GLfloat rAnisoMax = 0.0f;
     glGetFloatv(kMaxAniso, &rAnisoMax);
     while (glGetError() != GL_NO_ERROR) {}
-    const float rAniso = std::min(s_rModAniso, rAnisoMax);
+    const float rAniso = std::min(modAniso, rAnisoMax);
     for (int i = 0; i < 16; ++i)
     {
         glSamplerParameteri(s_asampler[i], GL_TEXTURE_WRAP_S, (i & 1) ? GL_CLAMP_TO_EDGE : GL_REPEAT);
@@ -521,7 +591,14 @@ void InitCommon()
         const GLint filter = (i & 4) ? GL_NEAREST : GL_LINEAR;
         // (mipmapped, for a texture mod: the original's filter between texels, trilinear / nearest-mip between sizes;
         // the anisotropy only where the original is bilinear, so point-sampled pixel art stays crisp)
-        const GLint filterMin = !(i & 8) ? filter : (i & 4) ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR;
+        const GLint filterMin = !(i & 8) ? filter : (i & 4) ? GL_NEAREST_MIPMAP_NEAREST :
+                                 tuning.mipFilter ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR_MIPMAP_NEAREST;
+        if (i & 8) {
+            if (maxMip < 1000) glSamplerParameterf(s_asampler[i], 0x813B, float(maxMip)); // GL_TEXTURE_MAX_LOD
+#if !defined(__ANDROID__) && !defined(__APPLE__) && !defined(__SWITCH__)
+            if (tuning.mipBias) glSamplerParameterf(s_asampler[i], 0x8501, float(tuning.mipBias) * .25f);
+#endif
+        }
         glSamplerParameteri(s_asampler[i], GL_TEXTURE_MIN_FILTER, filterMin);
         glSamplerParameteri(s_asampler[i], GL_TEXTURE_MAG_FILTER, filter);
         if ((i & 8) && !(i & 4) && rAniso > 1.0f) glSamplerParameterf(s_asampler[i], kAniso, rAniso);
@@ -1238,6 +1315,11 @@ struct CMD
     uint8_t fAlphaKept = 0;     // (CMDK_ShadowBegin) nothing in the phase writes the frame's alpha (ShadowFetchMode)
     uint8_t fClipFixed = 0;     // (SLY2N_SORTJOIN) fNoClip is its run's in the order as recorded: runs join only draws of one choice
     uint32_t irect = UINT32_MAX;   // (the sorted kinds' pass draws) its screen rectangles (SortJoinSegment); none: the frame
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    // Remember the source pass even if the cached state has had its alpha
+    // test folded away. This fits the existing padding on 64-bit hosts.
+    bool foldedSkyOver = false;
+#endif
     const DRAWREC* prec = nullptr;
     const SUBGLOB* psub = nullptr;
 };
@@ -5178,12 +5260,47 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
     if (fFadeSkyOpen)
     {
         g_fFadeSkyPass = true;
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+        slyforge::packs::weather::frame.inSky = !pv.pstereo;
+#endif
         s_cFadeSky = CFadesSky3(s_argbaFadeSky, 8);
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+        slyforge::packs::weather::frame.inSky = false;
+#endif
         fFadeSkyOpen = s_cFadeSky > 0;
 #ifdef SLY_RUNTIME_BEHAVIOR
         fFadeSkyOpen |= slyforge::commands::environmentApi::hasSky();
 #endif
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    bool materialSkyReady=false;
+#endif
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    // Separate the actual SKY prefix from any later kind-1 screen layers.
+    // Reuse an existing command barrier without drawing a fade or modifying
+    // scene colour, depth, stencil or alpha. A foreign prefix fails closed.
+    auto& skyView=slyforge::packs::projection::mainView;
+    bool skyOpen=skyView.valid && skyView.sky.target && skyView.sky.actors &&
+        pv.irtgt<0 && !pv.fForeground && !pv.pstereo && !g_fMultiviewPass;
+    auto endSkySnapshot=[&]() {
+        skyOpen=false;
+        for(const auto& item:s_acmd) {
+            if(item.cmdk!=CMDK_Pass || !item.count) continue;
+            if(item.prec && item.prec->kind<=1 && skyView.ownsSky(item.prec->psgs))
+                ++skyView.sky.draws;
+            else ++skyView.sky.foreign;
+        }
+        if(!skyView.sky.draws || skyView.sky.foreign) return;
+        endSegment(!s_fNoRegroup && kindSeg>=0 && !fSortedKind(kindSeg));
+        CMD snapshot;
+        snapshot.cmdk=CMDK_FadeSky;
+        snapshot.order=1; // An observation only. Real fade commands use order zero.
+        s_acmd.push_back(snapshot);
+        endSegment(false);
+        // Only subsequent materials have a verified SKY prefix in this view.
+        materialSkyReady=true;
+    };
+#endif
     auto addFadeSky = [&]() {
         fFadeSkyOpen = false;
         endSegment(!s_fNoRegroup && kindSeg >= 0 && !fSortedKind(kindSeg));
@@ -5367,6 +5484,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         if (s_grfSkipKinds && rec.kind >= 0 && rec.kind < 64 && ((s_grfSkipKinds >> rec.kind) & 1)) continue;
         const GLOB& glob = *rec.pglob;
         const GLOB& geom = *rec.pglobGeom;
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+        if(skyOpen && !s_acmd.empty() && (rec.kind>1 || !skyView.ownsSky(rec.psgs))) endSkySnapshot();
+#endif
         if (fFadeSkyOpen && rec.kind > 1) addFadeSky();
         if (rec.kind != kindSeg) shadowPhase(rec.kind);
         if (rec.kind == 7 && icmdShPhase >= 0)
@@ -5532,6 +5652,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                 const slyforge::packs::Surface* localMaterial=nullptr;
                 GLuint localTex=0, addTex=0;
                 uint32_t localRec=irec;
+                bool studioTagged=false;
                 const auto& overrides=slyforge::packs::materials.byTexture;
                 if (!material && !overrides.empty() && !rec.pamatBone && !sub.psaa && rec.alpha==1.f && geom.iSpec==-1) {
                     for (const auto& pass:passes) {
@@ -5575,11 +5696,29 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                             auto r=s_arecgpu[irec];
                             const auto& f=localMaterial->factors;
                             // Keep spec1.z clear for the native specular path.
-                            // One flag bit and a fixed-point displacement in tile units.
+                            // REC.bone.w carries height and the optional POM distance limit.
                             const auto& tuning = slyforge::packs::browser.applied;
+                            const auto& quality = sly3::quality::limits;
+                            const bool hasTuning = slyforge::packs::browser.available();
+                            const int parallax = std::min(hasTuning ? tuning.parallax : 100, sly3::quality::limits.parallax);
+                            const int pbr = std::min(hasTuning ? tuning.pbr : 100, sly3::quality::limits.pbr);
+                            static const bool traceQuality = std::getenv("SLY3_QUALITY_TRACE") != nullptr;
+                            if (traceQuality) {
+                                static std::array<int,4> previous{-1};
+                                const std::array<int,4> applied{parallax, pbr, quality.pomRange, quality.pomFade};
+                                if (previous != applied) {
+                                    std::printf("quality: material-draw parallax=%d pbr=%d\n", parallax, pbr);
+                                    std::printf("quality: pom-range-cm=%d fade-percent=%d\n",
+                                                quality.pomRange, quality.pomFade);
+                                    previous = applied;
+                                }
+                            }
+                            const bool allowStudio = localMaterial->atlas && pv.irtgt < 0 &&
+                                !pv.fForeground && !pv.pstereo && !g_fMultiviewPass;
                             const float depth = std::min(localMaterial->layered ? .12f : .05f,
-                                localMaterial->heightScale * (.01f * float(tuning.parallax)));
-                            r.bone.w = 1u | (uint32_t(depth * 65536.f + .5f) << 1u);
+                                localMaterial->heightScale * (.01f * float(parallax))) *
+                                (allowStudio?slyforge::packs::studioMaterial::active.scale:1.f);
+                            r.bone.w = sly3::quality::materialWord(depth, quality);
                             r.spec0=glm::vec4(1.f);
                             if(addTex) {
                                 // The paired tile has no base-colour multiplier.
@@ -5613,15 +5752,29 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                             // Only authored pack surfaces use negative Z. Store the integer PBR
                             // percentage in steps of four, leaving [0,2] for the normal strength.
                             // This keeps the shared GL/Vulkan record and guest material ABI intact.
-                            const float normalAndPbr = -(4.f * float(tuning.pbr+1) + f.normalScale);
+                            const float normalAndPbr = -(4.f * float(pbr+1) + f.normalScale);
                             r.specPos={localMaterial->width ? halfX/localMaterial->width : 0.f,
                                        localMaterial->height ? .5f/localMaterial->height : 0.f,normalAndPbr,1.f/128.f};
+                            if (allowStudio) {
+                                if (localMaterial->layered && addTex)
+                                    studioTagged=slyforge::packs::studioMaterial::applyPair(
+                                        r.specPos,r.spec1,pbr,depth,materialSkyReady);
+                                else if (!localMaterial->layered)
+                                    studioTagged=slyforge::packs::studioMaterial::apply(r.spec0,pbr,depth);
+                            }
                             localRec=uint32_t(s_arecgpu.size());
                             s_arecgpu.push_back(r);
                             break;
                         }
                     }
                 }
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+                auto& waterMask = slyforge::packs::water::frame;
+                const auto* captureWater = waterMask.active && pv.irtgt < 0 && !pv.fForeground && !pv.pstereo &&
+                    rec.kind > 1 && !rec.pamatBone && rec.pmat && rec.alpha > 0.f ? waterMask.find(sub.pshd) : nullptr;
+                uint32_t waterPass=UINT32_MAX;
+                bool waterSolid=true, waterCull=false;
+#endif
                 const auto originalId=base.idraw;
 #endif
                 if (!g_fGlobBindless && !g_fGlobArrays) s_adrawgpu.push_back(drawgpu);
@@ -5657,6 +5810,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                         istate = IstateOf(state);
                     }
 #endif
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+                    base.foldedSkyOver = false;
+#endif
                     if (s_astate[istate].ate)
                     {
                         const ALLPASS ap = AllPassOf(istate);
@@ -5668,11 +5824,31 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                         else if ((fSingleSample || vMin == vMax) && vMax <= ap.vFail)
                         {
                             if (ap.istateAltFail == UINT32_MAX) { ++g_renderstats.cfailAll; continue; }   // (the passing sub-draw: keeps nothing)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+                            const DSTATE& src = s_astate[istate];
+                            base.foldedSkyOver = src.atst==5 && src.aref==126 && src.afailMode==2;
+#endif
                             istate = ap.istateAltFail;
                         }
                     }
                     base.istate = fFbaPass && (rec.kind == 4 || rec.kind == 6) ? IstateFba(istate) : istate;
                     base.order = pc.order;
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+                    // EmitPass splits an alpha test into passing and failing
+                    // draws. FB_ONLY and RGB_ONLY still colour the background
+                    // without writing depth. Aggregate surviving subdraws of
+                    // the first colour pass only, ignoring later CLUT layers.
+                    if (captureWater && (s_astate[base.istate].colorMask & 1)) {
+                        const uint32_t pass=pc.order/4;
+                        if (waterPass==UINT32_MAX) {
+                            waterPass=pass;
+                            waterCull=s_astate[base.istate].fCull!=0;
+                            waterSolid=s_astate[base.istate].depthMask!=0;
+                        } else if (pass==waterPass && captureWater->flow!=slyforge::packs::water::Flow::Flat) {
+                            waterSolid=waterSolid && s_astate[base.istate].depthMask!=0;
+                        }
+                    }
+#endif
                     // (bindless / arrays: each pass draw its own draw entry, for its texture handle or layer: s_atexh)
                     if (g_fGlobBindless || g_fGlobArrays)
                     {
@@ -5680,7 +5856,45 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                         s_adrawgpu.push_back(drawgpu);
                     }
                     s_acmd.push_back(base);
+#ifdef SLY_RUNTIME_BEHAVIOR
+                    // Report the first tagged pass actually queued for this texture.
+                    // This is CPU draw evidence, not a count of visible fragments.
+                    if (studioTagged && drawMaterial==localMaterial && drawgpu.irec==localRec &&
+                        !slyforge::packs::materials.studioTrace.empty()) {
+                        auto& pending=slyforge::packs::materials.studioTrace;
+                        const auto it=pending.find(pc.istate<s_astate.size() &&
+                            s_astate[pc.istate].tex==addTex && addTex ? addTex:localTex);
+                        const auto& state=s_astate[base.istate];
+                        const auto& r=s_arecgpu[localRec];
+                        const bool bound=it!=pending.end() && state.fMaterial &&
+                            state.tex==localMaterial->atlas && r.specPos.x>0.f && r.specPos.z<0.f;
+                        if (bound && localMaterial->layered && r.specPos.w<0.f && r.spec0.w<0.f) {
+                            const unsigned lights=unsigned(-r.specPos.w)-1u;
+                            const float value=std::abs(r.spec1.w);
+                            const unsigned surface=unsigned((value-std::floor(value))*4194304.f);
+                            std::printf("resource-packs: studio-v2 %s pair=%u pbr=%u height16=%u ggx8=%u "
+                                        "oren8=%u relief8=%u shadow8=%u specular8=%u wet6=%u key=%d\n",
+                                        it->second.c_str(),unsigned(state.icolor),unsigned(-r.specPos.z*.25f)-1u,
+                                        ((r.bone.w>>1u)&65535u),lights&255u,(lights>>8u)&255u,surface&255u,
+                                        (surface>>8u)&255u,lights>>16u,surface>>16u,r.spec1.x<0.f?1:0);
+                            pending.erase(it);
+                        } else if (bound && !localMaterial->layered && r.spec0.x>=-3.f && r.spec0.x<=-2.f) {
+                            const auto surface=unsigned(r.spec0.y*1048576.f);
+                            const auto light=unsigned(r.spec0.z*1048576.f);
+                            std::printf("resource-packs: studio-v2 %s pbr=%u height16=%u ggx=%.6f "
+                                        "oren10=%u relief10=%u shadow10=%u specular10=%u\n",
+                                        it->second.c_str(),unsigned(-r.specPos.z*.25f)-1u,((r.bone.w>>1u)&65535u),
+                                        double(-2.f-r.spec0.x),surface&1023u,surface>>10u,light&1023u,light>>10u);
+                            pending.erase(it);
+                        }
+                    }
+#endif
                 }
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+                if (captureWater && waterPass!=UINT32_MAX)
+                    waterMask.capture(*captureWater, geom, sub, *rec.pmat, pv.matWorldToClip, pv.pos, waterSolid, waterCull,
+                        slyforge::packs::water::Warp::drawn(s_arecgpu[irec].warp, geom.avtx.size(), s_awarpst, s_amatWarp));
+#endif
             }
         }
         else if (geom.meshk == MESHK_Indexed && opts.fShadows && geom.pgl->cindex > 0 && !geom.asubfx.empty() && geom.asubfx[0].pshd)
@@ -5700,7 +5914,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             s_acmd.push_back(cmd);
             endSegment(false);
         }
-        else if (geom.meshk == MESHK_CelBorder && opts.fCelBorders && geom.pgl && geom.pgl->cedge > 0)
+        else if (geom.meshk == MESHK_CelBorder && opts.fCelBorders && pv.gCelWidth > 0.f && geom.pgl && geom.pgl->cedge > 0)
         {
             endSegment(!s_fNoRegroup && !fSortedKind(rec.kind));
             CMD cmd;
@@ -5710,6 +5924,28 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             endSegment(false);
         }
     }
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    if(skyOpen) endSkySnapshot();
+    // Read the same warp matrices and state that glob.vert will see, only
+    // after warpOf has staged them. No writes or second warp evaluation.
+    if(skyView.valid && skyView.objectMotion && pv.irtgt<0 && !pv.fForeground &&
+       !pv.pstereo && !g_fMultiviewPass) {
+        auto warp=[](const GLOB& geom) -> slyforge::packs::motion::Warp {
+            const auto* pw=geom.pwrbg.get();
+            if(!pw || !pw->pwr || !pw->fDpos) return {};
+            const auto si=s_mpwrbgist.find(pw);
+            const auto mi=s_mpwrimat.find(AmatWrDpos(pw->pwr,pw));
+            const auto count=unsigned(std::clamp(pw->cmat,0,4));
+            if(!count || si==s_mpwrbgist.end() || mi==s_mpwrimat.end() || !si->second ||
+               si->second-1u>s_awarpst.size() || mi->second>s_amatWarp.size() ||
+               geom.avtx.size()>(s_awarpst.size()-(si->second-1u))/count ||
+               count>s_amatWarp.size()-mi->second) return {};
+            return {s_awarpst.data()+(si->second-1u),s_amatWarp.data()+mi->second,count};
+        };
+        skyView.objectMotion->capture(scene,arec,pv.matWorldToClip,pv.dx,pv.dy,warp);
+        skyView.objectMotion=nullptr;
+    }
+#endif
     if (fFadeSkyOpen) addFadeSky();
     shadowPhase(-1);
     addParticles();
@@ -5739,6 +5975,23 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         for (uint32_t r = 0; r < s_aord.size(); ++r) s_arankIstate[s_aord[r].second] = r;
         s_genRank = s_genArray, s_cstateRank = s_astate.size();
     }
+    const std::vector<uint32_t>* ranks = fRank ? &s_arankIstate : nullptr;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Streamed texture replacements can intern the same final draw states in a different
+    // order. On coplanar surfaces a tie in depth then selects a different visible texel.
+    // Keep batching equal states, but rank them by first use in this frame, before the
+    // parallel pass helpers run. Leave the stock game and explicit array ranking alone.
+    if (!ranks && !s_fNoRegroup && FRendererVulkan() && !slyforge::packs::materials.byTexture.empty())
+    {
+        static std::vector<uint32_t> s_packRank;
+        s_packRank.assign(s_astate.size(), UINT32_MAX);
+        uint32_t next = 0;
+        for (const CMD& c : s_acmd)
+            if (c.cmdk == CMDK_Pass && s_packRank[c.istate] == UINT32_MAX)
+                s_packRank[c.istate] = next++;
+        ranks = &s_packRank;
+    }
+#endif
     // (the segments' orders worked out on the pass helpers, then every command moved to its place once, in blocks)
     static std::vector<uint32_t> s_aiorder;
     auto regroupSegment = [&](const SEGMENT& seg) {
@@ -5747,7 +6000,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         for (size_t i = seg.icmdFirst; i < seg.icmdLim; ++i)
         {
             const CMD& c = s_acmd[i];
-            const uint32_t kState = fRank && c.istate < s_arankIstate.size() ? s_arankIstate[c.istate] : c.istate;
+            const uint32_t kState = ranks && c.istate < ranks->size() ? (*ranks)[c.istate] : c.istate;
             s_akey.push_back((uint64_t(std::min(c.order, 0xFFFu)) << 52) | (uint64_t(kState & 0xFFFFFFu) << 28) | uint64_t(i - seg.icmdFirst));
         }
         if (std::is_sorted(s_akey.begin(), s_akey.end())) return;
@@ -6271,7 +6524,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             one(s_pu->texDate, 1);
             one(s_pu->texArr, 2);
             one(s_pu->fDate, 0);
-            const glm::vec4 fog = Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f);
+            glm::vec4 fog = Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f);
+            fog.w = g_debugWorldBrightness;
             vec(s_pu->fogColor, glm::value_ptr(fog), 16);
             afFrameUniforms[iprog] = true;
         }
@@ -6284,7 +6538,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             glUniform1i(s_pu->texDate, 1);
             if (s_pu->texArr >= 0) glUniform1i(s_pu->texArr, 2);
             glUniform1i(s_pu->fDate, 0);
-            glUniform4fv(s_pu->fogColor, 1, glm::value_ptr(Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f)));
+            glm::vec4 fog = Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f);
+            fog.w = g_debugWorldBrightness;
+            glUniform4fv(s_pu->fogColor, 1, glm::value_ptr(fog));
             afFrameUniforms[iprog] = true;
         }
         SyncGlobInherited(sc, ppkBind);
@@ -6390,7 +6646,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
     std::string strLrzSeq;
     int irunLrz = 0;
     auto LrzAuditRun = [&](const CMD& c, uint32_t cdraw) {
-        static const char* const s_aszCmdk[] = {"pass", "volume", "shadow", "cel", "particles", "shadow2", "shadowbegin", "shadowkind8", "shadowcombine", "fbaclear"};
+        static constexpr const char* s_aszCmdk[] = {"pass", "volume", "shadow", "cel", "particles", "shadow2", "shadowbegin", "shadowkind8", "shadowcombine", "fbaclear", "fadesky"};
+        static_assert(std::size(s_aszCmdk) == CMDK_FadeSky + 1);
         const int kind = c.prec ? c.prec->kind : -1;
         std::string cls;
         if (c.cmdk == CMDK_Pass)
@@ -6452,6 +6709,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         sc.fTexBound = true;
         return true;
     };
+#endif
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    SkyParticleReplay skyParticles;
+    const auto& skyCoverage=slyforge::packs::projection::skyCoverage();
 #endif
     for (const RUN& run : s_arun)
     {
@@ -6518,8 +6779,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         if (s_fGpuMarks)
         {
             // (measurement: the GPU time of each command kind / record kind in a row)
-            static const char* const s_aszCmdk[] = {"pass", "volume", "shadow", "cel", "particles", "shadow2", "shbegin", "shkind8", "shcombine", "fbaclear"};
-            static std::array<std::array<std::string, 64>, 10> s_aastr;
+            static constexpr const char* s_aszCmdk[] = {"pass", "volume", "shadow", "cel", "particles", "shadow2", "shbegin", "shkind8", "shcombine", "fbaclear", "fadesky"};
+            static_assert(std::size(s_aszCmdk) == CMDK_FadeSky + 1);
+            static std::array<std::array<std::string, 64>, std::size(s_aszCmdk)> s_aastr;
             const int kindRec = cmd.prec ? int(cmd.prec->kind) & 63 : 0;
             std::string& str = s_aastr[cmd.cmdk][kindRec];
             if (str.empty()) str = std::string(s_aszCmdk[cmd.cmdk]) + (cmd.prec ? " k" + std::to_string(kindRec) : "");
@@ -6681,7 +6943,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             // (no alpha test, no DATE: the program without discards)
             useGlob(1);
             if (glGlobShaderVol.ID)
+            {
                 s_volframe = {matWorldToClip, cam.pos, cam.Dir(), Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f)};
+                s_volframe.fogColor.w = g_debugWorldBrightness;
+            }
             // A textured beam must not inherit the previous material's fog. Its alpha blend
             // fades to the scene fog, while an additive beam fades to zero contribution.
             {
@@ -6736,6 +7001,28 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             sc.Invalidate();
             break;
         case CMDK_FadeSky:
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            if(cmd.order==1) {
+                // Same formats, size and sample resolve as the final scene pair.
+                // Keep all game draws in their existing framebuffer.
+                GLint rd=0, wr=0;
+                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&rd);
+                glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&wr);
+                const bool scissor=glIsEnabled(GL_SCISSOR_TEST);
+                if(scissor) glDisable(GL_SCISSOR_TEST);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER,fboEye);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER,skyView.sky.target);
+                glBlitFramebuffer(0,0,pv.dx,pv.dy,0,0,pv.dx,pv.dy,
+                                  GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER,GLuint(wr));
+                glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(rd));
+                if(scissor) glEnable(GL_SCISSOR_TEST);
+                skyView.sky.clear=glm::vec3(clear);
+                skyView.sky.copied=true;
+                sc.Invalidate();
+                break;
+            }
+#endif
             DrawSkyFades(s_argbaFadeSky, s_cFadeSky, &matWorldToClip);
             otherProgram();
             sc.Invalidate();
@@ -6763,8 +7050,20 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             break;
         }
         case CMDK_Particles:
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            slyforge::packs::weather::frame.inParticles = pv.irtgt<0 && !pv.fForeground && !pv.pstereo &&
+                !g_fMultiviewPass && !g_fDrawUniform && !g_fBlend1;
+            if (opts.fMeshes && skyCoverage.particles && skyView.sky.stars && skyView.sky.layers && skyView.sky.copied &&
+                g_gl.msaa<=1 && pv.irtgt<0 && !pv.fForeground && !pv.pstereo &&
+                !g_fMultiviewPass && !g_fDrawUniform && !g_fBlend1)
+                DrawParticles(matWorldToClip, cam.pos, aspect, nullptr, nullptr, true, &skyParticles);
+            else
+#endif
             if (opts.fMeshes) DrawParticles(matWorldToClip, cam.pos, aspect, nullptr, nullptr, true);
             else glDisable(GL_STENCIL_TEST);
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            slyforge::packs::weather::frame.inParticles = false;
+#endif
             otherProgram();
             sc.Invalidate();
             ++g_renderstats.cbatch;
@@ -6871,6 +7170,223 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
     {
         DrawSkyFades(nullptr, 0);
         ++g_renderstats.cbatch;
+    }
+#endif
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    // The optional late SKY replay has its own target, switched by group.
+    // The native scene, its depth and its alpha channel stay untouched.
+    if(skyView.sky.layers && skyView.sky.copied && pv.irtgt<0 && !pv.fForeground &&
+       (g_gl.msaa<=1 || (g_gl.msaa==4 && fboEye==g_gl.fboMsaa &&
+                         pv.dx==g_gl.renderWidth && pv.dy==g_gl.renderHeight)) &&
+       !pv.pstereo && !g_fMultiviewPass && !g_fDrawUniform && !g_fBlend1)
+    {
+        bool afterSky=false;
+        bool writingStars=false;
+        GLint programBefore=0,unitBefore=0,vaoBefore=0,textureBefore=0,pageBefore=0,samplerBefore=0;
+        GLint depthBefore=0,windingBefore=0,blendBefore[6]{};
+        const bool depthEnabled=glIsEnabled(GL_DEPTH_TEST);
+        const int globBefore=s_iprogGlob;
+        const auto* uniformsBefore=s_pu;
+        const auto inherited=s_globinhLast;
+        const bool scissor=glIsEnabled(GL_SCISSOR_TEST);
+        for(const auto& part:s_arun)
+        {
+            const auto& item=s_acmd[part.icmd];
+            if(item.cmdk==CMDK_FadeSky && item.order==1) afterSky=true;
+            // One optional colour target. Never mix native star and
+            // additive particle proofs in a frame, regardless of sorting.
+            const bool particle=item.cmdk==CMDK_Particles && skyParticles.ready() &&
+                skyView.sky.stars && !skyView.sky.starRuns && !skyView.sky.rainDraws;
+            if(!afterSky || (!particle && (item.cmdk!=CMDK_Pass || !part.cdei))) continue;
+            auto st=particle ? DSTATE{} : s_astate[item.istate];
+            // Native type-1 CLUT passes, plus separately proven late SKY.
+            // shd.cpp BuildShdPasses: FB_ONLY below the alpha cutoff,
+            // then the additive companion. Never infer ownership by tint,
+            // object number or geographic region, even in a merged run.
+            if(!particle && (!st.fTextured || !st.fBlend || st.depthMask || st.colorMask!=3)) continue;
+            const int mode=Blend1Mode(st.alpha);
+            const bool folded=mode==1 && st.depthFunc==2 && !st.ate && !st.atst && !st.aref &&
+                              !st.afailMode && item.foldedSkyOver;
+            const bool over=folded || (mode==1 && st.depthFunc==2 && st.ate &&
+                            st.atst==5 && st.aref==126 && st.afailMode==2);
+            const bool light=mode==2 && st.depthFunc==1 && !st.ate;
+            // The late star layer belongs to the same verified SKY actor
+            // as the dome. AllPassOf may have folded its failing alpha test.
+            const bool star=skyCoverage.stars && skyView.sky.stars && !skyView.sky.rainDraws &&
+                g_gl.msaa<=1 && mode==1 &&
+                st.depthFunc==2 && !st.fFba && !st.fMaterial && st.icolor==0 &&
+                (over || (!st.ate && !st.atst && !st.aref && !st.afailMode)) &&
+                item.psub && item.psub->pshd && item.psub->pshd->shdk==0 &&
+                item.prec && item.prec->kind==10 && skyView.ownsSky(item.prec->psgs);
+            if(!particle && !over && !light && !star) continue;
+            bool nativePair=true;
+            for(uint32_t j=0;!particle && j<part.cdei;++j)
+            {
+                const auto& member=s_acmd[part.icmd+j];
+                const auto* shader=member.psub ? member.psub->pshd : nullptr;
+                if(star && shader && shader->shdk==0 && shader->grfshd==2 && member.order==1u &&
+                   member.prec && member.prec->kind==10 && skyView.ownsSky(member.prec->psgs))
+                    continue;
+                if(star || (folded && !member.foldedSkyOver) || !shader || shader->shdk!=1 ||
+                   (shader->grfshd&0x21) || member.order!=(over?1u:5u))
+                {
+                    nativePair=false;
+                    break;
+                }
+            }
+            if(!nativePair) continue;
+            if(!skyView.sky.layerRuns)
+            {
+                GLfloat savedClear[4];
+                glGetIntegerv(GL_CURRENT_PROGRAM,&programBefore);
+                glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vaoBefore);
+                glGetIntegerv(GL_ACTIVE_TEXTURE,&unitBefore);
+                glGetIntegerv(GL_DEPTH_FUNC,&depthBefore);
+                glGetIntegerv(GL_FRONT_FACE,&windingBefore);
+                glGetIntegerv(GL_BLEND_SRC_RGB,&blendBefore[0]);
+                glGetIntegerv(GL_BLEND_DST_RGB,&blendBefore[1]);
+                glGetIntegerv(GL_BLEND_SRC_ALPHA,&blendBefore[2]);
+                glGetIntegerv(GL_BLEND_DST_ALPHA,&blendBefore[3]);
+                glGetIntegerv(GL_BLEND_EQUATION_RGB,&blendBefore[4]);
+                glGetIntegerv(GL_BLEND_EQUATION_ALPHA,&blendBefore[5]);
+                glGetFloatv(GL_COLOR_CLEAR_VALUE,savedClear);
+                if(g_fGlobArrays)
+                {
+                    glActiveTexture(GL_TEXTURE2);
+                    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY,&pageBefore);
+                }
+                glActiveTexture(GL_TEXTURE0);
+                glGetIntegerv(GL_TEXTURE_BINDING_2D,&textureBefore);
+                glGetIntegerv(GL_SAMPLER_BINDING,&samplerBefore);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER,skyView.sky.layers);
+                if(g_gl.msaa==4) {
+                    // Read-only native depth. The filter and Apply below also
+                    // require depthMask=0 and suppress all stencil writes.
+                    glDepthMask(GL_FALSE);
+                    glDisable(GL_STENCIL_TEST);
+                }
+                if(scissor) glDisable(GL_SCISSOR_TEST);
+                glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+                glClearColor(0.f,0.f,0.f,0.f);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glClearColor(savedClear[0],savedClear[1],savedClear[2],savedClear[3]);
+                if(!g_fDirectRuns)
+                {
+                    glBindBuffer(GL_DRAW_INDIRECT_BUFFER,brIndirect.buf);
+                    fIndirectAny=true;
+                }
+                texArrBound=0;
+                samplerArrBound=-1;
+                otherProgram();
+                sc.Invalidate();
+            }
+            const bool extra=star || particle;
+            if(extra!=writingStars)
+            {
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER,extra?skyView.sky.stars:skyView.sky.layers);
+                if(extra && !skyView.sky.starRuns && !skyView.sky.rainDraws)
+                {
+                    GLfloat clear[4]{};
+                    glGetFloatv(GL_COLOR_CLEAR_VALUE,clear);
+                    glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+                    glClearColor(0.f,0.f,0.f,0.f);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    glClearColor(clear[0],clear[1],clear[2],clear[3]);
+                    sc.Invalidate();
+                }
+                writingStars=extra;
+            }
+            if(particle)
+            {
+                // Native blending rounds each drop into an RGBA8 destination.
+                // Start from the captured sky, just as the real emitter did.
+                // Replaying on black and adding the two rounded images later
+                // creates one-code disagreements on overlapping rain edges.
+                GLint rd=0;
+                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&rd);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER,skyView.sky.target);
+                glBlitFramebuffer(0,0,pv.dx,pv.dy,0,0,pv.dx,pv.dy,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(rd));
+                skyParticles.draw();
+                skyView.sky.rainDraws=unsigned(skyParticles.batches.size());
+                otherProgram();
+                sc.Invalidate();
+                ++skyView.sky.layerRuns;
+                skyView.sky.layerDraws+=unsigned(skyParticles.batches.size());
+                continue;
+            }
+            // Reuse the actual draw index, shader variant, sampler, material,
+            // alpha test and vertex data. Only destination alpha differs.
+            useGlob((FStateNeedsKill(st)?0:1)|(part.fNoClip?2:0));
+            FlushProgramPending();
+            st.fNoStencil=1;
+            st.colorMask=3;
+            const auto ref=g_fGlobArrays ? LayerRefOfIstate(item.istate) : LAYERREF_NONE;
+            if(ref!=LAYERREF_NONE)
+            {
+                const GLuint page=s_atexpage[ref>>16].tex;
+                if(page!=texArrBound)
+                {
+                    glActiveTexture(GL_TEXTURE2);
+                    glBindTexture(GL_TEXTURE_2D_ARRAY,page);
+                    glActiveTexture(GL_TEXTURE0);
+                    texArrBound=page;
+                }
+                if(st.sampler!=samplerArrBound)
+                {
+                    glBindSampler(2,s_asampler[st.sampler&15u]);
+                    samplerArrBound=st.sampler;
+                }
+            }
+            sc.Apply(st,ref==LAYERREF_NONE && (!g_fGlobBindless || !HandleOfIstate(item.istate)));
+            // Source-over accumulates opacity. An additive companion changes
+            // colour only. It never replaces the opacity from the first draw.
+            if(mode==1)
+                glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+            else
+                glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE,GL_ZERO,GL_ONE);
+            if(g_fDirectRuns)
+                for(uint32_t i=part.ideiFirst;i<part.ideiFirst+part.cdei;++i)
+                {
+                    const auto& d=s_adei[i];
+                    DrawIndexed(d.count,d.firstIndex,d.baseVertex,d.baseInstance,st.vao);
+                }
+            else
+                glMultiDrawElementsIndirect(GL_TRIANGLES,GL_UNSIGNED_INT,
+                    reinterpret_cast<void*>(offIndirect+size_t(part.ideiFirst)*sizeof(DEICMD)),GLsizei(part.cdei),0);
+            ++skyView.sky.layerRuns;
+            skyView.sky.layerDraws+=part.cdei;
+            if(star) {
+                ++skyView.sky.starRuns;
+                skyView.sky.starDraws+=part.cdei;
+            }
+        }
+        if(skyView.sky.layerRuns)
+        {
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fboEye);
+            glUseProgram(GLuint(programBefore));
+            glBindVertexArray(GLuint(vaoBefore));
+            glBindTexture(GL_TEXTURE_2D,GLuint(textureBefore));
+            glBindSampler(0,GLuint(samplerBefore));
+            if(g_fGlobArrays)
+            {
+                glActiveTexture(GL_TEXTURE2);
+                glBindTexture(GL_TEXTURE_2D_ARRAY,GLuint(pageBefore));
+            }
+            glActiveTexture(GLenum(unitBefore));
+            glBlendFuncSeparate(GLenum(blendBefore[0]),GLenum(blendBefore[1]),
+                                GLenum(blendBefore[2]),GLenum(blendBefore[3]));
+            glBlendEquationSeparate(GLenum(blendBefore[4]),GLenum(blendBefore[5]));
+            glDepthFunc(GLenum(depthBefore));
+            glFrontFace(GLenum(windingBefore));
+            if(!depthEnabled) glDisable(GL_DEPTH_TEST);
+            if(scissor) glEnable(GL_SCISSOR_TEST);
+            s_iprogGlob=globBefore;
+            s_pu=uniformsBefore;
+            s_globinhLast=inherited;
+            // Normal pass cleanup below resets masks, blend, cull, VAO and
+            // indirect bindings for both the native and replay paths.
+        }
     }
 #endif
     // (VR) an eye's depth and stencil are not read after its pass (the foreground pass clears them first): a tile GPU
@@ -7031,6 +7547,9 @@ void RenderScene(const SCENE& scene, const CAMERA& cam, const RENDEROPTS& opts)
     pv.matWorldToClip = camDisplay.MatWorldToClip(proj.rAspect);
 #if SLY3_EDITOR
     if (map) pv.matWorldToClip = cam.MatWorldToClip(g_display.rAspectPicture);
+#endif
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    slyforge::packs::projection::apply(pv.matWorldToClip);
 #endif
     pv.rMRDAdjust = cam.rMRDAdjust;
     pv.grfChannels = cam.grfChannels;

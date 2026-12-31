@@ -6,6 +6,9 @@
 #include "objmethod.h"
 #include "booty.h"
 #include "damage.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/player_events.h"
+#endif
 #include "splitscreen3.h"
 #include "game/suck3.h"
 #include "game/biplane3.h"
@@ -24,6 +27,7 @@
 #include "actor.h"
 #include "alo.h"
 #include "asega.h"
+#include "basic.h"
 #include "brx.h"
 #include "clock.h"
 #include "cls.h"
@@ -170,8 +174,7 @@ int NDamageDelta3(const CTMSG* pctm)
 bool FDamageFatal(ACTOR* pa, const CTMSG* pctm)
 {
     // (Sly 3's +0x28 instant kill (0x19B6E0's hit points to 0, e.g. SCPT 0x6B's A3): fatal for a hit kind)
-    const bool fKill3 = pctm->nKill3 || pctm->fKill3;
-    if (!fKill3 && -NDamageDelta3(pctm) < Dmg(pa).cCapacity) return false;
+    if (!pctm->nKill3 && -NDamageDelta3(pctm) < Dmg(pa).cCapacity) return false;
     switch (pctm->grfFilter)
     {
     case 0: case 1: case 0x80000: case 0x100000: return false;
@@ -184,7 +187,10 @@ bool FDamageFatal(ACTOR* pa, const CTMSG* pctm)
 // jump's state; the others while reacting or flashing, or 0x2E1E00 & 1 or 0x20F0B0(g_game): TODO(world), natively not)
 bool FDamageImmune(ACTOR* pa, int kind)
 {
-    if (pa->palo && pa->palo->U32Field(0, 0x298)) return true;
+    // Sly 3 stores PO +0x2C4 in the same word (EOPID 262 -> 231).
+    // PAL 0x1C37DC reads it after immunity to protect HP only. The hit still
+    // reacts and broadcasts 0x0A, which Battery counts on its fleeing Sly.
+    if (!FScripts3Active() && pa->palo && pa->palo->U32Field(0, 0x298)) return true;
     if (kind == 0x2000 || kind == 0x4000)
     {
         switch (pa->nSubDF4)
@@ -812,6 +818,9 @@ void RestoreActorDamage3(ACTOR* pa)
     // As in StartPlayerCounters without a forced reset (USA 0x156784, PAL 0x15677C).
     if (d.pcount && *d.pcount == 0) SetActorPower(pa, pa->n1300);
     if (d.pcount) *d.pcount = d.cCapacity;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (fDead && d.cCapacity > 0) slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Respawn);
+#endif
     d.nFlash = -1;
     d.gFlash = 0.0f;
     d.pfnNext = nullptr;
@@ -1043,6 +1052,10 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
                     d.tFlash = d.tFlashFade = g_clock.t;
                 }
                 *d.pcount += delta;
+#ifdef SLY_RUNTIME_BEHAVIOR
+                // Light hits return before the ordinary reaction dispatch.
+                slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Hit);
+#endif
                 // its flinch (+0x108, Sly 3's +0x10C: 0x1C3470; ApplyAsegCur from 0 at speed 1, grf 1), then the hit's
                 // noise as every accepted change (0x1A19A0's tail); natively both were skipped (audit 2026-11 D2)
                 for (const auto& [ib, ppart] : pa->palo->apart)
@@ -1070,7 +1083,16 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
     d.req = req;
     d.req.nState = delta;
     d.pfnNext = nullptr;  // (0x2A6768)
+#ifdef SLY_RUNTIME_BEHAVIOR
+    const bool wasAlive = *d.pcount > 0;
+#endif
     *d.pcount = std::max(*d.pcount + delta, 0);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // All immunity, redirection and refusal paths have returned. Publish
+    // before death scripts can reload the world or restore the same actor.
+    slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Hit |
+        (wasAlive && !*d.pcount ? slyforge::PlayerEvents::Death : 0u));
+#endif
     if (0 < *d.pcount)
     {
         // USA 0x1C2CC0 (PAL 0x1C2F60): the protection after the reaction lasts 1 s when the last hitter (+0x184, set by
@@ -1128,7 +1150,13 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
             SetDamageState(pa, 3);
             d.pfnNext = NextRecover;  // (0x2A6788)
         }
-        else SetDamageState(pa, 10);
+        else
+        {
+            SetDamageState(pa, 10);
+#ifdef SLY_RUNTIME_BEHAVIOR
+            if (wasAlive) slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Drown);
+#endif
+        }
         break;
     case 0x4000:
         if (0 < *d.pcount)
@@ -1141,6 +1169,9 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
     case 0x8000:
         SetDamageState(pa, 7);
         d.pfnNext = NextSpecial;  // (0x2A6778)
+#ifdef SLY_RUNTIME_BEHAVIOR
+        slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Burn);
+#endif
         break;
     default: break;
     }
@@ -1329,6 +1360,10 @@ namespace
 // orig: 0x00140F50 (the actors' vt slot 75: a contact accepted is a hit on +0xDF0)
 bool FActorAcceptContact(ALO* palo, CTMSG* pctm)
 {
+    // USA 0x1C3490, PAL 0x1C3730. Event 12 can consume the hit (option
+    // 1495) after updating a mission meter, e.g. Murray escorting the van.
+    // Only physical contacts carry these bytes. Direct damage requests do not.
+    if (!(pctm->grfAccepted & 2u)) return false;
     ACTOR* pa = PactorFromLo(palo);
     return pa && FAcceptDamage(pa, pctm);
 }
@@ -1539,6 +1574,14 @@ struct INITSTATUS77GETTER
         RegisterObjectGetter(883, [](LO* plo) {
             CRef r;
             r.SetS32(NPlayerStatus77(plo));
+            return r;
+        });
+        // SO +0x184, the last hitter (PAL 954, USA 952). Battery checks the projectile
+        // during broadcast 0x0A even though the actor's health is protected.
+        RegisterObjectGetter3(951, [](LO* plo) {
+            CRef r(TAGK_None);
+            if (const ACTOR* pa = PactorFromLo(plo); pa && FBasicLive(pa->dmg.req.ploSender))
+                r.SetBasic(pa->dmg.req.ploSender);
             return r;
         });
     }

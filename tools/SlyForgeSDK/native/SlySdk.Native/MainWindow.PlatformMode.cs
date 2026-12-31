@@ -86,11 +86,12 @@ public partial class MainWindow
         UpdateHudDesignerControls();
         LibraryMenu.Header = T("Modbibliotheek\u2026", "Mod library\u2026");
         LibraryTestMenu.Header = T("Test ge\u00efnstalleerde mods\u2026", "Test installed mods\u2026");
-        BehaviorSamplesMenu.Header = T("C++-mod uit voorbeeld", "C++ mod from sample");
-        JetpackGuestMenu.Header = T("Survey Jetpack importeren…", "Import Survey Jetpack…");
-        SpeedCameraGuestMenu.Header = T("Dynamische beeldhoek (ingebouwd)…", "Speed camera (built-in)…");
-        DashboardGuestMenu.Header = T("Jetpack + dashboard (twee mods)…", "Jetpack + dashboard (two mods)…");
-        CoupeGuestMenu.Header = T("Canal Coupe importeren…", "Import Canal Coupe…");
+        NewBlankMenu.Header = T("Leeg project…", "Blank project…");
+        NewCodeMenu.Header = T("Nieuwe C++-mod…", "New C++ mod…");
+        NewShaderMenu.Header = T("Nieuw shaderproject…", "New shader project…");
+        NewLogicMenu.Header = T("Visuele logica · zonder code…", "Logic Studio · no-code mod…");
+        NewCampaignMenu.Header = T("Campagne…", "Campaign…");
+        NewVehicleMenu.Header = T("Voertuigen…", "Vehicles…");
         GuestSearchButton.Visibility = CompactSourceSearch && current=="scripts" ? Visibility.Visible : Visibility.Collapsed;
         GuestSearchButton.ToolTip=T("Zoeken in projectbestanden · Ctrl+F","Search project files · Ctrl+F");
         System.Windows.Automation.AutomationProperties.SetName(GuestSearchButton,(string)GuestSearchButton.ToolTip);

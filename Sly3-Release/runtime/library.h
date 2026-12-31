@@ -51,6 +51,7 @@ struct Package {
     // Approved startup media never occupies a live guest asset handle.
     std::vector<uint8_t> loadingMovie;
     std::vector<WorldAtmosphere> atmospheres;
+    std::string manifestName{}; // Display metadata only. Never an identifier or a path.
 };
 inline std::filesystem::path testRoot;
 inline std::string testProject;

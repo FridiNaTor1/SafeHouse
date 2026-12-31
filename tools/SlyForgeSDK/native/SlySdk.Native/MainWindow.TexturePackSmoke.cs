@@ -41,6 +41,7 @@ public partial class MainWindow
             if ((string)TexturePackOriginalButton.Content != (region == "Europe" ? "Origineel" : "Original"))
                 throw new InvalidOperationException("Texture pack actions did not localize.");
             OpenOriginalTexturePackRow(this, new RoutedEventArgs());
+            await pendingBrowserSelection;
             if (!IsGameTexture(textureAsset) || textureAsset!.Value != original || texture is not { PixelWidth: 128 })
                 throw new InvalidOperationException("Viewing the original does not show the actual installation PNG.");
             OpenTexturePackRow(this, new RoutedEventArgs());

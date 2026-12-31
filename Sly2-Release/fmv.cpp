@@ -14,6 +14,9 @@
 #include "wavfile.h"
 
 #include "../platform/platform.h"
+#ifdef __ANDROID__
+#include "../platform/installer/android_conversion.h"
+#endif
 #include "../platform/safe_paths.h"
 
 extern "C"
@@ -56,7 +59,8 @@ public:
         // (PC) a converted installation's movie is its MPEG-2 video stream alone (.m2v, from a sequence header), the
         // sound a WAV beside it: the stream is read in packet-sized pieces as video
         uint8_t h[4] = {};
-        m_fElementary = g_disc.FReadFileBytes(m_isector, 0, h, 4) && Be32(h) == 0x000001B3;
+        m_fReadFailed = !g_disc.FReadFileBytes(m_isector, 0, h, 4);
+        m_fElementary = !m_fReadFailed && Be32(h) == 0x000001B3;
     }
     CPssReader(const uint8_t* pb, std::size_t cb) : m_isector(0), m_cbFile(cb), m_pbMemory(pb)
     {
@@ -64,6 +68,7 @@ public:
     }
     [[nodiscard]] std::size_t CbFile() const { return m_cbFile; }
     [[nodiscard]] bool FElementary() const { return m_fElementary; }
+    [[nodiscard]] bool FReadFailed() const { return m_fReadFailed; }
 
     // The next PES packet of the video (0xE0) or private stream 1 (0xBD); false at the end.
     bool FNextPacket(uint32_t* pid, const uint8_t** ppb, std::size_t* pcb)
@@ -137,7 +142,11 @@ private:
         const std::size_t cbHave = ab.size();
         const std::size_t cbRead = std::min<std::size_t>(cbWant, m_cbFile - (m_ibBuf + cbHave));
         ab.resize(cbHave + cbRead);
-        if (cbRead && !g_disc.FReadFileBytes(m_isector, m_ibBuf + cbHave, ab.data() + cbHave, cbRead)) return false;
+        if (cbRead && !g_disc.FReadFileBytes(m_isector, m_ibBuf + cbHave, ab.data() + cbHave, cbRead))
+        {
+            m_fReadFailed = true;
+            return false;
+        }
         m_ab = std::move(ab);
         return m_ib + cb <= m_ibBuf + m_ab.size();
     }
@@ -146,6 +155,7 @@ private:
     std::size_t m_cbFile;
     const uint8_t* m_pbMemory = nullptr;   // (the file in memory: no reads)
     bool m_fElementary = false;
+    bool m_fReadFailed = false;  // A read error must not count as a program end during installation.
     std::vector<uint8_t> m_ab;
     std::size_t m_ibBuf = 0;  // file offset of m_ab[0]
     std::size_t m_ib = 0;     // file offset of the parse
@@ -349,6 +359,15 @@ bool FDemuxMovie(const std::vector<uint8_t>& abFile, std::vector<uint8_t>& abVid
     CPssReader reader(abFile.data(), abFile.size());
     return FDemuxPss(reader, abVideo, mpaudio);
 }
+
+#ifdef __ANDROID__
+bool FConvertMovie(const FK& fk, const std::string& path, uint64_t& videoSize,
+                   const std::function<bool(int, const MOVIEAUDIOTRACK&)>& writeTrack, std::string& error)
+{
+    CPssReader reader(fk);
+    return cane::installer::convertMovie<CMovieAudio, MOVIEAUDIOTRACK>(reader, cane::path(path), videoSize, writeTrack, error);
+}
+#endif
 
 std::vector<uint8_t> AbPssKeepTracks(const std::vector<uint8_t>& ab, const std::function<bool(int track)>& fKeep)
 {

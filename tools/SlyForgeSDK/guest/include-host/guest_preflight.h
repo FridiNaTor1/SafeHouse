@@ -10,6 +10,24 @@
 // The pinned interpreter must still validate instructions and type-check bodies.
 namespace slyforge {
 namespace preflight {
+// The v1 writers now budget the full WebAssembly custom-section payload.
+// Previously both readers accepted 64 KiB of JSON *after* reading the name.
+// Preserve those exact old modules without rewriting their approved bytes.
+inline constexpr std::string_view shaderV1Name = "slyforge.shaders.1";
+inline constexpr std::string_view shaderV2Name = "slyforge.shaders.2";
+inline constexpr std::string_view shaderImagesName = "slyforge.images.1";
+inline constexpr size_t shaderSkyBytes = 512u * 256u * 3u;
+inline constexpr size_t shaderWaterBytes = 256u * 256u * 3u;
+inline constexpr size_t maxShaderSectionBytes = 64 * 1024;
+static_assert(shaderV1Name.size() == 18 && shaderV2Name.size() == 18);
+enum class ShaderSize { Invalid, Current, LegacyV1 };
+inline ShaderSize shaderSize(std::string_view key, size_t payload, size_t json) {
+    if ((key != shaderV1Name && key != shaderV2Name) || !json || json > maxShaderSectionBytes ||
+        payload != 1 + key.size() + json) return ShaderSize::Invalid;
+    if (payload <= maxShaderSectionBytes) return ShaderSize::Current;
+    return key == shaderV1Name ? ShaderSize::LegacyV1 : ShaderSize::Invalid;
+}
+
 struct Reader {
     const uint8_t* p;
     size_t left;
@@ -58,8 +76,24 @@ struct Reader {
     }
 };
 
+// A bounded, headerless RGB8 payload. Keep the wire check independent of
+// JSON and image decoders. packs::embedded checks the single profile owner.
+struct ShaderImages {
+    Reader sky{}, water{};
+};
+inline ShaderImages readShaderImages(Reader& s) {
+    const uint8_t flags = s.byte();
+    Reader::require(flags >= 1 && flags <= 3, "invalid shader image flags");
+    const size_t sky = (flags & 1) ? shaderSkyBytes : 0;
+    const size_t water = (flags & 2) ? shaderWaterBytes : 0;
+    Reader::require(s.left == sky + water, "invalid shader image byte count");
+    return {s.take(sky), s.take(water)};
+}
+
 struct Imports {
     bool independentUi{};
+    bool legacyShaderSize{};
+    bool shaderPipeline{};
 };
 
 inline Imports check(Reader all, bool behavior, bool provide, bool call, bool cameraRead, bool cameraWrite,
@@ -77,7 +111,8 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
     uint32_t imported = 0, count = 0, exports = 0, imports = 0;
     uint8_t previous = 0;
     unsigned sections = 0;
-    bool memory = false, code = false, shaderSources = false;
+    bool memory = false, code = false, shaderSources = false, legacyShaderSize = false, shaderPipeline = false;
+    bool shaderImages = false;
     while (all.left) {
         require(++sections <= 64, "too many sections");
         auto id = all.byte();
@@ -86,12 +121,22 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
         if (id) previous = id;
         switch (id) {
         case 0: {
+            const auto payload = s.left;
             auto key = s.name();
-            if (key == "slyforge.shaders.1") {
+            if (key == shaderImagesName) {
+                require(shaderPipeline && !shaderImages, "expected one image section after shader pipeline v2");
+                (void)readShaderImages(s);
+                shaderImages = true;
+                break;
+            }
+            if (key == shaderV1Name || key == shaderV2Name) {
                 // Inert source data covered by the same approval as the module.
                 // The renderer validates the chosen pack before compiling it.
-                require(!behavior && !shaderSources && s.left && s.left <= 65536,
+                const auto size = shaderSize(key, payload, s.left);
+                require(!behavior && !shaderSources && size != ShaderSize::Invalid,
                         "invalid shader source section");
+                legacyShaderSize = size == ShaderSize::LegacyV1;
+                shaderPipeline = key == shaderV2Name;
                 shaderSources = true;
                 s.take(s.left);
                 break;
@@ -238,7 +283,7 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
     require(code && memory && (exports & 15) == 15, "missing guest memory or lifecycle exports");
     // A grant alone cannot free the shared text HUD. Check actual function
     // imports, including code reachable only from init or shutdown.
-    return {uiDraw && (imports & drawImport) && !(imports & messageImport)};
+    return {uiDraw && (imports & drawImport) && !(imports & messageImport), legacyShaderSize, shaderPipeline};
 }
 } // namespace preflight
 

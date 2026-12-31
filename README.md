@@ -90,8 +90,9 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
 | Build a car | [Explore the Canal Coupé GT in 3D](https://mr-shakos.github.io/SafeHouse/slyforge/garage/), [compare its headlights in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/garage/#road) or [get the Blender file, Studio project and matching Windows preview](downloads/slyforge-sdk/samples/canal-coupe-gt/). |
 | Design a level or gadget | [Draw patrols and edit lighting](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) or [edit Astra’s model, animation and effects](downloads/slyforge-sdk/samples/astra-jetpack-pro/README.md) with the included tools. |
 | Write a shader | [Try GLSL in your browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), open [Studio Look](downloads/slyforge-sdk/samples/shader-studio/README.md) or [compare POM and PBR in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/#materials). |
+| Test light and colour | Open [Luna Notte](downloads/slyforge-sdk/samples/shader-studio/Luna%20Notte.slyn) in Studio, [compare captures](https://mr-shakos.github.io/SafeHouse/shader-studio/) or follow the [Shader guide](downloads/slyforge-sdk/guide/Shader-Studio.md) · [Nederlandse handleiding](downloads/slyforge-sdk/guide/Shader-Studio.nl.md). |
 | Write a C++ mod | Follow [Harbor Light](downloads/slyforge-sdk/guide/Harbor-Light.md), then [search the API and browse the headers](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/#headers). |
-| Share your work | Keep the editable `.slyn` project. Export one [`.sly3mod` for PAL and USA](downloads/slyforge-sdk/universal/README.md) and check the target build supports the APIs you use. |
+| Share your work | Keep the editable `.slyn` project. Export a `.sly3mod` and check the target game version and disc region. See the [examples for both PAL and USA](downloads/slyforge-sdk/universal/README.md). |
 
 <details>
 <summary><b>Inside SlyForge</b> · Models, lighting, shaders and the mod manager</summary>
@@ -135,6 +136,10 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
 - **Mod support:** texture, music, dialog, text and movie replacements, texture packs, and a built-in import of the
   HD textures from the PS3 Sly Collection. On Windows, Sly 3 also runs C++ mods (new vehicles, gadgets, characters and
   levels): **[docs/SLY3-MODS.md](docs/SLY3-MODS.md)**.
+- **Import your old saves** for Sly 2 and Sly 3 from PlayStation 2 memory cards and save files:
+  **[docs/SAVE-IMPORT.md](docs/SAVE-IMPORT.md)**.
+- **Optional ShadowNet account:** move saves between your devices and take part in the leaderboards of Bentley's
+  Hackpack. Everything plays offline and without an account.
 - **And more:** long shadows, 30 save slots, Add to Steam and desktop shortcuts.
 
 <table>

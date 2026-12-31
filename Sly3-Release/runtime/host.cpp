@@ -1,4 +1,5 @@
 #include "host.h"
+#include "player_events.h"
 
 #include <algorithm>
 #include <atomic>
@@ -231,6 +232,7 @@ Status Host::beginFrame()
 Status Host::endFrame()
 {
     if (!onThread() || !inFrame) return Status::Busy;
+    playerState.flags &= ~(PlayerEvents::Available | PlayerEvents::Pulses);
     inFrame = false;
     return Status::Ok;
 }
@@ -282,7 +284,10 @@ Status Host::samplePlayerState(uint64_t activation, EntityState sample)
         controlled = activation;
     }
     // Missing velocity never invalidates a usable position or reuses the last vector.
-    sample.flags = EntityState::Controlled | (sample.flags & (EntityState::DrivenVehicle | EntityState::HasVelocity));
+    const uint32_t events = (sample.flags & PlayerEvents::Available)
+        ? PlayerEvents::Available | (sample.flags & PlayerEvents::Pulses) : 0u;
+    sample.flags = EntityState::Controlled | events |
+        (sample.flags & (EntityState::DrivenVehicle | EntityState::HasVelocity));
     if (!(sample.flags & EntityState::HasVelocity) || !finiteVector(sample.velocity)) {
         sample.flags &= ~EntityState::HasVelocity;
         sample.velocity = {};

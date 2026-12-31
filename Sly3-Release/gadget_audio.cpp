@@ -118,16 +118,28 @@ std::shared_ptr<const MODGADGETSOUND> ReadGadgetSound(const std::filesystem::pat
     return clip;
 }
 
-bool FPlayGadgetSound(const std::shared_ptr<const MODGADGETSOUND>& clip, const glm::vec3& position)
+static CSndRef StartGadgetClip(const std::shared_ptr<const MODGADGETSOUND>& clip, ALO* owner, const glm::vec3* position)
 {
-    if (!clip) return false;
+    if (!clip || (!owner && !position)) return {};
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
     const auto voices = std::count_if(g_sound.apsndActive.begin(), g_sound.apsndActive.end(),
         [](CSnd* sound) { return dynamic_cast<CModGadgetSound*>(sound) != nullptr; });
-    if (voices >= kMaximumVoices) return false;
+    if (voices >= kMaximumVoices) return {};
     CSndRef sound(new CModGadgetSound(clip));
-    sound->SetPosition(position);
+    if (owner) sound->SetSource(owner);
+    else sound->SetPosition(*position);
     sound->Start();
-    return true;
+    return sound;
+}
+
+// The SDK's positional one-shot stays independent of any equipped ability.
+bool FPlayGadgetSound(const std::shared_ptr<const MODGADGETSOUND>& clip, const glm::vec3& position)
+{
+    return static_cast<bool>(StartGadgetClip(clip, nullptr, &position));
+}
+
+CSndRef PlayGadgetClip(const std::shared_ptr<const MODGADGETSOUND>& clip, ALO* owner)
+{
+    return StartGadgetClip(clip, owner, nullptr);
 }
 }

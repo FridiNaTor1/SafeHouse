@@ -22,7 +22,6 @@
 #include "stb/stb_image_write.h"
 
 #include "hp_formats.h"
-#include "hp_psarc.h"
 #include "hp_anim.h"
 #include "hp_animrender.h"
 #include "hp_audio.h"
@@ -111,7 +110,7 @@ inline int mediaDump(const std::vector<std::string>& args) {
         auto addSkeletons = [&](const Bytes& b) {
             try {
                 const hk::Doc d = hk::read(b);
-                for (const hk::Object* o : d.all("hkaSkeleton")) skels.push_back(hk::readSkeleton(*o));
+                for (const hk::Object* o : d.all("hkaSkeleton", hk::hackpackClassLayout())) skels.push_back(hk::readSkeleton(*o));
             } catch (...) {
             }
         };
@@ -313,11 +312,11 @@ inline int mediaDump(const std::vector<std::string>& args) {
             if (r.group == "HKSF" || r.group == "HKAF")
                 try {
                     const hk::Doc sd = hk::read(r.data);
-                    for (const hk::Object* o : sd.all("hkaSkeleton")) skels.push_back(hk::readSkeleton(*o));
+                    for (const hk::Object* o : sd.all("hkaSkeleton", hk::hackpackClassLayout())) skels.push_back(hk::readSkeleton(*o));
                 } catch (...) {
                 }
         const hk::Doc d = hk::read(anims[0].second);
-        for (const hk::Object* o : d.all("hkaSkeleton")) skels.push_back(hk::readSkeleton(*o));
+        for (const hk::Object* o : d.all("hkaSkeleton", hk::hackpackClassLayout())) skels.push_back(hk::readSkeleton(*o));
         const auto clips = hk::readClips(d);
         if (clips.empty()) throw std::runtime_error("no animation in " + anims[0].first);
         const hk::Skeleton* sk = nullptr;
@@ -337,9 +336,9 @@ inline int mediaDump(const std::vector<std::string>& args) {
             std::cout << name << ":";
             try {
                 const hk::Doc d = hk::read(b);
-                for (const hk::Object* o : d.all("hkaSkeleton")) std::cout << " skeleton " << o->s("name") << " (" << (o->get("bones") ? o->get("bones")->size() : 0) << " bones)";
+                for (const hk::Object* o : d.all("hkaSkeleton", hk::hackpackClassLayout())) std::cout << " skeleton " << o->s("name") << " (" << (o->get("bones") ? o->get("bones")->size() : 0) << " bones)";
                 for (const auto& c : hk::readClips(d)) std::cout << " animation of " << c.skeletonName << " (" << c.frames << " frames, " << c.duration << " s)";
-                if (!d.all("hkpRigidBody").empty()) std::cout << " " << d.all("hkpRigidBody").size() << " rigid bodies";
+                if (!d.all("hkpRigidBody", hk::hackpackClassLayout()).empty()) std::cout << " " << d.all("hkpRigidBody", hk::hackpackClassLayout()).size() << " rigid bodies";
             } catch (const std::exception& e) {
                 std::cout << " FAILED: " << e.what();
             }
@@ -356,7 +355,7 @@ inline int mediaDump(const std::vector<std::string>& args) {
             ++files;
             try {
                 const hk::Doc d = hk::read(b);
-                for (const hk::Object* a : d.all("hkaSplineCompressedAnimation")) {
+                for (const hk::Object* a : d.all("hkaSplineCompressedAnimation", hk::hackpackClassLayout())) {
                     const auto sa = hk::SplineAnimation::parse(*a, &stats);
                     ++clips;
                     // the same frame is stored at the end of block b and the start of block b + 1

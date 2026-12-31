@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +25,7 @@ struct Review {
     std::map<std::string, std::vector<std::string>> atmospheres;  // records per supported edition
     std::vector<std::pair<std::string, std::string>> needs;   // id, version rule
     bool runsHere = false;     // on the region asked for
+    bool standalone = false;    // a separate session, never mounted into a normal campaign
     bool replaces = false;     // a different build of an installed package
     std::string replacedDigest;   // exact installed bytes at review time, also for disabled mods
     std::filesystem::path staged;   // empty for an installed package
@@ -36,12 +38,18 @@ struct State {
     bool sea = false;        // standalone launch, only when approved and ready
     std::string digest;      // also available when disabled or on another disc
     std::vector<std::string> dependencies; // granted on any disc, for removal
+    bool standalone = false, levelParts = false; // installation requirements even before approval
+    bool shaderEngine = false;  // the checked module contains usable embedded shader profiles
 };
 
 // Whether this build of the game runs such mods. Without it the functions below throw.
 bool supported();
+struct NotShader : std::runtime_error {
+    NotShader() : std::runtime_error("Expected a Shader Engine package.") {}
+};
 // Unpacks an archive outside the packages folder and checks it.
-std::shared_ptr<Review> reviewArchive(const std::filesystem::path& archive, const std::filesystem::path& mods, const std::string& region);
+std::shared_ptr<Review> reviewArchive(const std::filesystem::path& archive, const std::filesystem::path& mods,
+                                      const std::string& region, bool shaderOnly = false);
 std::shared_ptr<Review> reviewInstalled(const std::filesystem::path& mods, const std::string& id, const std::string& region);
 // Installs a reviewed archive, and approves the package if nothing changed since the review.
 void approve(const std::filesystem::path& mods, Review& review);

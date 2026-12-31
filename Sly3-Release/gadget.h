@@ -11,6 +11,9 @@
 #include <string_view>
 
 struct ACTOR;
+struct LO;
+
+bool FActorGadgetsLocked3(const LO* player);
 
 void UpdateActorAbilities(ACTOR* pa);              // orig 0x00141A50 (from the actor's update, after 0x203FC0)
 bool UnbindCustomAbility(ACTOR* actor, int slot, int selected);

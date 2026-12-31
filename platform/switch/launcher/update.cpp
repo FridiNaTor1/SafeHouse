@@ -1,5 +1,6 @@
 // See update.h.
 #include "update.h"
+#include "../network.h"
 
 #include <nlohmann/json.hpp>
 #include <switch.h>
@@ -19,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -44,8 +46,9 @@ std::string g_self;
 // the release's SafeHouse.nro
 std::string g_url, g_sha256;
 uint64_t g_size = 0;
-// the services started here
-bool g_nifm = false, g_sockets = false, g_ssl = false, g_contextOpen = false;
+// the services held here
+std::unique_ptr<Network> g_network;
+bool g_ssl = false, g_contextOpen = false;
 SslContext g_context{};
 
 void SetState(State state, const std::string& message = {})
@@ -64,25 +67,18 @@ std::string ResultText(Result rc)
 // The network up (false: offline, or a service did not start).
 bool StartNetwork()
 {
-    if (!g_nifm) g_nifm = R_SUCCEEDED(nifmInitialize(NifmServiceType_User));
-    NifmInternetConnectionType type{};
-    u32 strength = 0;
-    NifmInternetConnectionStatus status{};
-    if (!g_nifm || R_FAILED(nifmGetInternetConnectionStatus(&type, &strength, &status)) ||
-        status != NifmInternetConnectionStatus_Connected)
-        return false;
-    if (!g_sockets) g_sockets = R_SUCCEEDED(socketInitializeDefault());
+    if (!g_network) g_network = std::make_unique<Network>();
+    if (!g_network->Connected()) return false;
     if (!g_ssl) g_ssl = R_SUCCEEDED(sslInitialize(1));
     if (g_ssl && !g_contextOpen) g_contextOpen = R_SUCCEEDED(sslCreateContext(&g_context, SslVersion_Auto));
-    return g_sockets && g_contextOpen;
+    return g_contextOpen;
 }
 void StopNetwork()
 {
     if (g_contextOpen) sslContextClose(&g_context);
     if (g_ssl) sslExit();
-    if (g_sockets) socketExit();
-    if (g_nifm) nifmExit();
-    g_contextOpen = g_ssl = g_sockets = g_nifm = false;
+    g_contextOpen = g_ssl = false;
+    g_network.reset();
 }
 
 // One TLS connection to a host's port 443, checked by the system against its certificate authorities.

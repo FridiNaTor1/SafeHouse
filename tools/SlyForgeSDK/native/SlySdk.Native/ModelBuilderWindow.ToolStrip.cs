@@ -40,10 +40,18 @@ public partial class ModelBuilderWindow
         Icon(MeshVertexMode, "M2 6 H8 V12 H2Z M5 6 L14 1 19 4 M8 10 L17 14 M5 12 V19", true);
         Icon(MeshEdgeMode, "M1 14 H6 V19 H1Z M14 1 H19 V6 H14Z M6 14 L14 6", true);
         Icon(MeshFaceMode, "M2 4 L18 1 16 16 4 19Z M5 10 L10 5 M6 15 L15 5 M11 15 L14 12", true);
-        Icon(AddBox, "M10 1 L18 5 18 15 10 19 2 15 2 5Z M2 5 L10 9 18 5 M10 9 V19");
-        Icon(AddCylinder, "M2 5 A8 3 0 1 1 18 5 A8 3 0 1 1 2 5 V15 A8 3 0 0 0 18 15 V5");
-        Icon(AddPlane, "M1 13 L8 5 19 7 12 15Z");
-        Icon(AddWedge, "M1 14 L12 18 12 5Z M12 5 L18 2 18 14 12 18");
+        void Shape(Button add, Button first, string data)
+        {
+            first.Content = Geometry.Parse(data);
+            first.Tag = add.Tag;
+            first.ToolTip = add.ToolTip;
+            AutomationProperties.SetName(first, ((string)add.Content).TrimStart('＋', ' '));
+            Icon(add, data);
+        }
+        Shape(AddBox, SelectOrCreatePart, "M10 1 L18 5 18 15 10 19 2 15 2 5Z M2 5 L10 9 18 5 M10 9 V19");
+        Shape(AddCylinder, FirstCylinder, "M2 5 A8 3 0 1 1 18 5 A8 3 0 1 1 2 5 V15 A8 3 0 0 0 18 15 V5");
+        Shape(AddPlane, FirstPlane, "M1 13 L8 5 19 7 12 15Z");
+        Shape(AddWedge, FirstWedge, "M1 14 L12 18 12 5Z M12 5 L18 2 18 14 12 18");
         Icon(AddJetpack, "M1 6 L4 2 7 6 V15 H1Z M13 6 L16 2 19 6 V15 H13Z M7 7 H13 M7 13 H13 M4 17 V20 M16 17 V20");
         Icon(PartLibrary, "M2 2 H8 V8 H2Z M12 2 H18 V8 H12Z M2 12 H8 V18 H2Z M12 12 H18 V18 H12Z");
         Icon(UndoEdit, "M7 2 L1 8 7 14 M1 8 H12 A6 6 0 0 1 18 14 V18", iconOnly:true);

@@ -34,23 +34,24 @@ namespace
 // orig: 0x001A6290 (the object's oid, or one of its names: the instance's alias)
 bool FOidOrAlias(const LO* plo, OID oid) { return plo->oid == oid || plo->oidInstance == oid; }
 
+constexpr int EOPID_OBJECTS3 = 510, EOPID_CLASSES3 = 512;
+
 // orig: 0x00132140 / orig3: 0x001392A0 (vt slot 65: the overlap kind against pOther: the lists matched, mode 0: 2
 // (collides), else 1 (passes); mode 1: 3 (passes), else the ALO's own). Sly 3's lists: the objects +0x130 / +0x134
 // (EOPID 510, optid 601: 0x106C68 -> 0x139510), the classes +0x144 / +0x148 (EOPID 512, optid 603: 0x106DF0 ->
 // 0x1395C0, schema 7: a class id), at most four each; the mode +0x158 (EOPID 513). (s3-hack round 10: the maps pair
 // Sly 3's 512 with Sly 2's object list 456, so the port read the class list as oids: e.g. Ep3 hack 2's start barrier
 // 115611 (512 = 76, the pieces 0x4C) let the turrets' shots through to the idle ship; the reference's stop on it.)
-int OverlapKindBarrier(ALO* p, ALO* pOther)
+bool FListedByBarrier3(const ALO* p, const LO* pOther, bool& fMode)
 {
     bool f = false;
-    bool fMode = false;
+    fMode = false;
     int coid = 0, ccid = 0;
     // (Sly 3's options: 510 the objects (thunk 0x106C68 -> AddBarrierObject 0x139510), 512 the classes (0x106DF0 ->
     // AddBarrierClass 0x1395C0), 513 the mode (+0x158). The game table maps Sly 2's 456 (objects) to 512 and has no row
     // for 457 (classes): every class list was read as oids and every object list skipped, so no Sly 3 barrier ever
     // held anything (m_ext's elevator barrier 15282, classes {0x34}: Sly walked off the elevator's roof during the
     // ride and the scene after it waited for him in trigger 16407 with the player paused)
-    constexpr int EOPID_OBJECTS3 = 510, EOPID_CLASSES3 = 512;
     for (const OPT& o : p->aopt)
     {
         if (o.eopid == EOPID_OBJECTS3)
@@ -61,6 +62,13 @@ int OverlapKindBarrier(ALO* p, ALO* pOther)
                 if (ccid++ < 4 && v.n >= 0 && FCidDerivedFrom(pOther->Cid(), static_cast<CID>(v.n))) f = true;  // 0x13B500
         if (o.eopid == 513 && !o.aval.empty()) fMode = o.aval.front().n != 0;
     }
+    return f;
+}
+
+int OverlapKindBarrier(ALO* p, ALO* pOther)
+{
+    bool fMode;
+    const bool f = FListedByBarrier3(p, pOther, fMode);
     static const bool s_fPrint = std::getenv("SLY2N_BARRIERPRINT") != nullptr;   // (debug: the barriers against the player)
     if (s_fPrint && (pOther->oid == 7 || std::getenv("SLY2N_BARRIERALL")))
     {
@@ -74,12 +82,23 @@ int OverlapKindBarrier(ALO* p, ALO* pOther)
     return f ? 2 : 1;
 }
 
+}  // namespace
+
+// A sight line has no overlap boxes. Use the same authored object/class
+// selection as slot 65 for a moving shot, independent of its pooled pose.
+bool FBarrierPassesMovingObject3(const ALO* barrier, const LO* moving)
+{
+    if (!barrier || !moving || barrier->Cid() != S3CID(0x56)) return false;
+    bool exclude;
+    const bool listed = FListedByBarrier3(barrier, moving, exclude);
+    return exclude ? listed : !listed;
+}
+
 // orig3: 0x00219510 (vt slot 61 of class 0x62, Sly 2's slot 58, NEW_BARRIER_62: a BARRIER that dissolves its contacts with
 // the listed objects): the base's (0x23E068: NotifyAloContacts), then each overlap with contacts whose other object is
 // in the object list (+0x130, 0x1C8768 FOidOrAlias) or the class list (+0x144, 0x13B500): both told (vt slot 58, Sly 2's
 // 54, SetOverlap), the other woken unless still (slot 66 / 0x23E228), and the pair's contacts freed (0x1CBAA0) on both
 // records (audit 4 CORE-16; Ep5's survey: 5 cases)
-}  // namespace
 void NotifyBarrier62Contacts(ALO* p)
 {
     using PFNOVER = void (*)(ALO*, ALO*);   // (bbmark.cpp's VtSetOverlap / VtFStill: slots 54 / 62)
@@ -118,7 +137,7 @@ NATIVEFN3(0x219510, NotifyBarrier62Contacts);
 namespace
 {
 
-// +0x17C: the object the barrier last told its splice event 5 about (EOPID 459, option 534 of the class)
+// The barrier contact passed to event 5 (+0x15C in Sly 3, +0x17C in Sly 2).
 std::unordered_map<const LO*, LO*>& MpploToucher()
 {
     static std::unordered_map<const LO*, LO*> s_mp;
@@ -164,11 +183,13 @@ struct INITBARRIER
 {
     INITBARRIER()
     {
-        // EOPID 459 (option 534 of class 0x56; grf 2, the field +0x17C)
-        RegisterObjectGetter(459, [](LO* plo) {
+        // BARRIER +0x15C (class 0x61, USA option 555 / PAL 556). Sly 2's 459 has no
+        // mapped getter. The quarry truck needs this exact bomb instance to damp
+        // its velocity on impact and hold it on the moving bed for the claw.
+        RegisterObjectGetter3(514, [](LO* plo) {
             CRef ref;
             const auto it = MpploToucher().find(plo);
-            ref.SetBasic(it != MpploToucher().end() ? it->second : nullptr);
+            ref.SetBasic(it != MpploToucher().end() && FBasicLive(it->second) ? it->second : nullptr);
             return ref;
         });
         // (s3-plane) the scripts' list methods (Sly 3 EOPIDs 510 / 511, optids 601 / 602; thunks 0x106C68 (an oid) /

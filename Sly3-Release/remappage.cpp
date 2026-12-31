@@ -19,6 +19,7 @@
 #include "../platform/button_prompts.h"
 #include "../platform/install.h"
 #include "../platform/system_settings.h"
+#include "../platform/touch_panel.h"
 
 #include <GLFW/glfw3.h>
 
@@ -451,11 +452,14 @@ void DrawRemapOverlay(int width, int height)
     if (!pfont) return;
     const std::vector<ROW> arow = Arow();
     Clamp(arow);
+    // (touch: between the on-screen buttons)
+    const bool fTouch = cane::touchpanel::Active(FTouchPadActive());
+    const cane::touchpanel::Scope between(g_display.uiScale, g_display.uiOffset, fTouch, 296.0f, 0.0f, 448.0f);
     g_hud.Begin();
     // the picture's canvas extent (wider than 640 on a wide picture): the page uses it, up to 1.6 x the 4:3 width
     const float xLeft = ((-1.0f - g_display.uiOffset.x) / g_display.uiScale.x + 1.0f) * 320.0f;
     const float xRight = ((1.0f - g_display.uiOffset.x) / g_display.uiScale.x + 1.0f) * 320.0f;
-    const float xMid = 320.0f, halfW = std::min(std::max(296.0f, (xRight - xLeft) * 0.5f - 40.0f), 512.0f);
+    const float xMid = 320.0f, halfW = fTouch ? 296.0f : std::min(std::max(296.0f, (xRight - xLeft) * 0.5f - 40.0f), 512.0f);
     LAYOUT& l = s_layout;
     l.x0 = xMid - halfW;
     l.x1 = xMid + halfW;
@@ -464,7 +468,7 @@ void DrawRemapOverlay(int width, int height)
     l.xKeyboard = l.xController - l.wCell;
     // Job Help's look: the black page over the picture, the dark blue title and column bands with their light rules,
     // the blue bottom band
-    Rect(xLeft - 2.0f, -2.0f, xRight + 2.0f, 450.0f, Rgb(0, 0, 0, 104), -400.0f);
+    Rect(xLeft - 2.0f, fTouch ? -200.0f : -2.0f, xRight + 2.0f, fTouch ? 650.0f : 450.0f, Rgb(0, 0, 0, 104), -400.0f);
     Rect(l.x0, 0.0f, l.x1, 448.0f, Rgb(0, 0, 0, 128), -300.0f);
     Rect(l.x0, 0.0f, l.x1, Y_HEADER0 - 4.0f, Rgb(0, 12, 26, 128), -200.0f);
     Rect(l.x0, Y_HEADER0 - 4.0f, l.x1, Y_HEADER0 - 2.0f, Rgb(40, 56, 72, 128), -150.0f);

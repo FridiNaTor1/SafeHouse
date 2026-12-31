@@ -1,5 +1,6 @@
 """Run a Kaine finale controller replay with PAL or a supported USA checkpoint."""
 
+import math
 from pathlib import Path
 import re
 import runpy
@@ -19,6 +20,60 @@ def survive_revisit(lines):
         yield line
 
 
+def check_rescue_shots(lines):
+    # Check the pose and lens actually sent to the renderer during each reply.
+    # The upper and lower 48 pixels at 640x360 are covered by the dialogue matte.
+    speaker, root, visible = None, None, False
+    seen = set()
+    for line in lines:
+        if match := re.match(r"scpt3: frame \d+ exec 4368 \[(\d+)\] 52 dialog", line):
+            speaker = int(match[1])
+        elif line.startswith("sceneoid 28 ") and re.search(r" in 1 .* fade 1\.0+ .* [1-9]\d* shown,", line):
+            visible = True
+        elif line.startswith("drawmat ") and " oid 28: " in line:
+            root = tuple(map(float, line.split()[4:7]))
+        elif line.startswith("drawcam ") and speaker in (41, 47, 53, 59):
+            if not root or not visible:
+                raise ValueError(f"Missing Carmelita during 4368 [{speaker}] at {line.strip()}")
+            words = line.split()
+            x, y, z = (r - float(c) for r, c in zip(root, words[2:5]))
+            # Top of her hair relative to the drawn root, in world units.
+            z += 120
+            dx, dy, dz = map(float, words[6:9])
+            forward = math.hypot(dx, dy)
+            if not forward:
+                raise ValueError(f"Vertical dialogue camera at {line.strip()}")
+            depth = x * dx + y * dy + z * dz
+            half = depth * math.tan(math.radians(float(words[10])) / 2)
+            up = z * forward - (x * dx + y * dy) * dz / forward
+            left = (y * dx - x * dy) / forward
+            if not (abs(up) < half * 0.73 and abs(left) < half * 16 / 9):
+                raise ValueError(f"Carmelita cropped in 4368 [{speaker}] at {line.strip()}")
+            seen.add(speaker)
+        if line.startswith("drawcam "):
+            root, visible = None, False
+        yield line
+    if len(seen) != 4:
+        raise ValueError(f"Missing Carmelita reverse shots, saw {sorted(seen)}")
+
+
+def check_beast_motion(lines):
+    # 4368 places the beast on the landing marker again. Merely seeing its
+    # final pose would also pass if the preceding jump never moved the body.
+    ready = jumped = landed = False
+    for line in lines:
+        if line.startswith("task3: state 4354 -> 1 "):
+            ready = jumped = landed = False
+        elif match := re.match(r"pos t \S+ 15151 cid 0x2F at (-?\d+) (-?\d+) .* inworld 1", line):
+            x, y = map(int, match.groups())
+            ready |= math.hypot(x + 7124, y - 7043) < 20
+            jumped |= ready and -9600 < x < -7400 and 7100 < y < 8500
+            landed |= jumped and math.hypot(x + 9795, y - 8592) < 20
+        if line.startswith("task3: state 4354 -> 2 ") and not landed:
+            raise ValueError("The land beast did not jump to the last platform during the fight")
+        yield line
+
+
 def verify(lines, expected, *, save_loaded=False, usa=False):
     # Returning the item to its outer stand must never complete the delivery.
     reject = ("task3: state 4526 -> 2 ", "task3: state 4527 -> 1 ") if expected is OUTER_RETURN else ()
@@ -29,6 +84,20 @@ def verify(lines, expected, *, save_loaded=False, usa=False):
             lines = survive_revisit(lines)
     if expected is TUNNEL:
         reject = tuple(f"dive3: 27666 hit by {oid} " for oid in (28009, 28012, 28013))
+        if usa:
+            # The US exit dialogue outlasts the final idle input. Require the
+            # same victory, route completion, transition and return to land.
+            order = list(expected)
+            order.remove("route: completed at frame ")
+            order.insert(order.index("jobend3: job 4396 state 1 ") + 1, "route: completed at frame ")
+            expected = tuple(order)
+    if expected is EIGHTH:
+        lines = check_eighth_contacts(lines)
+    if expected is RESCUE_TALK:
+        lines = check_rescue_shots(lines)
+    if expected is RESCUE:
+        reject = ("hit3: guard 28 hp 0/40 ",)
+        lines = check_beast_motion(lines)
     if expected is BOSS or expected is CREDITS:
         # The USA movie table has different indices for the ending and credits.
         movies = (333, 303) if usa else (373, 343)
@@ -37,6 +106,40 @@ def verify(lines, expected, *, save_loaded=False, usa=False):
                     "flow: world 0 dvd_menu loaded ")
         reject = ("flow: movie ", "exec 4553 [11] ", "hit3: guard 9137 hp ")
     replay["verify"](lines, expected, reject, save_loaded=save_loaded, usa=usa)
+
+
+RESCUE_TALK = (
+    "flow: world 35 m_ext loaded ",
+    "task3: state 4367 -> 1 (state 0)",
+    "exec 4368 [31] 62 guardcmd",
+    *(f"exec 4368 [{i}] 52 dialog" for i in range(38, 60, 3)),
+    "exec 4368 [124] 70 clue70",
+    "scpt3: release proxy 9137 instance 9137",
+    "exec 4368 [125] 22 interact",
+    "exec 4368 [177] 1E chkptasks",
+    "task3: state 4367 -> 2 (state 1)",
+    "task3: state 1842 -> 1 (state 0)",
+)
+
+
+RESCUE = (
+    "flow: world 35 m_ext loaded ",
+    "task3: state 1841 -> 2 (state 1)",
+    "task3: state 4354 -> 1 (state 0)",
+    # Both recordings take the first real hit before the crossing.
+    "hit3: guard 28 hp 30/40 flags 0x8 -> hit",
+    "exec 4355 [9] 19 dock",
+    "exec 4340 [1] 52 dialog",
+    "exec 4358 [12] 45 block45",
+    "trigger3: 15613 fires ",
+    "exec 4341 [1] 52 dialog",
+    "exec 4359 [5] 19 dock",
+    "exec 4359 [6] 18 x18",
+    "projectile 8464 hits 15151 (cid 0x2F): filter 0x800 state -25 launcher 28",
+    "task3: state 4354 -> 2 (state 1)",
+    *RESCUE_TALK[1:],
+    "jobend3: job 4327 state 1 ",
+)
 
 
 TUNNEL = (
@@ -211,6 +314,37 @@ def grip(oid, code="1D"):
     return f"task3: broadcast 0x{code} object {oid} "
 
 
+def check_eighth_contacts(lines):
+    # 19444 spans the entire alternating section. Its boundary overlaps the
+    # first grab and the last transfer, so neither of those pairs is ordered.
+    prior_releases = 0
+    transfers = 0
+    inside = exited = False
+    for line in lines:
+        if line.startswith(grip(19525, "1E")):
+            prior_releases += 1
+        elif line.startswith(grip(19444)):
+            if prior_releases != 3 or inside or exited or transfers:
+                raise ValueError("Unexpected entry at 19444")
+            inside = True
+        elif line.startswith(grip(19437, "1E")):
+            if not inside:
+                raise ValueError("Missing contact with 19444 during the crossing")
+        elif line.startswith(grip(19441)):
+            if not inside:
+                raise ValueError("Lost contact with 19444 during the crossing")
+            transfers += 1
+        elif line.startswith(grip(19444, "1E")):
+            if not inside or transfers != 4:
+                raise ValueError("Premature exit at 19444")
+            inside, exited = False, True
+        elif line.startswith(grip(16942, "1E")) and not exited:
+            raise ValueError("Missing exit at 19444")
+        yield line
+    if not exited:
+        raise ValueError("Incomplete crossing at 19444")
+
+
 SIXTH = (
     "flow: world 38 m_gauntlet loaded ",
     "task3: state 4480 -> 1 (state 0)",
@@ -250,9 +384,9 @@ EIGHTH = (
     "task3: state 4495 -> 1 (state 0)",
     "exec 4496 [7] 56 releasefx",
     *((grip(19525), grip(19525, "1E")) * 3),
-    grip(19437), grip(19444), grip(19437, "1E"),
+    grip(19437), grip(19437, "1E"),
     *((grip(19441), grip(19441, "1E"), grip(19437), grip(19437, "1E")) * 3),
-    grip(19441), grip(16942), grip(19444, "1E"), grip(19441, "1E"), grip(16942, "1E"),
+    grip(19441), grip(16942), grip(19441, "1E"), grip(16942, "1E"),
     grip(16950), grip(18385), grip(18385, "1E"), grip(16950, "1E"),
     "task3: state 4495 -> 2 (state 1)",
     "task3: state 4497 -> 1 (state 0)",
@@ -389,11 +523,19 @@ TENTH = (
 
 SHARK_FLAGS = dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1", SLY3_RIDEPRINT="1")
 
+RESCUE_TESTS = {
+    "rescue": ("35:1841", 17500, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED=None, SLY3_TRIGPRINT="1",
+                                      SLY2N_HITDEBUG="1", SLY2N_POSPRINT="15151:15"), RESCUE),
+    "rescue-talk": ("35:4367", 6400, dict(SLY2_LANGUAGE="dutch", SLY3_DRAWMATPRINT="28", SLY2N_SCENEOID="28",
+                                          SLY2N_SHOTAT="460,930,1650,2140"), RESCUE_TALK),
+}
+
+# verify_parallel.py discovers the CPU-only regression suite from SCENARIOS.
 SCENARIOS = {
     "shark-second": ("35:4381", 3100, SHARK_FLAGS, SHARK_SECOND),
     "shark-third": ("35:4385", 4580, SHARK_FLAGS, SHARK_THIRD),
     "shark-fourth": ("35:4389", 12440, SHARK_FLAGS, SHARK_FOURTH),
-    "tunnel": ("35:1843", 11700, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_DIVEPRINT="1"), TUNNEL),
+    "tunnel": ("35:1843", 12100, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_DIVEPRINT="1"), TUNNEL),
     "gauntlet-sixth": ("38:4480", 21200, dict(SLY3_BCASTPRINT="1"), SIXTH),
     "gauntlet-tenth": ("38:4499", 6200, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), TENTH),
     "vault-keys": ("37:4523", 12700, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13", SLY2N_BOOTYPRINT="1"), VAULT_KEYS),
@@ -419,10 +561,12 @@ for chapter in ("gauntlet-ninth", "gauntlet-tenth"):
 
 
 if __name__ == "__main__":
-    replay["run"](HERE, SCENARIOS, verify, __doc__, save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
-                  usa_scenarios={"gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
+    replay["run"](HERE, {**SCENARIOS, **RESCUE_TESTS}, verify, __doc__,
+                  sizes={"rescue": "640x360", "rescue-talk": "640x360"},
+                  save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
+                  usa_scenarios={"rescue", "rescue-talk", "gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
                                  "gauntlet-ninth-hooks", "gauntlet-tenth-hooks",
                                  "vault-delivery", "vault-first", "vault-return", "vault-revisit", "vault-keys",
                                  "vault-exit", "boss", "credits"},
                   route_aliases={"credits": "boss"},
-                  usa_routes={"vault-delivery", "vault-revisit", "vault-keys"})
+                  usa_routes={"rescue", "vault-delivery", "vault-revisit", "vault-keys"})

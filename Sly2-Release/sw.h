@@ -173,6 +173,7 @@ LO* PloFindSwObjectByOid(SW* psw, OID oid);
 // object, each filtering on the name, go through these instead (the same objects in the same order). Valid until the
 // next object is made. (oid -1: every object, as the scans testing oidInstance == oid matched them all.)
 const std::vector<LO*>& AploOfOid(const SW* psw, OID oid);
+void RenameLoOid(const SW* psw, LO* plo, OID oidNew);   // (co-op, coop.h: a player's copy)
 // An object's oidInstance changed from oidOld (its writers call it after the write).
 void NoteOidInstanceChanged(const SW* psw, LO* plo, OID oidOld);
 bool FLoInWorldNs(const LO* plo);  // (the object in the world's namespace node: not a group's / an instance's)

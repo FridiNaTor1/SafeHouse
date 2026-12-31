@@ -6,8 +6,7 @@
 #                       build date and commit; build.yml's release job publishes the packages with the others
 #   workflow_dispatch   this workflow alone, by hand (a development build: no version, no update check)
 #
-# Signing is ad hoc (the packages open with right-click > Open the first time). The workflows use no secrets
-# beyond GITHUB_TOKEN.
+# Signing is ad hoc (the packages open with right-click > Open the first time). No secrets.
 name: macOS packages
 
 on:

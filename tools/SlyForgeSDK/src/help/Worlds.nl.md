@@ -26,7 +26,7 @@ Klik op **Toepassen** en sla het project op met **Ctrl+S**. Deze visuele instell
 
 Gebruik **N** en wissel van categorie met **Tab**. Zoek met **Ctrl+F**, kies met de pijltjestoetsen en bevestig met **Enter**. Beweeg de camera met de muis en **WASD**, ga omlaag of omhoog met **Q/E** en draai het item met **R**. Klik om te plaatsen. **Ctrl+Z** verwijdert de laatste plaatsing. **F** wisselt tussen bouwen en spelen. Plaatsingen verdwijnen na afloop van de testsessie.
 
-Open **Spelvoorbeelden → C++-mods → NPC Arena** om het gedrag van een eigen helper en een baas te wijzigen. Het voorbeeld bevat de modellen, de broncode en de headers npc.h en boss.h.
+Open **Project → Spelvoorbeelden → C++-mods → NPC Arena** om het gedrag van een eigen helper en een baas te wijzigen. Het voorbeeld bevat de modellen, de broncode en de headers npc.h en boss.h.
 
 ## Bewakers, botsingen en interacties
 
@@ -40,7 +40,7 @@ Bewaar en heropen je project. Controleer het problemenpaneel, ook op waarschuwin
 
 ## Bewerk een level in de 3D-editor
 
-1. Kies op **Start → Sly 3-speldata** de map met `extraction_manifest.json`. Je kunt de volledige PAL- of USA-extractie van een andere pc kopiëren. SlyForge laadt zijn eigen editorbibliotheek en leest de spelmap rechtstreeks.
+1. Kies op **Start → Gamegegevens** de map met `extraction_manifest.json`. Je kunt de volledige PAL- of USA-extractie van een andere pc kopiëren. SlyForge laadt zijn eigen editorbibliotheek en leest de spelmap rechtstreeks.
 2. Selecteer een level onder **Projectverkenner → Werelden → Levels**. De 3D-editor opent direct. Klik op een object om het te selecteren. Houd de rechtermuisknop ingedrukt en vlieg met WASD. Gebruik W, E of R om de selectie te verplaatsen, draaien of schalen. Gebruik F om de selectie te kaderen. **Levels** brengt je terug naar de levellijst. Kies **Vergroot editor** of druk op **F11** voor meer 3D-ruimte.
 3. Druk op **Ctrl+S** om de wereldwijzigingen in je `.slyn`-project op te slaan. Open het project en hetzelfde level opnieuw om verder te werken. De game-installatie levert de originele onderdelen en blijft alleen-lezen.
 4. Kies **Exporteer mod** om de wereldwijzigingen in een `.sly3mod` op te nemen. Met een gekoppelde Sly 3-game-runtime start **F5** een Playtest in een apart testprofiel. Compatibele SDK-objectwijzigingen worden op de bewaarde 3D-editorwijzigingen toegepast. Als beide editors hetzelfde Splice-bestand hebben gewijzigd, voeg je de wijzigingen vóór export in één bronbestand samen.

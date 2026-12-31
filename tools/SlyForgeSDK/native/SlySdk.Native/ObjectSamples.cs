@@ -48,11 +48,12 @@ internal static class ObjectSamples
         => JsonSerializer.SerializeToUtf8Bytes(node, new JsonSerializerOptions { WriteIndented = true });
     private static string Kit(params string[] path) => File.ReadAllText(Path.Combine([GuestWorkspace.Kit, ..path]));
 
-    internal static ProjectArchive Create(Spec spec, string name, string author)
+    internal static ProjectArchive Create(Spec spec, string name, string author, string? customId = null)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > 48 || name.Any(char.IsControl))
             throw new InvalidDataException("Choose a project name of 1 to 48 characters.");
         var p = ProjectArchive.Create(name, author, "");
+        if (customId != null) p.Manifest["id"] = customId;
         var id = p.Manifest["id"]!.ToString();
         if (!GuestLibrary.ValidId(id)) throw new InvalidDataException("Choose a different project name.");
         p.Manifest["regions"] = new JsonArray("Europe","USA");

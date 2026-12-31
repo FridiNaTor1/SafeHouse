@@ -16,7 +16,7 @@ Gebruik de juiste hoofdletters voor `Cross`, `Circle`, `Square`, `Triangle`, `L1
 
 ## Begin met een werkend project
 
-Open **Spelvoorbeelden → C++-mods** en kies Canal Coupe, Canal Taxi of Survey Jetpack. Studio maakt een bewerkbare kopie voor je spelregio. Geef je eigen uitgave een eigen mod-ID. Met hetzelfde ID kan je pakket als update van de voorbeeldmod worden behandeld.
+Kies **Project → Spelvoorbeelden → C++-mods**. Selecteer een beschikbaar voorbeeld, zoals Canal Coupe, Canal Taxi of Survey Jetpack. De bewerkbare kopie behoudt de pakket-ID en de vermelde edities. Een pakket met dezelfde ID kan als update worden behandeld. Voor een aparte mod-ID begin je via **Project → Modvoorbeelden** met de bron **Zelfstandig · PAL + USA**.
 
 ## Werken met de projectverkenner
 
@@ -27,11 +27,11 @@ Open **Spelvoorbeelden → C++-mods** en kies Canal Coupe, Canal Taxi of Survey 
 
 ## Ontbrekende rechten controleren
 
-Bouw met **Ctrl+Shift+B**. Studio herkent specifieke aanroepen zoals de camera uitlezen. Kies **Rechten bekijken** onderaan de projectverkenner of ga naar **Instellingen → Rechten en mods**. Bij een voorstel kies je **Rechten aanvinken**. Controleer de selectie, klik op **Toepassen** en bouw opnieuw. Studio herkent ook bekende opdrachtnummers en serviceaanroepen in de gebouwde WASM. Controleer zelf opdrachten die tijdens het spelen worden gekozen. Een voorstel wijzigt je manifest pas na het toepassen. De speler geeft apart toestemming bij het activeren van het pakket.
+Bouw met **Ctrl+Shift+B**. Studio herkent specifieke aanroepen zoals de camera uitlezen. Kies **Rechten bekijken** onderaan de projectverkenner of ga naar **Build → Rechten en mods**. Bij een voorstel kies je **Rechten aanvinken**. Controleer de selectie, klik op **Toepassen** en bouw opnieuw. Studio herkent ook bekende opdrachtnummers en serviceaanroepen in de gebouwde WASM. Controleer zelf opdrachten die tijdens het spelen worden gekozen. Een voorstel wijzigt je manifest pas na het toepassen. De speler geeft apart toestemming bij het activeren van het pakket.
 
 ## Een level toevoegen
 
-1. Maak een C++-project en open **Rechten en mods → Game API**. Zoek op **level.write**. Voor een portaal heb je ook **physics.write**, **player.write**, **player.read** en **entity.read** nodig.
+1. Maak een C++-project en open **Build → Rechten en mods → Game API**. Zoek op **level.write**. Voor een portaal heb je ook **physics.write**, **player.write**, **player.read** en **entity.read** nodig.
 2. Open **SDK-headers → Wereld en missies → level.h**. Open je eigen **src/main.cpp** en voeg de header bovenaan toe.
 
 ```cpp
@@ -40,6 +40,40 @@ Bouw met **Ctrl+Shift+B**. Studio herkent specifieke aanroepen zoals de camera u
 
 3. Zoek in Game API naar **level.enter**. De C++-aanroep heet **sly::level::enter**. Je hebt een geregistreerd level en een geldig startpunt nodig. Controleer het resultaat van de opdracht tijdens een volgende update.
 4. In **Samples/sdk/Levels.md** in de Studio-map vind je een volledig voorbeeld met twee zones. Probeer het in de testwereld.
+
+## Controleer de verplaatsing bij een volgende update
+
+Deze functies horen in een zelfstandig C++-project met HUD en `<sly/level.h>`. Registreer eerst je level met een geldig startpunt 0. Behoud `runtime.basic` en `hud.write` van het startproject naast de vijf rechten voor de verplaatsing. Plaats de functies buiten je callbacks.
+
+```cpp
+#include <sly/level.h>
+
+static sly::command::Ticket travel{};
+static bool waiting = false;
+
+int enterFirstSpawn(sly::level::Handle level) {
+    if (waiting) return SLY_E_NOT_READY;
+    int rc = sly::level::enter(level, 0, travel);
+    waiting = (rc == SLY_OK);
+    return rc;
+}
+
+void checkArrival() {
+    if (!waiting) return;
+    int status{};
+    int rc = sly::command::getResult(travel, status);
+    if (rc == SLY_E_NOT_READY) return;
+    waiting = false;
+    if (rc == SLY_OK && status == SLY_OK)
+        sly::hud::message("Arrived");
+    else
+        sly::hud::message("Travel failed");
+}
+```
+
+Roep `enterFirstSpawn(level)` één keer aan als de speler wil vertrekken. `SLY_OK` betekent dat de opdracht in de wachtrij staat. Roep `checkArrival()` vanaf de volgende `sly_mod_update` bij elke update aan. Wacht met andere schrijfopdrachten tot je antwoord hebt. Wis de wachtstatus bij het verlaten van de wereld.
+
+**Mislukt de verplaatsing?** Controleer eerst de retourcode van de aanvraag. Bij het opvragen van het resultaat betekent `SLY_E_NOT_READY` dat je even moet wachten. Lees `status` alleen als het opvragen lukte. Begin te voet op een vrije ondergrond en controleer of het startpunt bij het geregistreerde level hoort. De meldingen vereisen ook een vrije HUD-regel.
 
 ## Waar vind ik de code?
 

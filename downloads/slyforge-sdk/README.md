@@ -1,8 +1,10 @@
 # SlyForge SDK for Sly 3
 
-[Download Studio](https://mr-shakos.github.io/SafeHouse/slyforge/#download) · [Install a mod](#install-a-mod) · [Drive or fly](#drive-or-fly) · [Write your first C++ mod](guide/Harbor-Light.md) · [Search all headers and functions](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/) · [Studio 1.1.0](Studio.md)
+> Studio 1.2.0 is on [main](https://github.com/Mr-Shakos/SafeHouse/tree/main/tools/SlyForgeSDK). Check the [Windows build](https://github.com/Mr-Shakos/SafeHouse/actions/workflows/slyforge-workbench.yml) and [available downloads](https://mr-shakos.github.io/SafeHouse/slyforge/#download) before installing. The previous ZIP contains 1.1.0.
 
-SlyForge builds playable `.sly3mod` packages for SafeHouse. Start by driving the Canal Coupe, changing the Jetpack's fuel capacity or writing a mod that lights up the player.
+[Download Studio](https://mr-shakos.github.io/SafeHouse/slyforge/#download) · [Install a mod](#install-a-mod) · [Drive or fly](#drive-or-fly) · [Write your first C++ mod](guide/Harbor-Light.md) · [Search all headers and functions](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/) · [What's new in 1.2.0](https://mr-shakos.github.io/SafeHouse/slyforge/#studio-120)
+
+SlyForge builds playable `.sly3mod` packages for SafeHouse. Start with a [no-code score display](Studio.md#build-a-scoring-beacon-without-code), [edit a shader](guide/Shader-Studio.md) or write a [C++ mod](guide/Harbor-Light.md).
 
 [Get one package per mod for both PAL and USA](universal/README.md) · [Astra Jetpack Pro model, animation, audio and C++](samples/astra-jetpack-pro/README.md)
 
@@ -12,21 +14,21 @@ SlyForge builds playable `.sly3mod` packages for SafeHouse. Start by driving the
 
 ## Downloads
 
-**Canal Coupé GT** · [Try the interactive garage](https://mr-shakos.github.io/SafeHouse/slyforge/garage/) or [get the mod, editable Studio project and Blender source](samples/canal-coupe-gt/). The four headlights and revised driving contacts use the [GT preview for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-canal-gt-1.0.0). This additional project ships separately from the six Studio examples.
+**Canal Coupé GT** · [Try the interactive garage](https://mr-shakos.github.io/SafeHouse/slyforge/garage/) or [get the mod, editable Studio project and Blender source](samples/canal-coupe-gt/). This extra vehicle ships separately from the six gameplay examples in Studio.
 
-**[SafeHouse](https://github.com/FridiNaTor1/SafeHouse/releases/latest)** · Choose **Setup.exe** for an installation or **Portable.zip** for a separate folder. Import your own Sly 3 disc. You only need Studio if you want to edit a mod.
+**[SafeHouse for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/latest)** · Choose **Setup.exe** for an installation or **Portable.zip** for a separate folder. Import your own Sly 3 disc. You only need Studio if you want to edit a mod.
 
 | I want to… | Choose a download |
 | --- | --- |
-| Edit levels, models and code visually on Windows x64 | [Studio 1.1.0 offline ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/SlyForge-Studio-1.1.0-Windows-x64.zip) includes the editor, Blender, C++ tools, six sample projects and the playtest runtime. [Install or update](Studio.md) · [Windows signature](Windows-signatures.md) |
-| Play with the sample mods | [Five mods with C++ source](universal/README.md) plus [Studio Look](samples/shader-studio/README.md) and [two Venice Canal looks with projects](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/Venice-Canal-1.0.0.zip). Each playable file supports both Europe and USA. Use a game build that supports the features in your mod. |
-| Use the portable command line | [Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/SlyForge-Portable-win-x64.zip) · [Linux x64](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/SlyForge-Portable-linux-x64.zip) · [Toolchain and Linux requirements](../../tools/SlyForgeSDK/portable/README.md) |
+| Edit levels, models, logic and shaders on Windows x64 | [Studio 1.2.0 offline ZIP](https://mr-shakos.github.io/SafeHouse/slyforge/#downloads) includes Blender, C++ tools, a playtest runtime, six gameplay projects and seven shader projects. [Install or update](Studio.md) · [SHA-256 checksums](https://mr-shakos.github.io/SafeHouse/slyforge/#downloads) · [Windows signature](Windows-signatures.md) |
+| Play with the sample mods | [Six gameplay examples for PAL and USA](universal/README.md) and [shader projects and packages](samples/shader-studio/README.md). Check that your game supports the features used by the package. |
+| Use the portable command line | [Windows x64](https://mr-shakos.github.io/SafeHouse/slyforge/#downloads) · [Linux x64](https://mr-shakos.github.io/SafeHouse/slyforge/#downloads) · [Toolchain and Linux requirements](../../tools/SlyForgeSDK/portable/README.md) |
 
-Match **PAL** to Europe v1.00 (`SCES-53409`) or **USA** to the US disc (`SCUS-97464`). Studio and SafeHouse use separate version numbers. The [Studio release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-studio-1.1.0) includes a test runtime. The [SafeHouse releases](https://github.com/FridiNaTor1/SafeHouse/releases/latest) have the builds for every platform.
+Match **PAL** to Europe v1.00 (`SCES-53409`) or **USA** to the US disc (`SCUS-97464`). Studio and SafeHouse use separate version numbers. The [Studio 1.2.0 distribution](https://mr-shakos.github.io/SafeHouse/slyforge/#downloads) includes a test runtime. [Upstream builds for other platforms](https://github.com/FridiNaTor1/SafeHouse/releases/latest) may support a different set of mod features.
 
 ### Older Windows R2 downloads
 
-These packages belong to the [1.0.0 R2 preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2). Keep them together when working with that revision. The newer visual editor and atmosphere examples are above.
+These packages belong to the [1.0.0 R2 preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2). Keep them together when working with that revision. For a new project, use the Studio download above.
 
 | Older task | Windows x64 archive |
 | --- | --- |
@@ -68,7 +70,7 @@ Open **Edit config** beside the Jetpack. Try changing **Fuel capacity** from `80
 
 **[Start with Harbor Light](guide/Harbor-Light.md)** to write a complete C++ mod from a blank project. Make a light follow the player and let people change its color in the launcher. The tutorial includes the complete source, manifest, build commands and comparison screenshots.
 
-**[Try NPC Arena](guide/NPCs.md)** to change a companion's behaviour and a boss fight in the flat Test World. The [PAL](samples/npc-arena/PAL) and [USA](samples/npc-arena/USA) folders on this branch include the C++ source, headers, editable projects, two original models and built packages. Use the runtime built from this branch with WebAssembly behaviour support for the new Test World features. The earlier preview archives linked above predate these additions.
+**[Try NPC Arena](guide/NPCs.md)** to change a companion's behaviour and a boss fight in Test World. Open `Samples/npc-arena/NPC Arena.slyn` in Studio 1.2.0. The [dual-region project](universal/Samples/npc-arena/) includes C++ source, headers and original models. Use the bundled playtest runtime or a compatible SafeHouse build with WebAssembly behaviour support.
 
 The Guest Kit compiles `src/main.cpp` and your other C++ files into `binaries/main.wasm`. SafeHouse loads the module through WAMR and checks the requested permissions. You can change the mod and rebuild its package while keeping the same game executable.
 
@@ -100,7 +102,7 @@ The [234 tested catalog entries](guide/Runtime-API.md#tested-234) cover 19 game 
 | An interactive model with a collision box and moving parts | [Scene objects](guide/Scene-objects.md) · [Animation](guide/Animation.md) · [Materials](guide/Materials.md) |
 | Fog, sky, rain or water | [Environment and effects](guide/Environment.md) |
 | A mission with conversations and a camera sequence | [Interactions, paths and tasks](guide/Gameplay.md) · [Audio and sequences](guide/Story.md) |
-| A local test session | [Breakpoints, watches and timing](guide/Debugging.md) · [Color pass preview](guide/Shaders.md) |
+| A local test session | [Breakpoints, watches and timing](guide/Debugging.md) · [Test World colour graph](guide/Shaders.md) · [GLSL editor](guide/Shader-Studio.md) · [Nederlands](guide/Shader-Studio.nl.md) |
 
 Use these tools on objects and resources your module owns. For example, `entity.spawn` creates a mod object and `physics.bindCollider` adds a box. A mission can direct the object along a path. Built-in campaign actors remain under game control. Shader preview and source debugging require an explicit development session.
 

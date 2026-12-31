@@ -34,7 +34,7 @@ from pathlib import Path
 NATIVE = 'platform/switch/deko/shaders'
 SLY2 = 'Sly2-Release'
 SLY3 = 'Sly3-Release'
-BENTLEY = 'Bentley-Release/shaders'
+BENTLEY = 'ape-common/agl/shaders'
 
 # Sly 2 and Sly 3 request the same variants, each from its own sources except the shared FSR passes.
 # key, vertex, geometry, fragment, defines, directory

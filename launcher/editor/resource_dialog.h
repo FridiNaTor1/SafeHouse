@@ -32,8 +32,12 @@ inline bool supportsPackShaders() {
 #endif
 }
 
+inline bool supportsPackMaterials() {
+    return slyforge::packs::materialAtlasShader && modguest::supported();
+}
+
 inline void resourceDependency(const packsui::Info& info,bool enabled) {
-    if (!slyforge::packs::materialAtlasShader || !modguest::supported())
+    if (!supportsPackMaterials())
         textWrapped(tr("HD textures only. This build cannot load materials or shaders."),fonts().body,color::warning);
     else if (!info.preset.empty() && !supportsPackShaders())
         textWrapped(tr("HD textures and materials work here. The included shader requires SafeHouse for Windows."),fonts().body,color::text2);
@@ -120,7 +124,8 @@ public:
         const bool back=ImGui::IsKeyPressed(ImGuiKey_Escape,false) ||
                         ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false);
         const auto& info=r.info;
-        const bool closeOnly=r.same || !error.empty();
+        const bool unsupported=!remove && info.materialOnly() && !supportsPackMaterials();
+        const bool closeOnly=r.same || unsupported || !error.empty();
         const float width=ImGui::GetContentRegionAvail().x;
         const auto first=closeOnly && !busy()?tr("Close"):tr("Cancel");
         const float buttons=measure(fonts().body,first).x+px(40) +
@@ -150,7 +155,8 @@ public:
             const auto total=progress->total.load();
             textWrapped(r.same ? tr("Checking the installed version…") :
                         phase==Progress::Phase::Installing ? tr("Finishing installation…") :
-                        phase==Progress::Phase::Checking ? tr("Checking files…") : tr("Installing textures…"),fonts().tab,color::text);
+                        phase==Progress::Phase::Checking ? tr("Checking files…") :
+                        info.materialOnly() ? tr("Importing mod package…") : tr("Installing textures…"),fonts().tab,color::text);
             const auto files=progress->fileCount.load();
             if (files && phase!=Progress::Phase::Installing) {
                 const auto fraction=std::min(1.0, total ? double(progress->bytes.load())/double(total) :
@@ -167,9 +173,11 @@ public:
             textWrapped(tr("Only this resource pack, its included shader and its backup will be removed."),fonts().body,color::warning);
         } else if (r.same) {
             textWrapped(tr("This version is already installed."),fonts().body,color::text);
+        } else if (unsupported) {
+            resourceDependency(info,enabled);
         } else if (!dismiss) {
             if (r.current && !restore) caption(tr("The previous version will remain available."));
-            toggleRow(tr("Use these textures"),&textures,nullptr,px(45));
+            toggleRow(info.materialOnly()?tr("Enabled"):tr("Use these textures"),&textures,nullptr,px(45));
             if (!info.preset.empty() && supportsPackShaders() && enabled) {
                 toggleRow(tr("Use the included shader"),&shader,slyforge::packs::title(info.preset).c_str());
                 textWrapped(tr("Only enable shaders from a source you trust."),fonts().caption,color::warning);

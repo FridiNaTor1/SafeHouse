@@ -85,6 +85,7 @@ void snd_SetSoundParams(uint32_t h, uint32_t mask, int vol, int pan, int pm, int
 void snd_AutoVol(uint32_t h, int vol, int ticks, int from);       // orig: 0x232568 (cmd 0x22)
 
 // Host extras.
+bool snd_StopMarkerSelfTest();
 int snd_BankSoundCount(uint32_t hbank);
 uint32_t snd_BankId(uint32_t hbank);  // the SBlk's bank id
 int snd_CSoundsActive();

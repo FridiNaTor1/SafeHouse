@@ -240,17 +240,24 @@ public partial class MainWindow
         }
         async Task CaptureStudio(RigWorkshop window,string name)
         {
+            void Trace(string stage) => File.AppendAllText(Path.Combine(output,"rig-capture.log"),
+                $"{DateTime.UtcNow:O} {name} {stage}{Environment.NewLine}");
+            Trace($"await-loaded · {System.Windows.Media.RenderOptions.ProcessRenderMode}");
             await Dispatcher.Yield(DispatcherPriority.Loaded);
+            Trace("layout");
             window.UpdateLayout();
             File.AppendAllText(Path.Combine(output,"rig-layout.txt"),
                 $"{name} · viewport {window.View.ActualWidth:0} × {window.View.ActualHeight:0} · timeline {window.Timeline.ActualWidth:0} × {window.Timeline.ActualHeight:0}{Environment.NewLine}");
+            Trace("check-buttons");
             foreach (var button in FormElements<Button>(window.Surface).Where(b => b.IsVisible))
             {
                 var origin = button.TranslatePoint(new Point(),window.Surface);
                 Test(origin.X >= -1 && origin.X + button.ActualWidth <= window.Surface.ActualWidth + 1 &&
                     button.ActualWidth > 0 && LayoutInformation.GetLayoutClip(button) == null, "clipped button · " + button.Content);
             }
-            CaptureValueForm(window,output,name);
+            Trace("buttons-ok");
+            CaptureValueForm(window,output,name,Trace);
+            Trace("complete");
         }
     }
 }

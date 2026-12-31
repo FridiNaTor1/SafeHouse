@@ -813,7 +813,10 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
         ConvertZonePos(pz, posFocus0, &posZone, &normalPath);
         if (pz->fPolar)
         {
-            ConvertVectorToCylind(posZone, &posZone.x, &posZone.y, &posZone.z);
+            // 0x274CB4 passes the Cartesian vector by value. The angle output
+            // overwrites x before the radius is evaluated in the C++ helper.
+            const glm::vec3 cartesian = posZone;
+            ConvertVectorToCylind(cartesian, &posZone.x, &posZone.y, &posZone.z);
             if (!fFirst) posZone.x = posZone.x + GLimitAbs(RadNormalize(radPolar - posZone.x), pz->radPolarLimit);
             radPolar = posZone.x;
         }

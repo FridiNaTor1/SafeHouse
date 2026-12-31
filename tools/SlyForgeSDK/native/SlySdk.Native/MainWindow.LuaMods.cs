@@ -14,8 +14,16 @@ public partial class MainWindow
     private string LuaRuntimeRequired => T("Koppel een SafeHouse-runtime met Sly 3 Lua API 1 op het startscherm.",
         "Connect a SafeHouse runtime with Sly 3 Lua API 1 on Welcome.");
 
+    private void EnsureLuaProject()
+    {
+        if (IsGuestProject)
+            throw new InvalidOperationException(T("Gebruik Project → Leeg project voor Lua. Je C++-mod blijft ongewijzigd.",
+                "Choose Project → Blank project for Lua. Your C++ mod stays unchanged."));
+    }
+
     private void OpenLuaModStarter()
     {
+        EnsureLuaProject();
         EnsureAssetProject();
         var archive = project!;
         if (!archive.Entries.ContainsKey(SafeHouseLuaMods.ProjectSource))

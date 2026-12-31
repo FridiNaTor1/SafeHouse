@@ -95,14 +95,16 @@ internal static class GameApiCatalog
 
     internal sealed record Entry(Language Area, string Name, string Signature, string Usage, string Source,
         string Example = "", string Details = "", string? Anchor = null, bool RuntimeSample = false,
-        string Abi = "", string Permission = "", bool Callback = false, string? Alias = null, string? Provider = null, string? HeaderText = null)
+        string Abi = "", string Permission = "", bool Callback = false, string? Alias = null, string? Provider = null,
+        string? HeaderText = null, string? SdkHeader = null)
     {
         public string Label => Area == Language.Guest ? $"{Name}  \u00b7  {Provider ?? (Callback ? "callback" : "API")}" : $"{Name}  ·  {DisplayLanguage(Area)}";
 
-        public string Subtitle => Provider ?? Alias ?? (Area == Language.Library ? Source : DisplayLanguage(Area));
+        public string Subtitle => Provider ?? Alias ?? (Area == Language.Library ? Source :
+            Area == Language.Guest && Permission.Length > 0 ? Permission : DisplayLanguage(Area));
 
         internal bool Matches(string query) => query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-            .All(word => $"{Label}\n{Alias}\n{Permission}\n{Abi}\n{DisplayLanguage(Area)}\n{Signature}\n{Usage}\n{Source}\n{Details}\n{Example}".Contains(word, StringComparison.OrdinalIgnoreCase)
+            .All(word => $"{Label}\n{Alias}\n{Permission}\n{Abi}\n{DisplayLanguage(Area)}\n{Signature}\n{Usage}\n{Source}\n{SdkHeader}\n{Details}\n{Example}".Contains(word, StringComparison.OrdinalIgnoreCase)
                 || HeaderText?.Contains(word, StringComparison.OrdinalIgnoreCase) == true);
     }
 
@@ -306,6 +308,12 @@ internal static class GameApiCatalog
 
     private static string? DutchLimit(string name) => name switch
     {
+        "level.enter" => "Begin te voet buiten de zones, met vrije besturing en geldige ondergrond. De game controleert de landing en aanvaardt per frame de eerste geslaagde verplaatsing.",
+        "command.getResult" => "Eén openstaande schrijfopdracht per mod. Alleen de laatste acht resultaten in deze wereld blijven beschikbaar. SLY_E_NOT_READY betekent dat je moet wachten.",
+        "sly_mod_command" => "Maximaal 1024 bytes per richting. De host controleert de rechten per opdracht en laat de uitvoer bij een fout ongemoeid.",
+        "sly_mod_read_frame" => "Eén geslaagde leesactie per update. AbilityFrame 64 bytes, VehicleFrame 76 en ObjectFrame 60. ABI 1 gebruikt JetpackFrame of CoupeFrame. Bij verkeerde grootte (-3) blijft het frame beschikbaar. Een tweede of geweigerde leesactie geeft -2.",
+        "vehicle::knockOutGuard" => "Vereist Driving zonder Parked, positieve gezondheid en een positieve eindige schadefactor. Haal minKmh en overschrijd de ingestelde niet-negatieve botsingsdrempel. Oudere hosts bieden deze optie niet.",
+        "hud::message" => "Maximaal 48 afdrukbare ASCII-bytes zonder afsluitende nul. Ongeldige tekst geeft SLY_E_INVALID_ARGUMENT. Een andere eigenaar geeft SLY_E_CONFLICT.",
         "behavior::readFrame" => "Eén keer per update. Een verkeerd frametype geeft -3. Opnieuw lezen of ontbrekende rechten geeft -2.",
         "behavior::submitFrame" => "Eén antwoord per gelezen frame. Gebruik de oorspronkelijke header. Verkeerd type of verkeerde fase geeft -3, een tweede antwoord geeft -2. De host controleert ook alle waarden.",
         "supportsParts" => "Alleen tijdens Register in behavior.2 met ondersteuning voor onderdelen. Oudere runtimes slaan ModelLayout en ModelPose over.",
@@ -714,8 +722,9 @@ internal static class GameApiCatalog
                 ? $"{role} · ABI {Field("abi")} · {Field("proof")}"
                 : T("Gepland of nog in test. Geen bevestigde aanroep.", "Planned or under review. No verified binding.");
             string scope = tested
-                ? T("Gamethread, alleen deze testsessie. Maximaal 128 hostaanroepen per frame.",
-                    "Game thread, current test session only. At most 128 host calls per frame.")
+                ? (callback ? T("Gebruik de callback van de gekozen ABI.", "Use the callback for the selected ABI.")
+                    : T("Gebruik een compatibele runtime en controleer de retourcode.",
+                        "Use a compatible runtime and check the return code."))
                 : T("Ontwerpvoorstel. Rechten en parameters kunnen wijzigen.",
                     "Proposed contract. Permissions and parameters may change.");
             if (Field("type") == "helper" || Field("source") == "guest/include/sly/ui.h")
@@ -734,7 +743,9 @@ internal static class GameApiCatalog
             entries.Add(new Entry(tested ? Language.Guest : Language.Planned, Field("name"),
                 Field("signature"), english ? Field("description") : DutchUsage(Field("name")) ?? Field("description"), $"{availability} · {Field("source")}",
                 tested ? Field("example") : "", $"{Field("permission")} \u00b7 {scope} {(english ? Field("limit") : DutchLimit(Field("name")) ?? Field("limit"))}",
-                Abi: Field("abi"), Permission: Field("permission"), Callback: callback, Alias: alias));
+                Abi: Field("abi"), Permission: Field("permission"), Callback: callback, Alias: alias,
+                SdkHeader: Field("source").StartsWith("guest/include/sly/", StringComparison.Ordinal)
+                    ? Path.GetFileName(Field("source")) : null));
         }
         return entries;
 

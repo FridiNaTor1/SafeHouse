@@ -1,0 +1,93 @@
+// Generated from tools/SlyForgeSDK/shaders. Regenerate with generate.py.
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace SlySdk.Native;
+
+internal sealed record ShaderParam(string Id, string En, string Nl, double Min, double Max,
+    double Step, string Unit, string HelpEn, string HelpNl, string Group);
+internal sealed record ShaderLook(string Id, string En, string Nl, string DescriptionEn,
+    string DescriptionNl, double Intensity, string[] Targets, IReadOnlyDictionary<string,double> Defaults,
+    string Vertex, string Common, string Fragment);
+
+internal static class ShaderCatalog
+{
+    internal const string PipelineJson = @PIPELINE@;
+    internal const string BlueNoiseBase64 = @BLUE@;
+    internal static readonly IReadOnlyList<ShaderParam> Params = [
+        @PARAMS@
+    ];
+    internal static readonly IReadOnlyList<ShaderLook> Presets = [
+        @PRESETS@
+    ];
+    private static readonly Regex Binding = new(
+        @"^([ \t]*const[ \t]+float[ \t]+(sf[A-Za-z]+)[ \t]*=[ \t]*)([0-9]{1,3}\.[0-9]{1,8})([ \t]*;[ \t]*//[ \t]*@sf[ \t]+([a-zA-Z]+)(?:[ \t].*)?)$",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex Declaration = new(@"\bfloat\s+(sf[A-Za-z]+)\b", RegexOptions.CultureInvariant);
+    private readonly record struct Bound(int Start, int Length, double Value);
+    private static string Symbol(string id) => "sf" + char.ToUpperInvariant(id[0]) + id[1..];
+
+    private static Dictionary<string,Bound> Bindings(string source)
+    {
+        Dictionary<string,Bound> found = new(StringComparer.Ordinal);
+        HashSet<string> seen = new(StringComparer.Ordinal), duplicate = new(StringComparer.Ordinal);
+        bool block = false;
+        foreach (Match m in Regex.Matches(source, @"[^\r\n]+"))
+        {
+            string line = m.Value;
+            var tag = block ? Match.Empty : Binding.Match(line);
+            StringBuilder code = new();
+            for (int i=0; i<line.Length; ++i)
+            {
+                char next = i+1<line.Length ? line[i+1] : '\0';
+                if (block)
+                {
+                    if (line[i]=='*' && next=='/') { block=false; i++; code.Append(' '); }
+                }
+                else if (line[i]=='/' && next=='/') break;
+                else if (line[i]=='/' && next=='*') { block=true; i++; code.Append(' '); }
+                else code.Append(line[i]);
+            }
+            foreach (Match d in Declaration.Matches(code.ToString()))
+                if (!seen.Add(d.Groups[1].Value)) duplicate.Add(d.Groups[1].Value);
+            if (!tag.Success) continue;
+            string id = tag.Groups[5].Value;
+            var p = Params.FirstOrDefault(x => x.Id == id);
+            var literal = tag.Groups[3];
+            if (p != null && Symbol(id)==tag.Groups[2].Value &&
+                double.TryParse(literal.Value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double value)
+                && value>=p.Min && value<=p.Max)
+                found[id] = new(m.Index+literal.Index, literal.Length, value);
+        }
+        foreach (string id in found.Keys.ToArray())
+            if (duplicate.Contains(Symbol(id))) found.Remove(id);
+        return found;
+    }
+
+    internal static Dictionary<string,double> Read(string fragment) =>
+        Bindings(fragment).ToDictionary(k => k.Key, k => k.Value.Value, StringComparer.Ordinal);
+
+    internal static string Set(string fragment, string id, double value)
+    {
+        var p = Params.FirstOrDefault(x => x.Id == id);
+        if (p == null || !double.IsFinite(value) || value<p.Min || value>p.Max ||
+            !Bindings(fragment).TryGetValue(id, out var b))
+            throw new InvalidOperationException("Invalid or missing shader control: " + id);
+        var literal = (value == 0 ? 0 : value).ToString("0.0#######", CultureInfo.InvariantCulture);
+        return fragment[..b.Start] + literal + fragment[(b.Start+b.Length)..];
+    }
+
+    internal static string Identify(string fragment)
+    {
+        var header = Regex.Match(fragment, @"^\uFEFF?// SlyForge Look: ([a-z0-9-]+)[ \t]*(?:\r?\n|$)");
+        if (header.Success && Presets.Any(x => x.Defaults.Count>0 && x.Id==header.Groups[1].Value))
+            return header.Groups[1].Value;
+        var clean = fragment.TrimStart('\uFEFF').Replace("\r\n","\n").TrimEnd();
+        return Presets.FirstOrDefault(p => p.Fragment.TrimEnd() == clean)?.Id ?? "";
+    }
+}

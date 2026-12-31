@@ -1,4 +1,6 @@
 #pragma once
+#include <functional>
+#include <vector>
 
 // PC addition, not in the original game (debug menu only): other worlds' files
 // loaded while the current world keeps running, their objects used in it. Built for the guest characters
@@ -77,6 +79,9 @@ CSnd* PsndNewPcKept(int iwrec, int sfxid);
 // A live copy of a kept object (and its children) in the running world, started as a loaded object; fAdd: left in
 // the world, else taken out (RemoveLo) like a proxy's spare. Null if the template is null.
 LO* PloPcCloneIntoWorld(SW* psw, LO* ptmpl, bool fAdd);
+// (co-op, coop.h) the same with pfnBeforeStart run on the new objects after their animation records, before their
+// start (a player's own initialisation: the world start's PostLoadSwPhys / InitWorldActors part for them)
+LO* PloPcCloneIntoWorld(SW* psw, LO* ptmpl, bool fAdd, const std::function<void(const std::vector<LO*>&)>& pfnBeforeStart);
 // a copy's kept world (-1: not a copy). A copy's emitters draw with its kept world's shaders, and the objects their
 // options name are found among its own copies, then in its kept world near its template (emitter.h's hooks)
 int IwrecOfPcCopy(const LO* plo);

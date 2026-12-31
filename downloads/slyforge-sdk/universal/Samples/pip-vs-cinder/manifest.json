@@ -1,0 +1,29 @@
+{
+  "id": "pip-vs-cinder",
+  "version": "1.1.1",
+  "runtime": {
+    "abi": "0.1",
+    "entrypoint": "binaries/main.wasm"
+  },
+  "permissions": [
+    "runtime.basic",
+    "hud.write",
+    "player.read",
+    "entity.read",
+    "camera.write",
+    "ui.draw",
+    "ui.input",
+    "physics.read",
+    "localization.read",
+    "assets.read",
+    "assets.write",
+    "entity.write",
+    "mesh.write",
+    "gameplay.write"
+  ],
+  "assets": {
+    "pip": "glb",
+    "cinder": "glb",
+    "sly-arena-v1": "glb"
+  }
+}

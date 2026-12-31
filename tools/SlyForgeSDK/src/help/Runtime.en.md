@@ -16,7 +16,7 @@ Names are case sensitive. Use `Cross`, `Circle`, `Square`, `Triangle`, `L1`, `R1
 
 ## Start with a working project
 
-Choose **Game samples → C++ mods**. Pick Canal Coupe, Canal Taxi or Survey Jetpack. Studio creates an editable copy for your game edition. Choose a new mod ID for your own release. Reusing the ID can make your package an update to the original mod.
+Choose **Project → Game samples → C++ mods**. Select an available sample such as Canal Coupe, Canal Taxi or Survey Jetpack. The editable copy retains the package ID and listed editions. A package with the same ID can be treated as an update. For a separate mod ID, use **Project → Mod examples** and the **Standalone · PAL + USA** source filter.
 
 ## Use Project Explorer
 
@@ -28,11 +28,11 @@ Choose **Game samples → C++ mods**. Pick Canal Coupe, Canal Taxi or Survey Jet
 
 ## Check missing permissions
 
-Build with **Ctrl+Shift+B**. Studio recognizes specific imports such as reading the camera. Choose **Review permissions** at the bottom of Project Explorer or open **Configuration → Permissions and mods**. If a suggestion appears, choose **Select permissions**, review the checkboxes, click **Apply** and rebuild. Studio can also match known command numbers and service calls in compiled WASM. Check commands that choose an operation at runtime yourself. A suggestion changes your manifest only after you apply it. The player approves permissions separately when enabling the package.
+Build with **Ctrl+Shift+B**. Studio recognizes specific imports such as reading the camera. Choose **Review permissions** at the bottom of Project Explorer or open **Build → Permissions and mods**. If a suggestion appears, choose **Select permissions**, review the checkboxes, click **Apply** and rebuild. Studio can also match known command numbers and service calls in compiled WASM. Check commands that choose an operation at runtime yourself. A suggestion changes your manifest only after you apply it. The player approves permissions separately when enabling the package.
 
 ## Add a level
 
-1. Create a C++ project. Open **Permissions and mods → Game API** and search for **level.write**. For portal travel, also request **physics.write**, **player.write**, **player.read** and **entity.read**.
+1. Create a C++ project. Open **Build → Permissions and mods → Game API** and search for **level.write**. For portal travel, also request **physics.write**, **player.write**, **player.read** and **entity.read**.
 2. Find **SDK Headers → World and missions → level.h**. Open your own **src/main.cpp** and include the header at the top.
 
 ```cpp
@@ -41,6 +41,40 @@ Build with **Ctrl+Shift+B**. Studio recognizes specific imports such as reading 
 
 3. Search Game API for **level.enter**. The C++ call is **sly::level::enter**. Supply a registered level and a valid spawn. Check the command result on a subsequent update.
 4. Open **Samples/sdk/Levels.md** in the Studio directory for a complete two-zone example. Run it in Test World.
+
+## Check a queued move on a later update
+
+This helper belongs in a standalone C++ HUD project using `<sly/level.h>`. It assumes the level is already registered and spawn 0 exists. Keep the starter rights `runtime.basic` and `hud.write` plus the five travel permissions above. Add these functions outside your callbacks.
+
+```cpp
+#include <sly/level.h>
+
+static sly::command::Ticket travel{};
+static bool waiting = false;
+
+int enterFirstSpawn(sly::level::Handle level) {
+    if (waiting) return SLY_E_NOT_READY;
+    int rc = sly::level::enter(level, 0, travel);
+    waiting = (rc == SLY_OK);
+    return rc;
+}
+
+void checkArrival() {
+    if (!waiting) return;
+    int status{};
+    int rc = sly::command::getResult(travel, status);
+    if (rc == SLY_E_NOT_READY) return;
+    waiting = false;
+    if (rc == SLY_OK && status == SLY_OK)
+        sly::hud::message("Arrived");
+    else
+        sly::hud::message("Travel failed");
+}
+```
+
+Call `enterFirstSpawn(level)` once when the player chooses to travel. A return value of `SLY_OK` means the request is queued. Call `checkArrival()` from the next `sly_mod_update` and every update afterwards. While waiting, avoid other queued writes. Clear the pending flag on unloading.
+
+**If the move fails** — Inspect the request return code first. While polling, `SLY_E_NOT_READY` means you should wait. Read `status` only if the result lookup succeeded. Start on foot, on a clear surface, and verify that the spawn belongs to the registered level. The HUD messages also need an available HUD line.
 
 ## Find the right code
 

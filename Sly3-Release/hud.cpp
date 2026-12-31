@@ -2,6 +2,7 @@
 
 #include "fastpaths.h"
 #include "hud.h"
+#include "binoc_art.h"
 #include "screen3.h"
 #include "pcloader.h"
 #include "texmod.h"
@@ -18,6 +19,7 @@
 #include <stb/stb_image_write.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #if defined(__aarch64__)
 #include <arm_neon.h>
@@ -214,9 +216,14 @@ CHud::ADJ2P CHud::Adj2p(glm::vec2 lo, glm::vec2 hi)
     return a;
 }
 
-void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
+void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st, bool panelArt)
 {
-    if (elem.kind != SELEMK_Sprite) return;
+    if (elem.kind != SELEMK_Sprite || (panelArt && cloudBinoc)) return;
+    glm::vec2 loArt, hiArt;
+    const bool native = panelArt && reflowBinoc;
+    const float extra = native && FWideExtent(loArt,hiArt) ? std::max(0.f,-loArt.x) : 0.f;
+    const float ink = native ? binocInk * .01f : 0.f;
+    const bool redraw = extra > 0 || ink > 0;
     // (band2p) the element's place: its polygons but the backdrops over both bands and the view boxes
     ADJ2P adj2p;
     bool fPerPoly2p = false;
@@ -274,7 +281,7 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
     int cvtxLeft = st.cvtxReveal;
     // (the polygons well inside the canvas, nearly all of a text's or a frame's: nothing below changes a vertex of theirs)
     static const bool s_fDebug = std::getenv("SLY2N_HUDPOS") || std::getenv("SLY2_HUDCENTERDBG") || std::getenv("SLY2N_SPANDBG") || std::getenv("SLY2N_HUDEDGEDBG") || std::getenv("SLY3_HUDPOLYS");
-    const bool fPlain = !s_fDebug && g_gl.renderWidth > 0 && g_gl.renderHeight > 0 && !band2p.f;
+    const bool fPlain = !redraw && !s_fDebug && g_gl.renderWidth > 0 && g_gl.renderHeight > 0 && !band2p.f;
     const glm::vec2 pxThin(640.0f / (float(std::max(g_gl.renderWidth, 1)) * g_display.uiScale.x), 448.0f / (float(std::max(g_gl.renderHeight, 1)) * g_display.uiScale.y));
     for (const SPOLY& poly : elem.apoly)
     {
@@ -423,6 +430,10 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
             for (const VTX& v : av) std::printf(" (%.1f %.1f)", v.pos.x, v.pos.y);
             std::printf("\n");
         }
+        // Most of the lower rail is occupied by the caption tray. The
+        // live text and the two video panels have separate display lists.
+        const bool tray = !av.empty() && av.front().pos.y >= 300.f;
+        const sly3::binocart::Layout art{extra,ink,tray ? 186.f : 104.f,tray ? 212.f : 204.f};
         const size_t n = std::min<size_t>(av.size(), size_t(std::max(cvtxLeft, 0)));
         cvtxLeft -= int(av.size());
         if (poly.primitive != 3) OpenTriBatch();
@@ -442,14 +453,24 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
                     if (fWideEdgesObj && !s_fSeamOff && g_display.uiScale.x < 1.0f &&
                         ((a.pos.x < -2.0f && b.pos.x < -2.0f) || (a.pos.x > 642.0f && b.pos.x > 642.0f)))
                         continue;
-                    m_aline.push_back(a); m_aline.push_back(b); ++cline;
+                    if (redraw) art.line(a,b,[&](const VTX& u, const VTX& v) {
+                        m_aline.push_back(u); m_aline.push_back(v); ++cline;
+                    });
+                    else { m_aline.push_back(a); m_aline.push_back(b); ++cline; }
                 }
-                if (fWideEdgesObj) ExtendEdgeLine(av[i]);
+                if (fWideEdgesObj && !redraw) ExtendEdgeLine(av[i]);
             }
             else if (i >= 2)
             {
                 const VTX& va = poly.primitive == 1 ? av[0] : av[i - 2];
                 if (fClipCanvasObj && FClipTriangleToCanvas(va, av[i - 1], av[i])) continue;
+                if (redraw) {
+                    art.triangle(va,av[i-1],av[i],[&](const VTX& a,const VTX& b,const VTX& d) {
+                        m_atri.push_back(a); m_atri.push_back(b); m_atri.push_back(d);
+                        ++ctri;
+                    });
+                    continue;
+                }
                 m_atri.push_back(va);
                 m_atri.push_back(av[i - 1]);
                 m_atri.push_back(av[i]);
@@ -775,7 +796,7 @@ void CHud::DrawRing(float cx, float cy, float rOuter, float rInner, float u, glm
     if (u <= 0.0f) return;
     if (m_abatch.empty() || m_abatch.back().mode != m_mode || m_fBreakBatch)
         { m_abatch.push_back({m_mode, m_atri.size(), 0, m_aline.size(), 0}); m_fBreakBatch = false; }
-    const float kx = 448.0f / 480.0f;   // (a canvas pixel is 480 / 448 as wide as high)
+    const float kx = 480.0f / 448.0f;   // (a canvas pixel is 448 / 480 as wide as high: 640 x 448 on a 4:3 picture)
     const int cseg = std::max(2, int(std::ceil(64.0f * u)));
     auto pt = [&](float a, float r) { return glm::vec2(cx + std::sin(a) * r * kx, cy - std::cos(a) * r); };
     for (int i = 0; i < cseg; ++i)
@@ -881,6 +902,19 @@ void CHud::FillScreenLine(glm::vec2 a, glm::vec2 b, float w, glm::vec4 rgba, flo
     FillScreenTris(apos, 6, rgba, z);
 }
 
+void CHud::DrawModel(const std::vector<ModelPoint>& triangles)
+{
+    if (triangles.empty() || triangles.size() % 3) return;
+    if (m_abatch.empty() || m_abatch.back().mode != m_mode || m_fBreakBatch)
+    {
+        m_abatch.push_back({m_mode, m_atri.size(), 0, m_aline.size(), 0});
+        m_fBreakBatch = false;
+    }
+    m_atri.reserve(m_atri.size() + triangles.size());
+    for (const auto& v : triangles) m_atri.push_back({v.pos, v.color, v.z});
+    ctri += int(triangles.size()/3);
+}
+
 void CHud::FillScreenTris(const glm::vec2* apos, int cpos, glm::vec4 rgba, float z)
 {
     if (m_abatch.empty() || m_abatch.back().mode != m_mode || m_fBreakBatch)
@@ -905,6 +939,139 @@ void PictureExtent(float& x0, float& x1, float& y0, float& y1)
     x0 = 320.0f * (1.0f + (-1.0f - o.x) / s.x); x1 = 320.0f * (1.0f + (1.0f - o.x) / s.x);
     y0 = 224.0f * (1.0f - (1.0f - o.y) / s.y); y1 = 224.0f * (1.0f - (-1.0f - o.y) / s.y);
 }
+}
+
+namespace
+{
+// Sample a small, tileable density field. The volume is independent of the
+// output resolution. Use a second sample towards the light for self-shadow.
+float LensNoise(glm::vec3 p)
+{
+    static const auto field = [] {
+        std::array<unsigned char,32768> f{};
+        unsigned seed = 0x8ba9d5u;
+        for (auto& sample : f) {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            sample = static_cast<unsigned char>(seed >> 24);
+        }
+        return f;
+    }();
+    const auto cell = glm::ivec3(glm::floor(p));
+    const auto f = glm::smoothstep(glm::vec3(0),glm::vec3(1),glm::fract(p));
+    const auto row = [&](int y,int z) {
+        const unsigned n = (unsigned(y)&31u)*32u + (unsigned(z)&31u)*1024u;
+        return glm::mix(float(field[n+(unsigned(cell.x)&31u)]),
+                        float(field[n+((unsigned(cell.x)+1u)&31u)]),f.x);
+    };
+    const auto slice = [&](int z) { return glm::mix(row(cell.y,z),row(cell.y+1,z),f.y); };
+    return glm::mix(slice(cell.z),slice(cell.z+1),f.z)*(1.f/255.f);
+}
+glm::vec4 LensMist(float x,float y,float t)
+{
+    const float r2 = x*x+y*y;
+    if (r2 < .33f) return glm::vec4(0.f);
+    const float rim = glm::smoothstep(.33f,1.16f,r2);
+    glm::vec3 color(0.f);
+    float trans = 1.f;
+    for (int i=0; i<8 && trans>.025f; ++i) {
+        const float d = .76f+.085f*i;
+        const glm::vec3 p(x*d*4.3f+t*.17f,y*d*4.3f-t*.1f,d*4.5f+t*.06f);
+        const float base = LensNoise(p);
+        const float f = .62f*base + .26f*LensNoise(p*2.35f) + .12f*LensNoise(p*5.2f);
+        const float density = glm::smoothstep(.58f-.27f*rim,.84f-.24f*rim,f)*rim;
+        if (density<=0.f) continue;
+        const float back = LensNoise(p+glm::vec3(-.25f,-.41f,.12f));
+        const float light = std::clamp(.65f+(base-back)*1.4f-.18f*y-.27f*density,0.f,1.f);
+        const glm::vec3 rgb = glm::mix(glm::vec3(61,74,114),glm::vec3(251,249,242),light);
+        const float alpha = trans*density*.56f;
+        color += alpha*rgb;
+        trans -= alpha;
+    }
+    const float a = 1.f-trans;
+    return glm::vec4(color/std::max(.0001f,a),a*123.f);
+}
+} // namespace
+
+void CHud::DrawOptics(unsigned texture, int owner, bool talk, bool mist, float depth)
+{
+    float l,r,t,b;
+    PictureExtent(l,r,t,b);
+    if (!(l < r && t < b) || !(mist || texture)) return;
+    const float w = r-l, h = b-t;
+    // 640x448 logical pixels map to 640x480 square pixels. Never use a
+    // horizontal stretch to fill the sides of an ultrawide view.
+    const float rim = h*(480.0f/448.0f)*(1024.0f/1536.0f);
+    const float side = std::min(rim, w*0.5f);
+    const float time = g_clock.t;
+    const int oldMode = m_mode;
+    m_mode = 0;
+    if (mist)
+    {
+        constexpr int ny=74;
+        const float aspect = w/h*(448.f/480.f);
+        const int nx = std::clamp(int(aspect*ny),88,192);
+        std::array<VTX,193> last{};
+        CloseBatch();
+        m_abatch.push_back({0, m_atri.size(), 0, m_aline.size(), 0});
+        m_fBreakBatch = false;
+        for (int j=0; j<=ny; ++j)
+        {
+            VTX a{}, c{};
+            for (int i=0; i<=nx; ++i)
+            {
+                const float u = float(i)/nx, v = float(j)/ny;
+                const VTX d{{l+w*u,t+h*v}, LensMist((2*u-1)*std::min(aspect,1.86f),2*v-1,time), depth};
+                if (j && i && (a.rgba.a + last[i].rgba.a + c.rgba.a + d.rgba.a) > 0.5f)
+                {
+                    m_atri.insert(m_atri.end(), {a,last[i],c,c,last[i],d});
+                    ctri += 2;
+                }
+                a = last[i];
+                c = last[i] = d;
+            }
+        }
+        CloseBatch();
+        m_fBreakBatch = true;
+        m_mode = oldMode;
+        return;
+    }
+
+    glm::vec3 tint(128);
+    if (owner == 26) tint = {155,94,87};
+    else if (owner == 30) tint = {154,125,87};
+    else if (owner == 31) tint = {156,143,100};
+    else if (owner == 27899) tint = {158,104,151};
+    // Keep a full-width safe centre for the job caption, zoom and icon.
+    // In calls taper before reaching the actor's original video canvas.
+    const float safe = talk ? std::max(34.0f, (w-640)*0.5f + 20) : std::max(76.0f, w*0.5f-160);
+    const float end = std::min(side, safe);
+    const float start = std::max(0.0f, end-std::min(52.0f,end*0.32f));
+    for (int sign : {1,-1})
+    {
+        const float origin = sign > 0 ? l : r;
+        // Straight-alpha PNG, top row first. The frame is a single-level
+        // image independent from the font atlases and the PBR program.
+        CloseBatch();
+        auto& q = m_aquad.emplace_back();
+        q.tex = texture;
+        q.fAlphaTest = true;
+        q.ibatch = m_abatch.size();
+        q.av.reserve(12);
+        m_fBreakBatch = true;
+        const auto edge = [&](float offset, float y, float v, float a) {
+            return VTX{{origin+sign*offset,y},glm::vec4(tint,64.0f*a),depth,{offset/rim,v}};
+        };
+        for (int i=0; i<2; ++i)
+        {
+            const float x0 = i ? start : 0, x1 = i ? end : start;
+            const auto v0 = edge(x0,t,0,1), v1 = edge(x1,t,0,i ? 0 : 1);
+            const auto v2 = edge(x0,b,1,1), v3 = edge(x1,b,1,i ? 0 : 1);
+            q.av.insert(q.av.end(),{v0,v1,v2,v2,v1,v3});
+        }
+    }
+    m_mode = oldMode;
 }
 
 void CHud::Pillarbox(glm::vec4 rgba, float z)

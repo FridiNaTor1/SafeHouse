@@ -7,6 +7,9 @@
 // jumptgt.cpp / jumpledge.cpp implement the targeted-jump and ledge sub-objects. Remaining incomplete paths
 // retain focused warnings at their call sites (including the long-fall recovery test 0x19A098).
 #include "jump.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/player_events.h"
+#endif
 #include "game/guru3.h"
 #include "game/sly3.h"
 #include "outfit3.h"
@@ -100,6 +103,13 @@ glm::vec3 VelActor(ACTOR* pa) { return VelAloPos(pa->palo); }  // vt slot 33
 glm::vec3 PosActor(ACTOR* pa) { return PosAloCenter(pa->palo); }
 float GGravityZ(ACTOR* pa) { SOST* ps = Psost(pa->palo); return ps ? ps->dvGravity.z : 0.0f; }  // (+0xE8 +0x88)
 
+// USA 0x1BADC0 / PAL 0x1BB060. A steep probe can remain in pxpFloor
+// while the actor is wedged. Landing and stuck recovery use the same test.
+bool FJumpFloor(const ACTOR* pa)
+{
+    return pa->pxpFloor && F32(0x3F333333) < pa->pxpFloor->normal.z;
+}
+
 // the custom entry's probe point (+0x218: the base point's world position)
 glm::vec3 PosProbe0(ACTOR* pa)
 {
@@ -140,6 +150,20 @@ LO* PloPartOf(ALO* palo, uint32_t ib)
 }
 ASEG* PPartAseg(ALO* palo, uint32_t ib) { return dynamic_cast<ASEG*>(PloPartOf(palo, ib)); }
 
+// PAL 0x1B7EF0 / 0x1B7F44: the job can supply jump clips at JUMP +0x110
+// and +0x114. These are live Splice references, not static part bindings.
+// In the bamboo fight their events run SCPT 3608 (steering and lift).
+ASEG* PasegScriptJump3(const ALO* palo, int eopid)
+{
+    for (const OPT& opt : palo->aopt)
+        if (opt.eopid == eopid && !opt.aval.empty())
+        {
+            BASIC* clip = opt.aval.front().pbasic;
+            return clip && FBasicLive(clip) ? dynamic_cast<ASEG*>(clip) : nullptr;
+        }
+    return nullptr;
+}
+
 
 // orig: 0x00143D20 (the projected height below the floor in dt: the base's height after dt under gravity; when it is
 // below the floor, the floor probe 0x173610 from the position down to that height (0, h, any slope rejected))
@@ -156,8 +180,7 @@ bool FActorBelowFloorSoon(ACTOR* pa, float dt)
 
 bool FActorFloorSoon(ACTOR* pa, float dt) { return FActorBelowFloorSoon(pa, dt); }
 
-// orig: 0x0019C8D0 (the jump's slot 99: what the actor may do in the air)
-// orig: 0x0019A098 (falling held by contacts: at least 1 s after tPrev (and the stamp, which it sets), no floor contact
+// orig: 0x0019A098 (falling held by contacts: at least 1 s after tPrev (and the stamp, which it sets), no landable floor
 // (+0x208): the actor's contacts' normals (toward the actor: the other end's negated) take up the gravity's direction
 // (-z) as far as they can (the Gram system N_i . N_j w = N_i . down solved by 0x11AD30, w in [0, FLT_MAX]); stuck
 // when what is left of down, down + sum w_i N_i, has z above -0.1)
@@ -170,7 +193,7 @@ bool FActorStuckOnContacts(ACTOR* pa, float tPrev, float* ptStamp)
         if (t - *ptStamp < 1.0f) return false;
         *ptStamp = t;
     }
-    if (pa->pxpFloor) return false;
+    if (FJumpFloor(pa)) return false;  // USA 0x1BAE60 / PAL 0x1BB100
     OXA* poxa = pa->palo && pa->palo->psort ? pa->palo->psort->poxa : nullptr;
     if (!poxa) return false;
     std::vector<glm::vec3> anormal;
@@ -190,6 +213,7 @@ bool FActorStuckOnContacts(ACTOR* pa, float tPrev, float* ptStamp)
     return -0.1f < sum.z;
 }
 
+// orig: 0x0019C8D0 (the jump's slot 99: what the actor may do in the air)
 bool FJumpCanDo(const JUMP* pj, int k)
 {
     const auto fFree = [pj] {
@@ -277,8 +301,16 @@ glm::vec3 VelJumpSupport(const JUMP* pj)
 {
     // A native object can disappear before its departure script clears the reference.
     if (!FBasicLive(pj->ploSupport) || !pj->ploSupport->fInWorld) return glm::vec3(0.0f);
-    ALO* palo = dynamic_cast<ALO*>(pj->ploSupport);
-    return palo ? VelAloPos(palo) * pj->gSupport : glm::vec3(0.0f);
+    if (ALO* palo = dynamic_cast<ALO*>(pj->ploSupport)) return VelAloPos(palo) * pj->gSupport;
+    // The giant's climb triggers are supports in their own right. The LOX virtual
+    // (USA 0x2900F8, PAL 0x290798) samples the velocity at the transformed trigger
+    // origin so both translation and rotation of the reference chain contribute.
+    if (const auto* plox = dynamic_cast<const LOX*>(pj->ploSupport); plox && plox->pxf)
+    {
+        const glm::vec3 pos = XformPos(plox->pxf->matWorld, PosOf(plox->mat));
+        return VelXfPoint(plox->pxf, nullptr, pos) * pj->gSupport;
+    }
+    return glm::vec3(0.0f);
 }
 
 // orig: 0x00196AA8 (the velocity *pv kept off the contacts' walls (normals made horizontal, steeper than 0.7):
@@ -538,6 +570,11 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
             paseg = k == c_jkOutfitChange3 ? PasegOutfitChange3(palo) : PasegOutfitJump3(palo);
             fFixedClip = paseg != nullptr;
         }
+        if (!paseg)
+        {
+            paseg = PasegScriptJump3(palo, 821);
+            fFixedClip = paseg != nullptr;
+        }
         if (paseg) break;
         paseg = pj->apasegJump[pj->n8 >= 0 && pj->n8 < 5 ? pj->n8 : 0];
         if (!paseg) paseg = pj->apasegJump[0];
@@ -545,6 +582,7 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     }
     case 2: case 3:
         if (pj->kind == 14) paseg = pj->pasegLand15C;
+        else if ((paseg = PasegScriptJump3(palo, 822)) != nullptr) fFixedClip = true;
         else if (bentley && pj->n28Sly3 >= 1 && pj->n28Sly3 <= 3)
         {
             // orig3 0x1B7CB0: each of Bentley's boosts has its own clip, kept whatever the stick's direction
@@ -745,14 +783,28 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo, float launchScale)
     }
     glm::vec3 v = VelJumpLaunch(pj, n);
     v.z *= launchScale;  // PAL 0x1B75B8: scale the vertical impulse before adding support motion.
-    v.z += VelJumpSupport(pj).z;
+    const glm::vec3 support = VelJumpSupport(pj);
+    v.z += support.z;
     SetAloVelocityTo(palo, v);  // vt slot 35
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Player launch kinds from VelJumpLaunch. A fall, bounce, recovery,
+    // hover and the in-place outfit change also use SetJumpKind.
+    switch (n)
+    {
+    case 1: case 2: case 3: case 6: case 7: case 9:
+    case 13: case 14: case 15: case 18: case c_jkOutfit3:
+        slyforge::observePlayerEvent(palo, slyforge::PlayerEvents::Jump);
+        break;
+    }
+#endif
     if (static const int s_oid = std::getenv("SLY2N_JUMPPRINT") ? std::atoi(std::getenv("SLY2N_JUMPPRINT")) : 0;
         s_oid && palo && palo->oid == s_oid)
     {
         const glm::vec3 p = PosAloCenter(palo);
         std::printf("jump: oid %d kind %d t %.3f at %.0f %.0f %.0f vel %.0f %.0f %.0f entry %.0f %.0f %.0f\n", s_oid, n,
                     g_clock.t, p.x, p.y, p.z, v.x, v.y, v.z, pa->entryJump.pos.x, pa->entryJump.pos.y, pa->entryJump.pos.z);
+        if (FBasicLive(pj->ploSupport) && pj->ploSupport->fInWorld)
+            std::printf("jump support %d for %d velocity %.2f %.2f %.2f\n", pj->ploSupport->oid, s_oid, support.x, support.y, support.z);
     }
     pa->t131C = g_clock.t;
     if (n != 6) pj->t18 = g_clock.t;
@@ -879,7 +931,7 @@ void UpdateJumpTransitions(JUMP* pj)
 {
     ACTOR* pa = pj->pactor;
     const glm::vec3 v = VelActor(pa);
-    bool fFloor = pa->pxpFloor && F32(0x3F333333) < pa->pxpFloor->normal.z;  // (+0x208's +0x88)
+    const bool fFloor = FJumpFloor(pa);
     for (int iter = 0; iter < 32; ++iter)
     {
         const int s5 = pj->state;
@@ -999,7 +1051,13 @@ void UpdateJumpTransitions(JUMP* pj)
             if (fFloor)
             {
                 if (pj->kind != 14) fSlot88 = true;
-                else StartInteract(pa, 10, nullptr, JTL_Max);  // 0x1928F8 (the kind 14 landing: +0x4C0's kind 10)
+                else
+                {
+#ifdef SLY_RUNTIME_BEHAVIOR
+                    slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Land);
+#endif
+                    StartInteract(pa, 10, nullptr, JTL_Max);  // 0x1928F8 (the kind 14 landing: +0x4C0's kind 10)
+                }
                 break;
             }
             if (!FPcCarm(pa->palo) && FJumpGrabLedge(pj)) break;  // 0x199D48: a ledge (state 17) (PC: not Carmelita)
@@ -1085,6 +1143,10 @@ void UpdateJumpTransitions(JUMP* pj)
             WarnOnce("the jump's state " + std::to_string(pj->state) + " transitions");
             break;
         }
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (fSlot88 && fFloor && pj->kind != 11 && pj->kind != c_jkOutfitChange3)
+            slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Land);
+#endif
         if (fSlot88) SetOwnerJumpState(pa, 0);  // vt slot 88 (0): back on the ground
         if (pj->state == s5 || pj->state == -1) break;
     }

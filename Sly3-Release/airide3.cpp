@@ -13,6 +13,7 @@
 #include "asega.h"
 #include "guard.h"
 #include "lo.h"
+#include "marker.h"
 #include "po.h"
 #include "step.h"
 #include "stepphys.h"
@@ -21,6 +22,7 @@
 #include "update.h"
 #include "vecmat.h"
 #include "game/sly3.h"
+#include "game/guru3.h"
 #include "game/task3.h"
 #include "game/suck3.h"
 #include "jt.h"
@@ -47,7 +49,7 @@ struct RIDE3LINK
 };
 std::unordered_map<const LO*, RIDE3LINK> s_mprider;
 
-constexpr uint32_t BTN3_Triangle = 0x10, BTN3_Cross = 0x40, BTN3_Square = 0x80;
+constexpr uint32_t BTN3_Triangle = 0x10, BTN3_Cross = 0x40, BTN3_Square = 0x80, BTN3_L3 = 0x200;
 
 // orig3 D_00317530: the feet's forward in the heading's frame (aicarm3.cpp's)
 glm::vec3 VecForward()
@@ -214,7 +216,12 @@ LO* PloGuardRider3(GUARD* pg)
         return s_ploRideTest;
     }
     if (s_mprider.empty()) return nullptr;
-    LO* plink = PloRideLink3(pg);
+    return sly3::PloLinkRider3(PloRideLink3(pg));
+}
+
+// Occupancy belongs to the link, even when the carrier is not a guard.
+LO* sly3::PloLinkRider3(LO* plink)
+{
     if (!plink) return nullptr;
     const auto it = s_mprider.find(plink);
     return it == s_mprider.end() ? nullptr : it->second.ploRider;
@@ -367,7 +374,11 @@ void JOBRIDE3::Update()
     GUARD* pg = pguard;
     if (!pg) return;
     PADCTL* ppc = Ppad();
-    // (0x200 (L3 / select): 0x1528E0 on the rider: a line and the camera's reset; not ported)
+    if (ploRider && ppc && ppc->nControl == 1 && g_psw && PloPoCurrent(g_psw) == pg->palo)
+    {
+        // USA 0x1F5D90: the mount owns the pad, but L3 belongs to its rider.
+        if (GrfPadctlTakePressed(ppc, BTN3_L3, 0.0f)) ShowWorldStats(ploRider);
+    }
     int old;
     int cguard = 0;
     do

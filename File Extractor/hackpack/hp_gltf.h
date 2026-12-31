@@ -6,6 +6,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "../../ape-common/image_png.h"
+#include "../../ape-common/level_draw.h"
+#include "hp_havok.h"
 #include "hp_scene.h"
 
 namespace hp {
@@ -37,7 +40,7 @@ inline bool sceneItemParses(const Bytes& d, const CookedChunk& it) {
         }
         if (c.name() == "MTLH") {
             any = true;
-            ok &= Material::parse(&d[c.payloadOffset()], c.payloadSize()).has_value();
+            ok &= MaterialHeader::parse(c.inlinePayload(d)).has_value();
             return;
         }
         const Record r = readHeaderRecord(d, c);
@@ -91,7 +94,7 @@ inline std::string formatStats(const Psarc& p) {
                     const auto m = MeshItem::parse(c.raw, *it);
                     dec = m.has_value();
                     if (m)
-                        for (const auto& s : m->subMeshes) dec = dec && MeshItem::decode(c.raw, s).has_value();
+                        for (const auto& s : m->subMeshes) dec = dec && decodeRawMesh(c.raw, s).has_value();
                 } else if ((t == "HKAF" || t == "HKSF" || t == "HVKF" || t == "SBKF") && it->children.size() == 2) {
                     const auto& dd = it->children[1];
                     const Bytes pl(c.raw.begin() + dd.payloadOffset(), c.raw.begin() + dd.end());
@@ -144,7 +147,7 @@ inline std::string meshReport(const Cooked& c) {
         for (const auto& s : m->subMeshes) {
             ++subs;
             ++layouts[(s.medg ? "edge " : "plain ") + s.header.layoutText()];
-            const auto g = MeshItem::decode(d, s);
+            const auto g = decodeRawMesh(d, s);
             if (s.medg) {
                 ++edge;
                 if (g) ++edgeOk;
@@ -312,7 +315,7 @@ inline std::string skinReport(const Cooked& c, const std::string& geomName) {
     double ext = 0;
     size_t verts = 0, outOfRange = 0;
     for (const auto& s : item->subMeshes) {
-        const auto geo = MeshItem::decode(c.raw, s);
+        const auto geo = decodeRawMesh(c.raw, s);
         if (!geo || geo->weights.empty()) continue;
         for (size_t i = 0; i < geo->pos.size(); ++i) {
             const auto& w = geo->weights[i];
@@ -342,243 +345,18 @@ inline std::string skinReport(const Cooked& c, const std::string& geomName) {
 }
 
 // ---------------------------------------------------------------- textures -> RGBA8 (level 0, face 0)
-struct Image {
-    uint32_t w = 0, h = 0;
-    std::vector<uint8_t> rgba;
-};
-inline void dxtColorBlock(const uint8_t* b, uint8_t out[16][4], bool dxt1) {
-    const uint16_t c0 = le16(b), c1 = le16(b + 2);
-    uint8_t pal[4][4];
-    auto expand = [](uint16_t c, uint8_t* o) {
-        o[0] = uint8_t((c >> 11 & 31) * 255 / 31), o[1] = uint8_t((c >> 5 & 63) * 255 / 63), o[2] = uint8_t((c & 31) * 255 / 31), o[3] = 255;
-    };
-    expand(c0, pal[0]), expand(c1, pal[1]);
-    for (int k = 0; k < 3; ++k) {
-        if (!dxt1 || c0 > c1) pal[2][k] = uint8_t((2 * pal[0][k] + pal[1][k]) / 3), pal[3][k] = uint8_t((pal[0][k] + 2 * pal[1][k]) / 3);
-        else pal[2][k] = uint8_t((pal[0][k] + pal[1][k]) / 2), pal[3][k] = 0;
-    }
-    pal[2][3] = 255, pal[3][3] = (dxt1 && c0 <= c1) ? 0 : 255;
-    const uint32_t bits = le32(b + 4);
-    for (int i = 0; i < 16; ++i) std::memcpy(out[i], pal[bits >> (2 * i) & 3], 4);
-}
-// One level (w x h) of a texture to RGBA8. src: the level's first byte, avail: the bytes from there. installed: the
-// level is in its HTEX form (htexConverted: linear rows, little-endian pixels), else as the GTF stores it (swizzled
-// power-of-two levels, big-endian pixels). DXT blocks are the same in both.
-inline std::optional<Image> decodeTextureLevel(const uint8_t* src, size_t avail, const GtfTexture& t, uint32_t w, uint32_t h, bool installed) {
-    Image im;
-    im.w = w, im.h = h;
-    if (!im.w || !im.h) return std::nullopt;
-    im.rgba.assign(size_t(im.w) * im.h * 4, 255);
-    if (t.dxt()) {
-        const int bs = t.base() == 0x86 ? 8 : 16;
-        const uint32_t bw = (im.w + 3) / 4, bh = (im.h + 3) / 4;
-        if (size_t(bw) * bh * size_t(bs) > avail) return std::nullopt;
-        for (uint32_t by = 0; by < bh; ++by)
-            for (uint32_t bx = 0; bx < bw; ++bx) {
-                const uint8_t* b = src + (size_t(by) * bw + bx) * size_t(bs);
-                uint8_t px[16][4];
-                dxtColorBlock(b + (bs == 16 ? 8 : 0), px, bs == 8);
-                if (t.base() == 0x87)
-                    for (int i = 0; i < 16; ++i) px[i][3] = uint8_t(((b[i / 2] >> (4 * (i & 1))) & 15) * 17);
-                else if (t.base() == 0x88) {
-                    uint8_t a[8] = {b[0], b[1]};
-                    if (a[0] > a[1])
-                        for (int k = 1; k < 7; ++k) a[k + 1] = uint8_t(((7 - k) * a[0] + k * a[1]) / 7);
-                    else {
-                        for (int k = 1; k < 5; ++k) a[k + 1] = uint8_t(((5 - k) * a[0] + k * a[1]) / 5);
-                        a[6] = 0, a[7] = 255;
-                    }
-                    uint64_t bits = 0;
-                    for (int k = 0; k < 6; ++k) bits |= uint64_t(b[2 + k]) << (8 * k);
-                    for (int i = 0; i < 16; ++i) px[i][3] = a[bits >> (3 * i) & 7];
-                }
-                for (int i = 0; i < 16; ++i) {
-                    const uint32_t x = bx * 4 + uint32_t(i & 3), y = by * 4 + uint32_t(i >> 2);
-                    if (x < im.w && y < im.h) std::memcpy(&im.rgba[(size_t(y) * im.w + x) * 4], px[i], 4);
-                }
-            }
-        return im;
-    }
-    const int bpp = t.bytesPerPixel();
-    if (!bpp || size_t(im.w) * im.h * size_t(bpp) > avail) return std::nullopt;
-    std::vector<uint8_t> lin(size_t(im.w) * im.h * size_t(bpp));
-    const bool pow2 = !(im.w & (im.w - 1)) && !(im.h & (im.h - 1));
-    const bool le = installed && htexConverted(t);   // (HTEX: linear rows already, pixels little-endian)
-    if (t.linear() || !pow2 || le) {
-        const size_t pitch = t.linear() && t.pitch ? t.pitch : size_t(im.w) * size_t(bpp);
-        for (uint32_t y = 0; y < im.h; ++y)
-            if (size_t(y) * pitch + size_t(im.w) * size_t(bpp) <= avail) std::memcpy(&lin[size_t(y) * im.w * size_t(bpp)], src + size_t(y) * pitch, size_t(im.w) * size_t(bpp));
-    } else
-        deswizzle(src, lin.data(), im.w, im.h, bpp);
-    if (le)   // (back to the GTF's byte order: one pixel word reversed)
-        for (size_t p = 0; p + size_t(bpp) <= lin.size(); p += size_t(bpp)) std::reverse(lin.data() + p, lin.data() + p + bpp);
-    for (size_t i = 0; i < size_t(im.w) * im.h; ++i) {
-        uint8_t* o = &im.rgba[i * 4];
-        const uint8_t* p = &lin[i * size_t(bpp)];
-        switch (t.base()) {
-            case 0x81: o[0] = o[1] = o[2] = p[0]; break;
-            case 0x85: o[0] = p[1], o[1] = p[2], o[2] = p[3], o[3] = p[0]; break;
-            case 0x8B: o[0] = p[1], o[1] = p[0], o[2] = 0; break;
-            default: {
-                const uint16_t v = be16(p);
-                if (t.base() == 0x84) o[0] = uint8_t((v >> 11 & 31) * 255 / 31), o[1] = uint8_t((v >> 5 & 63) * 255 / 63), o[2] = uint8_t((v & 31) * 255 / 31);
-                else if (t.base() == 0x83) o[3] = uint8_t((v >> 12) * 17), o[0] = uint8_t((v >> 8 & 15) * 17), o[1] = uint8_t((v >> 4 & 15) * 17), o[2] = uint8_t((v & 15) * 17);
-                else o[3] = (v & 0x8000) ? 255 : 0, o[0] = uint8_t((v >> 10 & 31) * 255 / 31), o[1] = uint8_t((v >> 5 & 31) * 255 / 31), o[2] = uint8_t((v & 31) * 255 / 31);
-            }
-        }
-    }
-    return im;
-}
-inline std::optional<Image> decodeGtfTexture(const uint8_t* g, size_t n, const GtfTexture& t) {
-    if (t.dataOffset >= n) return std::nullopt;
-    return decodeTextureLevel(g + t.dataOffset, n - t.dataOffset, t, t.width, t.height, false);
-}
 inline std::optional<Image> decodeTexture(const Bytes& d, const TextureRef& t) {
     if (!t.tgtf || t.tgtf->external) return std::nullopt;
-    const uint8_t* g = &d[t.tgtf->payloadOffset()];
-    size_t n = t.tgtf->payloadSize();
-    const bool installed = t.tgtf->codec == 2;   // (HTEX: the GTF after its 16-byte header)
-    if (installed) {
-        if (n < 16) return std::nullopt;
-        g += 16, n -= 16;
-    }
-    const auto gtf = Gtf::parse(g, n);
+    const auto payload = std::span(d).subspan(t.tgtf->payloadOffset(), t.tgtf->payloadSize());
+    const bool installed = t.tgtf->codec == 2;
+    const auto gtfBytes = installed ? unwrapHtex(payload) : payload;
+    const auto gtf = Gtf::parse(gtfBytes.data(), gtfBytes.size());
     if (!gtf || gtf->textures.empty()) return std::nullopt;
     const GtfTexture& tx = gtf->textures[0];
-    if (tx.dataOffset >= n) return std::nullopt;
-    return decodeTextureLevel(g + tx.dataOffset, n - tx.dataOffset, tx, tx.width, tx.height, installed);
+    if (tx.dataOffset >= gtfBytes.size()) return std::nullopt;
+    const auto level = gtfBytes.subspan(tx.dataOffset);
+    return decodeTextureLevel(level.data(), level.size(), tx, tx.width, tx.height, installed);
 }
-
-// ---------------------------------------------------------------- PNG (stored deflate: no compressor needed)
-inline uint32_t crc32(const uint8_t* p, size_t n, uint32_t c = 0) {
-    static const auto table = [] {
-        std::array<uint32_t, 256> t{};
-        for (uint32_t i = 0; i < 256; ++i) {
-            uint32_t v = i;
-            for (int k = 0; k < 8; ++k) v = (v & 1) ? 0xEDB88320u ^ (v >> 1) : v >> 1;
-            t[i] = v;
-        }
-        return t;
-    }();
-    c = ~c;
-    for (size_t i = 0; i < n; ++i) c = table[(c ^ p[i]) & 0xFF] ^ (c >> 8);
-    return ~c;
-}
-inline Bytes encodePng(const Image& im) {
-    Bytes raw;
-    raw.reserve(size_t(im.h) * (size_t(im.w) * 4 + 1));
-    for (uint32_t y = 0; y < im.h; ++y) {
-        raw.push_back(0);
-        raw.insert(raw.end(), im.rgba.begin() + long(size_t(y) * im.w * 4), im.rgba.begin() + long(size_t(y + 1) * im.w * 4));
-    }
-    Bytes z{0x78, 0x01};
-    for (size_t o = 0; o < raw.size() || o == 0;) {
-        const size_t k = std::min<size_t>(65535, raw.size() - o);
-        z.push_back(o + k == raw.size() ? 1 : 0), z.push_back(uint8_t(k)), z.push_back(uint8_t(k >> 8)), z.push_back(uint8_t(~k)), z.push_back(uint8_t(~k >> 8));
-        z.insert(z.end(), raw.begin() + long(o), raw.begin() + long(o + k));
-        o += k;
-        if (!k) break;
-    }
-    uint32_t a = 1, b = 0;
-    for (uint8_t c : raw) a = (a + c) % 65521, b = (b + a) % 65521;
-    for (int i = 3; i >= 0; --i) z.push_back(uint8_t((b << 16 | a) >> (8 * i)));
-    Bytes png{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
-    auto chunk = [&](const char* tag, const Bytes& data) {
-        for (int i = 3; i >= 0; --i) png.push_back(uint8_t(data.size() >> (8 * i)));
-        const size_t at = png.size();
-        png.insert(png.end(), tag, tag + 4);
-        png.insert(png.end(), data.begin(), data.end());
-        const uint32_t c = crc32(&png[at], png.size() - at);
-        for (int i = 3; i >= 0; --i) png.push_back(uint8_t(c >> (8 * i)));
-    };
-    Bytes ihdr;
-    for (uint32_t v : {im.w, im.h})
-        for (int i = 3; i >= 0; --i) ihdr.push_back(uint8_t(v >> (8 * i)));
-    ihdr.insert(ihdr.end(), {8, 6, 0, 0, 0});
-    chunk("IHDR", ihdr), chunk("IDAT", z), chunk("IEND", {});
-    return png;
-}
-
-// ---------------------------------------------------------------- the level, ready to draw
-// What both the glTF export and the preview use: decoded meshes per geometry definition (LOD 0), materials,
-// textures, and the drawable instances with their world transforms.
-struct LevelDraw {
-    struct Prim {
-        MeshGeometry geo;
-        const Material* material = nullptr;
-        bool shadow = false;  // shadow-volume geometry (SlyShadowMap family, or position-only Edge segments)
-    };
-    struct Model {
-        std::vector<Prim> prims;
-        const GeomDef* def = nullptr;
-    };
-    Level level;
-    std::map<uint32_t, Model> models;  // by GeomDef name hash
-    struct Item {
-        int instance;
-        Transform world;
-        uint32_t geom;
-    };
-    std::vector<Item> items;
-    size_t decodeFailures = 0;
-    // one GeomDef's LOD 0 sub-meshes, decoded (decode false: none; the caller reads them: agl, from the install)
-    static Model buildModel(const Cooked& c, const Level& L, const GeomDef& g, size_t& decodeFailures, bool decode = true) {
-        Model m;
-        m.def = &g;
-        if (decode && !g.lods.empty())
-            if (auto mi = L.meshes.find(g.lods[0].first); mi != L.meshes.end())
-                if (auto item = MeshItem::parse(c.raw, *mi->second))
-                    for (const auto& s : item->subMeshes) {
-                        auto geo = MeshItem::decode(c.raw, s);
-                        if (!geo) {
-                            ++decodeFailures;
-                            continue;
-                        }
-                        Prim p;
-                        p.geo = std::move(*geo);
-                        if (auto mt = L.materials.find(s.header.materialHash); mt != L.materials.end()) p.material = &mt->second;
-                        p.shadow = (p.material && std::string(p.material->familyName()) == "SlyShadowMap") || (s.medg && p.geo.uv[0].empty() && p.geo.nrm.empty());
-                        m.prims.push_back(std::move(p));
-                    }
-        return m;
-    }
-    // the models the level's mesh particle emitters emit (EMPH emitObjType 1: emitObjHash = a GeomDef's LOD 0 mesh),
-    // which no instance places
-    void addEmittedModels(const Cooked& c, bool decode = true) {
-        for (const auto& [h, recs] : level.emitterParams)
-            for (const Record& r : recs)
-                if (r.tag == "EMPH" && r.u("emitObjType") == 1)
-                    for (const auto& [gh, g] : level.geoms)
-                        if (!g.lods.empty() && g.lods[0].first == r.u("emitObjHash") && !models.count(gh)) models[gh] = buildModel(c, level, g, decodeFailures, decode);
-    }
-    // includeEntityOwned: also the instances entities own (prefabs, menus); onlyGeom: just this geometry definition
-    // (by name), once, at the origin
-    // decode false: the models and items only (prims empty; the caller reads the meshes itself: agl, from the install)
-    static LevelDraw build(const Cooked& c, bool includeEntityOwned, const std::string& onlyGeom = {}, bool decode = true) {
-        LevelDraw D;
-        D.level = c.sceneTable.empty() ? Level::load(c) : Level::fromTable(c, c.sceneTable);
-        const Level& L = D.level;
-        Instance single;
-        if (!onlyGeom.empty()) {
-            single.kind = "GINS", single.defHash = xmbHash(onlyGeom), single.name = onlyGeom;
-            if (!L.geoms.count(single.defHash)) throw std::runtime_error("no geometry definition " + onlyGeom);
-            D.level.instances.push_back(single);
-        }
-        for (int i = 0; i < int(L.instances.size()); ++i) {
-            const Instance& in = L.instances[size_t(i)];
-            if (!onlyGeom.empty() && i + 1 != int(L.instances.size())) continue;
-            if (in.kind != "GINS" || !L.geoms.count(in.defHash)) continue;
-            if (!includeEntityOwned && Level::entityOwned(in)) continue;
-            bool ownedAncestor = false;
-            for (int p = in.parent; p >= 0; p = L.instances[size_t(p)].parent)
-                if (!includeEntityOwned && Level::entityOwned(L.instances[size_t(p)])) ownedAncestor = true;
-            if (ownedAncestor) continue;
-            if (!D.models.count(in.defHash)) D.models[in.defHash] = buildModel(c, L, L.geoms.at(in.defHash), D.decodeFailures, decode);
-            D.items.push_back({i, L.world(in), in.defHash});
-        }
-        return D;
-    }
-};
 
 // ---------------------------------------------------------------- glTF 2.0
 inline std::array<float, 12> affineInverse(const Transform& t) {  // 3x3 inverse + translation, as columns x y z p

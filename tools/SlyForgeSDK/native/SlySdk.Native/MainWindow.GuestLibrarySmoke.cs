@@ -126,7 +126,7 @@ public partial class MainWindow
         library.UpdateLayout();
         var view = library.Surface;
         foreach (var button in new[] { library.Add, library.Choose, library.Refresh, library.Install, library.Back,
-            library.Grant, library.Disable, library.Rollback, library.Launch, library.Done }.Where(button => button.IsVisible))
+            library.Grant, library.Disable, library.Rollback, library.Solo, library.Launch, library.Done }.Where(button => button.IsVisible))
         {
             var bounds = button.TransformToAncestor(view).TransformBounds(new Rect(button.RenderSize));
             var border = (Border)VisualTreeHelper.GetChild(button, 0);

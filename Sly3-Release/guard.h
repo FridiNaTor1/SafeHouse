@@ -427,5 +427,5 @@ void ApplyGuardScale3(GUARD* pg, float g);
 void ApplyGuardScaleOption3(GUARD* pg);
 int NGuardHealthOption3(const LO* plo);  // Sly 3 EOPID 937 (the health maximum) as loaded / bound; 0: none
 void ResetGuardsAtStart(SW* psw);
-void SendStartEvents3(SW* psw);   // orig3 0x1FC458: the start event 17 to the other objects
+void SendStartEvents3(SW* psw, bool restart = false);   // orig3 0x1FC458: the start event 17 to the other objects
 

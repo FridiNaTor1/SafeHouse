@@ -81,7 +81,7 @@ inline int nativeCheck(const fs::path& root) {
         if (h->skel) {
             ++k.skels;
             const auto ns = hkn::readSkeleton(stored.data(), stored.size());
-            const auto all = doc.all("hkaSkeleton");
+            const auto all = doc.all("hkaSkeleton", hk::hackpackClassLayout());
             bool ok = ns && !all.empty();
             if (ok) {
                 const hk::Skeleton s = hk::readSkeleton(*all.front());
@@ -195,7 +195,7 @@ inline int hackpackDump(const std::vector<std::string>& in) {
     if (const int r = mediaDump(args); r >= 0) return r;  // Havok / audio (hp_media_dump.h)
     if (cmd == "xmb" && fs::is_regular_file(arg(1)) && arg(2).empty()) {
         const Bytes b = readFile(arg(1));
-        std::cout << xmbToText(XmbDoc::parse(b), XmbNames::builtIn());
+        std::cout << xmbToText(XmbDoc::parse(b), hackpackXmbNames());
         return 0;
     }
     if (cmd == "pkg-list") {
@@ -248,7 +248,7 @@ inline int hackpackDump(const std::vector<std::string>& in) {
     if (cmd == "render" && fs::is_regular_file(arg(1)) && args.size() == 3) return render(Cooked::parse(readFile(arg(1))), arg(2));
     if ((cmd == "scene" || cmd == "meshes") && fs::is_regular_file(arg(1)) && arg(2).empty()) {
         const Cooked c = Cooked::parse(readFile(arg(1)));
-        std::cout << (cmd == "scene" ? sceneText(c, XmbNames::builtIn()) : meshReport(c));
+        std::cout << (cmd == "scene" ? sceneText(c, hackpackXmbNames()) : meshReport(c));
         return 0;
     }
     DumpArchive a = openArchive(arg(1), keyFile, rap);
@@ -302,11 +302,11 @@ inline int hackpackDump(const std::vector<std::string>& in) {
         return 0;
     }
     if (cmd == "xmb") {
-        std::cout << xmbToText(XmbDoc::parse(p.read(need(arg(2)))), XmbNames::builtIn());
+        std::cout << xmbToText(XmbDoc::parse(p.read(need(arg(2)))), hackpackXmbNames());
         return 0;
     }
     if (cmd == "str") {
-        XmbNames names = XmbNames::builtIn();  // (string keys use the same hash as XMB names)
+        XmbNames names = hackpackXmbNames();  // (string keys use the same hash as XMB names)
         if (a.source) addElfStrings(names, a.source->elf);
         const auto t = StringTable::parse(p.read(need(arg(2))));
         if (!t) throw std::runtime_error("Not a string table: " + arg(2));
@@ -318,7 +318,7 @@ inline int hackpackDump(const std::vector<std::string>& in) {
         return 0;
     }
     if (cmd == "xmb-all" || cmd == "names") {
-        XmbNames names = XmbNames::builtIn();
+        XmbNames names = hackpackXmbNames();
         if (a.source) addElfStrings(names, a.source->elf);
         std::map<uint32_t, std::pair<size_t, bool>> unresolved;
         size_t files = 0, failed = 0, total = 0;
@@ -375,7 +375,7 @@ inline int hackpackDump(const std::vector<std::string>& in) {
         return 0;
     }
     if (cmd == "scene" || cmd == "meshes") {
-        XmbNames names = XmbNames::builtIn();
+        XmbNames names = hackpackXmbNames();
         if (a.source) addElfStrings(names, a.source->elf);
         const Cooked c = Cooked::parse(p.read(need(arg(2))));
         std::cout << (cmd == "scene" ? sceneText(c, names) : meshReport(c));

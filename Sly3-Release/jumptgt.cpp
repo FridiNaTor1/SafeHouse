@@ -342,6 +342,21 @@ float GScorePipeS(ACTOR* pa, LO* ppipe, float s)
                   &gResult);
     return gResult;
 }
+
+constexpr float pipeRange = 1000.0f;
+
+// Steering costs only measure horizontal effort. Keep reachable overhead
+// pipes in a separate ranking when the ordinary choice is a long drop.
+// A later ledge, wall or hook must still beat the original winning score.
+constexpr bool BetterHookPipe(float score, float bestPipe, float verticalGap, bool inFront)
+{
+    return inFront && verticalGap > pipeRange && score < bestPipe;
+}
+
+static_assert(!BetterHookPipe(1850, 2750, 1000, true));
+static_assert(!BetterHookPipe(1850, 2750, 1200, false));
+static_assert(BetterHookPipe(1850, 2750, 1200, true));
+static_assert(!BetterHookPipe(2750, 1850, 1200, true));
 }  // namespace
 
 // orig: 0x0019B110
@@ -352,11 +367,11 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
     float g27 = 0.0f, g26 = 0.0f;  // (+0x10 / +0x14 at the end)
     const glm::vec3 pos = PosActorJ(pa);   // sp+0x10
     const glm::vec3 vel = VelActorJ(pa);   // sp+0x20 (vt slot 33)
-    (void)vel;  // (the ledges use it)
     const uint32_t grfMask = static_cast<uint32_t>(pa->n1000);  // s6 (+0x1000)
     float gBest = ploPrev ? -FLT_MAX : FLT_MAX;  // f23
     const glm::vec3 vLaunch = VelJumpLaunch(pj, 4);  // sp+0x80
     (void)vLaunch;
+    bool fromHook = false;
     float tBest = 0.0f;   // f24
     int stBest = -1;      // s5
     LO* ploBest = nullptr;  // s4
@@ -467,6 +482,7 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
         // Their descriptor supplies the player mask and maximum drop. Kind 3 constrains the fit to the wall's front.
         for (LO* phook : AploJtList(psw, JTL_Jump2))
         {
+            if (phook == pj->ploLeft) fromHook = true;
             if (ploPrev && phook != ploPrev) continue;
             const bool fWallHook = NHookKind(phook) == 3;
             const JTDESC d = JtDescOf(phook, JTL_Jump2);
@@ -589,6 +605,12 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
                 tBest = t;
             }
         }
+    struct HookPipe
+    {
+        LO* pipe = nullptr;
+        glm::vec3 end{0.0f}, velocity{0.0f};
+        float score = FLT_MAX, time = 0.0f, distance = 0.0f;
+    } upper;
     // the pipes (0x3E13C0): the nearest point; not more than +0x198 below the actor, within 1000; the best distance
     // on the pipe (0x19ABF0 over [50, length - 50] from it in steps of 100); the score under 2500 (+1250); the jump's
     // time to that point (0x19ABB8: [0.25, 3] from 0.5 in steps of 0.25), its path clear (0x19AE00)
@@ -604,7 +626,7 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
         if (ppipe != ploPrev)
         {
             if (d.height < pos.z - posNear.z) continue;
-            if (1000.0f < Len(posNear - pos)) continue;
+            if (pipeRange < Len(posNear - pos)) continue;
         }
         const float len = SLengthCrv(pcrv);
         float sBest = 0.0f, gScore = 0.0f;
@@ -613,7 +635,7 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
         {
             if (!(gScore < 2500.0f)) continue;
             gScore = GTargetScore(pj, ppipe, gScore, 1250.0f);
-            if (gBest <= gScore) continue;
+            if (gBest <= gScore && (ploPrev || !fromHook || stBest != 9 || upper.score <= gScore)) continue;
         }
         glm::vec3 posPipe(0.0f);
         EvalCrvS(pcrv, sBest, &posPipe, nullptr);
@@ -627,13 +649,27 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
                         posPipe.y, posPipe.z, local.x, local.y, local.z, PosActorJ(pa).x, PosActorJ(pa).y, PosActorJ(pa).z, VelActorJ(pa).x,
                         VelActorJ(pa).y, VelActorJ(pa).z);
         if (ppipe != ploPrev && FJumpPathBlocked(pa, t, pos, VelActorJ(pa), posT, velT, &posPipe)) continue;
-        stBest = 15;
-        ploBest = ppipe;
-        posEnd = posT + glm::vec3(pa->vecBase);
-        velEnd = velT;
-        gBest = std::min(gScore, gBest);
-        tBest = t;
-        g26 = sBest;
+        const glm::vec3 end = posT + glm::vec3(pa->vecBase);
+        if (!ploPrev && gBest <= gScore)
+        {
+            // Use the fitted grip rather than a different, closer bend on the curve.
+            const glm::vec2 approach = glm::vec2(posPipe - pos);
+            const bool inFront = glm::dot(approach, glm::vec2(vel)) > 0.0f ||
+                                 glm::dot(approach, approach) <= pa->g1020 * pa->g1020;
+            const float gap = std::min(pos.z, posT.z) - (posEnd.z - pa->vecBase.z);
+            if (!BetterHookPipe(gScore, upper.score, gap, inFront)) continue;
+            upper = {ppipe, end, velT, gScore, t, sBest};
+        }
+        else
+        {
+            stBest = 15;
+            ploBest = ppipe;
+            posEnd = end;
+            velEnd = velT;
+            gBest = std::min(gBest, gScore);
+            tBest = t;
+            g26 = sBest;
+        }
         if (FPrint())
             std::printf("jumptgt: pipe %d s %.1f (near %.1f) score %.2f t %.3f end %.1f %.1f %.1f\n", ppipe->oid, sBest, sNear, gScore, t,
                         posT.x, posT.y, posT.z);
@@ -793,6 +829,19 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
             gBest = std::min(gBest, sc);
             tBest = t;
         }
+    if (stBest == 9 && upper.pipe)
+    {
+        if (FPrint())
+            std::printf("jumptgt: hook transfer to pipe %d above spire %d (drop %.1f)\n",
+                        upper.pipe->oid, ploBest->oid, pos.z - (posEnd.z - pa->vecBase.z));
+        stBest = 15;
+        ploBest = upper.pipe;
+        posEnd = upper.end;
+        velEnd = upper.velocity;
+        gBest = upper.score;
+        tBest = upper.time;
+        g26 = upper.distance;
+    }
     if (stBest == -1) return;
     // the record (+0x58) driven to the end by the time: +0xA8, +0xC0 (less +0x240), +0xD0; then the jump's state
     if (XF* pxf = PxfPos(pa->palo))
@@ -846,7 +895,7 @@ void ArriveJumpTarget(JUMP* pj)
             else SetSlyState(p, jts::Hang, jts::SubSwingStill);
         }
         break;
-    case c_jsRideLink: sly3::ArriveRideLink3(pj->ploC); break;   // orig3 0x1BD520 case 17
+    case c_jsRideLink: sly3::ArriveRideLink3(pa, pj->ploC); break;   // orig3 0x1BD520 case 17
     case 18:
         // orig3 0x1BD520 case 19: Bentley held by Murray (0x13E510(D_0036B250, 0xA); native 0x135248(8) -> 0x136530),
         // anyone else Sly on Murray (0x1ADDD0(D_00370AC0, 0x14, -1))

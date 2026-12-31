@@ -97,11 +97,11 @@ public partial class HudDesignerWindow
             {
                 case HudKind.Rectangle:
                 case HudKind.Bar:
-                    var width=item.Kind==HudKind.Bar?item.Width*item.Value/100d:item.Width;
+                    var width=item.Kind==HudKind.Bar?item.Width*DisplayValue(item)/100d:item.Width;
                     Place(new Rectangle{ Fill=ink },item.X,item.Y,width,item.Height);
                     break;
                 case HudKind.Label:
-                    var text=new TextBlock{Text=HudLayout.PreviewLabel(item.Text),Foreground=ink,FontSize=item.Height*.9,FontWeight=FontWeights.SemiBold};
+                    var text=new TextBlock{Text=DisplayLabel(item.Text),Foreground=ink,FontSize=item.Height*.9,FontWeight=FontWeights.SemiBold};
                     var line=new Viewbox {Child=text,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,
                         HorizontalAlignment=HorizontalAlignment.Left, VerticalAlignment=VerticalAlignment.Center};
                     Place(new Border{Child=line},item.X,item.Y,item.Width,item.Height);

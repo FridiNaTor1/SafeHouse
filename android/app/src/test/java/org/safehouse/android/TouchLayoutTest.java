@@ -315,4 +315,29 @@ public class TouchLayoutTest {
         l.resetCustomization(); l.layout(2400, 1080, 0, 0, 0, 0);
         assertEquals(phone().x[TouchLayout.FACE], l.x[TouchLayout.FACE], EPSILON);
     }
+
+    @Test public void aFingerBesideThePageButtonsIsThePages() {
+        TouchLayout l = phone();
+        l.setContext(TouchLayout.CONTEXT_PAGE);
+        assertTrue(l.visible(TouchLayout.DPAD)); assertTrue(l.visible(TouchLayout.FACE));
+        assertFalse(l.visible(TouchLayout.STICK)); assertFalse(l.visible(TouchLayout.PAGE));
+        tap(l, l.dpadX(2), l.dpadY(2));
+        assertTrue(buttons[TouchLayout.DOWN]); assertFalse(l.held(TouchLayout.PAGE));
+        l.cancelAll();
+        for (float at : new float[] {.4f, .6f}) { // the stick's half and the camera's
+            assertEquals(TouchLayout.PAGE, l.down(1, l.width * at, l.height * .6f));
+            l.move(1, l.width * at + 40, l.height * .3f);
+            l.compute(axes, buttons);
+            assertEquals(l.width * at + 40, l.pointerX(TouchLayout.PAGE), EPSILON);
+            assertEquals(l.height * .3f, l.pointerY(TouchLayout.PAGE), EPSILON);
+            for (int a = 0; a < 4; a++) assertEquals(0, axes[a], EPSILON);
+            for (boolean button : buttons) assertFalse(button);
+            assertTrue(l.down(2, l.width * .5f, l.height * .5f) != TouchLayout.PAGE);
+            l.up(2); assertTrue(l.held(TouchLayout.PAGE));
+            l.up(1); assertFalse(l.held(TouchLayout.PAGE));
+        }
+        tap(l, l.width * .5f, l.height * .5f);
+        l.setContext(TouchLayout.CONTEXT_MENU);
+        assertFalse(l.held(TouchLayout.PAGE));
+    }
 }

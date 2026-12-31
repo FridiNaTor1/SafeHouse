@@ -1,20 +1,17 @@
 #pragma once
 
-// PC addition, not in the original game (debug menu only): the RC chopper
-// of Episode 2's RC Bombing Run (world 8) and Episode 6's Aerial Assault, playable in any world.
-//
-// The retail chopper (PO 50723, cid 0x32) is flown by its world's splice (block 49605: option 810 its pad, 187 its
-// velocity, 36 its heading; Square fires the forward gun (proxy 50747 -> shot 50749, speed option 1378), Cross drops a
-// bomb (proxy 50744 -> bomb 50746)). Here a live copy of it (and of its shot and bomb) is put into the running world,
-// takes the pad and the camera (slot 79, as the character switch), and is flown by native code with the game's own
-// physics (its collisions with the level); its shots and bombs are the game's projectiles (their blast hits guards and
-// breakables through the projectiles' own contact messages). Switching back gives the pad back to the player, who
-// stood where it was, and takes the copies out of the world. Nothing here writes the save or the progress.
+// Fly a clone of the local Sly 3 helicopter. Its own mission copy, grappling
+// script, pad bindings and job state remain under the level's control.
 
 struct SW;
 struct LO;
 
+// Existing input, compatibility tests and flat VR view use this legacy id.
+// Never bind the donor id here, as that would break story grapple controls.
 inline constexpr int kRcChopperOid = 50723;
+inline constexpr int kDebugChopperWorld = 15;  // h_ext
+inline constexpr int kDebugChopperUsa = 68717;
+inline constexpr int kDebugChopperBody = 38010;
 
 bool FPcRcActive();                       // flying (or waiting for the chopper's file)
 bool FPcRcPending();                      // waiting for the chopper's file

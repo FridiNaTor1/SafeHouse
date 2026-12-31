@@ -2,6 +2,8 @@
 // functions (the world transition 0x210990, the task start 0x1651D8, the players' enable vt slot 79, the actors'
 // teleport slot 38, F9's job end, F6 / F7) and never write the save themselves except where marked "[save]".
 #include "debugmenu.h"
+#include "coop.h"
+#include "../platform/coop_menu.h"
 #include "cheat.h"
 #include "debugphys.h"
 #include "debugvis.h"
@@ -52,6 +54,7 @@
 #include "../platform/controller_family.h"
 #include "../platform/debug_freeze.h"
 #include "../platform/debug_menu.h"
+#include "../platform/touch_panel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -77,13 +80,17 @@ namespace
 {
 // ------------------------------------------------------------ state
 enum PAGEK { PK_Root, PK_Cheats, PK_Episodes, PK_Worlds, PK_Character, PK_Teleport, PK_Jobs, PK_JobList, PK_Player, PK_Speed, PK_Display,
-             PK_FreeCam, PK_Overlays, PK_Extras, PK_ExtrasChars, PK_ExtrasSly, PK_ExtrasCarm, PK_ExtrasGuardEps, PK_ExtrasGuards, PK_ExtrasBosses };
+             PK_FreeCam, PK_Overlays, PK_Extras, PK_ExtrasChars, PK_ExtrasSly, PK_ExtrasCarm, PK_ExtrasGuardEps, PK_ExtrasGuards, PK_ExtrasBosses,
+             PK_Coop };
 // (the pages, the rows, the navigation and the status line: platform/debug_menu.h, shared with Sly 1's menu)
 using PAGE = cane::debugmenu::Page;   // (kind: PAGEK)
 using ITEM = cane::debugmenu::Item;
 using cane::debugmenu::strSlider;
 using cane::debugmenu::gStep;
 cane::debugmenu::Menu s_menu;
+int s_iplayerMenu = 0;          // (co-op, coop.h) the player whose menu it is: its pad drives it, its view shows it
+bool s_fMenuInView = false;     // (co-op) drawn in that player's view this frame
+std::array<uint16_t, 4> s_agrfCoopPrev{};
 std::vector<std::function<void(SW*)>> s_apfnDeferred;   // run by the next world step (UpdateDebugTools)
 SW* s_psw = nullptr;
 
@@ -582,8 +589,34 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
             Status("reset: world " + std::to_string(iwrec) + " reloaded at its entrance");
             Close();
         }, StrWorldName(g_transition.iwrecCur));
+        item("Co-Op...", [] { Push(PK_Coop); }, cane::coop::playersText(coop::CPlayers()));
         item("Close", [] { Close(); });
         break;
+    case PK_Coop:
+    {
+        // (co-op, coop.h: the shared page, platform/coop_menu.h)
+        *pstrTitle = s_iplayerMenu > 0 ? "Co-Op (" + cane::coop::playerName(s_iplayerMenu) + "'s menu)" : "Co-Op (local split screen)";
+        cane::coop::MenuHooks h;
+        h.psettings = &coop::Settings();
+        h.setPlayers = [](int n) { coop::SetPlayers(n); };
+        h.seatText = [](int i) { return coop::StrSeat(i); };
+        h.inWorld = [](int i) { return coop::PloPlayer(i) != nullptr; };
+        h.ccharacters = coop::kCharacters;
+        h.characterName = [](int c) { return std::string(coop::PchzCharacterName(c)); };
+        h.setCharacter = [](int i, int c) { coop::SetCharacter(i, c); };
+        const int iself = s_iplayerMenu;
+        h.teleportTo = [iself](int j) {
+            Defer([iself, j](SW* p) {
+                coop::TeleportToPlayer(p, iself, j);
+                Status(cane::coop::playerName(iself) + " teleported to " + cane::coop::playerName(j));
+            });
+        };
+        h.iplayerSelf = iself;
+        h.save = [] { coop::SaveSettings(); };
+        h.status = [](const std::string& s) { Status(s); };
+        a = cane::coop::menuRows(h);
+        break;
+    }
     case PK_Cheats:
         // the original's codes (cheat.h): entered on the pause menu (d-pad, R1); here run at once
         *pstrTitle = "Cheat Codes (enter on the pause menu)";
@@ -982,10 +1015,15 @@ uint16_t GrfDebugMenuFilter(uint16_t grf, float* pxl, float* pyl, float* pxr, fl
     }
     const uint16_t grfNew = uint16_t(grf & ~s_grfRawPrev);
     s_grfRawPrev = grf;
-    s_grfRaw = grf;
-    s_xStick = *pxl;
-    s_yStick = *pyl;
-    const bool fCombo = (grf & BTN_R1) && (grfNew & BTN_Select);   // R1 + Select (the prototype's keys)
+    // (co-op, coop.h: another player's menu takes that player's pad, not this one)
+    if (!(s_menu.fOpen && s_iplayerMenu > 0))
+    {
+        s_grfRaw = grf;
+        s_xStick = *pxl;
+        s_yStick = *pyl;
+    }
+    const bool fCombo = (grf & BTN_R1) && (grfNew & BTN_Select) && !(s_menu.fOpen && s_iplayerMenu > 0);   // R1 + Select (the prototype's keys)
+    if ((fF10Pressed || fCombo) && !s_menu.fOpen) s_iplayerMenu = 0;
     bool fTake = s_menu.fOpen;
     if (fF10Pressed || fCombo)
     {
@@ -1027,6 +1065,44 @@ uint16_t GrfDebugMenuFilter(uint16_t grf, float* pxl, float* pyl, float* pxr, fl
 }
 
 bool FDebugMenuOpen() { return s_menu.fOpen; }
+
+namespace { void DrawDebugMenu(int widthPicture, int heightPicture); }
+
+// (co-op, coop.h) an extra player's pad this step: R1 + Select opens the menu as that player's (in its view, driven by
+// its pad) or closes it; while it is open its buttons drive it
+void DebugMenuPlayerInput(int iplayer, uint16_t grf, float xl, float yl)
+{
+    if (iplayer <= 0 || iplayer >= 4 || !g_pcinput.fDebugKeys) return;
+    const uint16_t grfNew = uint16_t(grf & ~s_agrfCoopPrev[size_t(iplayer)]);
+    s_agrfCoopPrev[size_t(iplayer)] = grf;
+    if ((grf & BTN_R1) && (grfNew & BTN_Select))
+    {
+        if (s_menu.fOpen && s_iplayerMenu == iplayer) { Close(); return; }
+        if (!s_menu.fOpen && FCanOpen())
+        {
+            s_iplayerMenu = iplayer;
+            Open();
+            s_grfMenuPrev = grf;
+        }
+    }
+    if (s_menu.fOpen && s_iplayerMenu == iplayer)
+    {
+        s_grfRaw = grf;
+        s_xStick = xl;
+        s_yStick = yl;
+    }
+}
+
+int IDebugMenuPlayer() { return s_menu.fOpen ? s_iplayerMenu : -1; }
+
+void DrawDebugMenuInView(int iplayer, int width, int height)
+{
+    if (!g_pcinput.fDebugKeys || !s_menu.fOpen || iplayer != s_iplayerMenu) return;
+    s_fMenuInView = true;
+    g_hud.Begin();
+    DrawDebugMenu(width, height);
+    g_hud.Flush(width, height);
+}
 
 bool FDebugSkipUpdate(const SW* psw, const LO* plo)
 {
@@ -1277,7 +1353,7 @@ void DrawTimeCamNotes(const FONTBRX& font, const FONTBRX* picons)
     }
 }
 
-void DrawDebugMenu()
+void DrawDebugMenu(int widthPicture, int heightPicture)
 {
     const FONTBRX* pfont = PfontHud();
     const FONTBRX* picons = PfontHudIcons();
@@ -1291,8 +1367,6 @@ void DrawDebugMenu()
     // the colours (the prototype's: a grey title, green rows, the selected one light green; the "[save]" mark orange)
     const glm::vec4 offTitle(100, 100, 100, 0), offItem(18, 68, 18, 0), offSel(80, 128, 80, 0), offDim(38, 46, 38, 0),
         offValue(62, 72, 62, 0), offSave(128, 72, 20, 0), offHint(80, 80, 80, 0);
-    const float x0 = std::max(XCanvasPictureLeft(), -1000.0f) + 14.0f;
-    const float xText = x0 + 10.0f;
     // the width: the longest line
     float w = DxLine(*pfont, picons, strTitle, SIZE_TITLE);
     const int crow = std::min<int>(CROW_SHOWN, int(aitem.size()) - page.itop);
@@ -1322,6 +1396,13 @@ void DrawDebugMenu()
     const bool fStatus = s_menu.fStatusShown();
     const float yStatus = yHint + 20.0f;
     const float y1 = (fStatus ? yStatus + 20.0f : yHint + 20.0f);
+    const bool fTouch = cane::touchpanel::Active(FTouchPadActive());
+    const float x0 = fTouch ? 310.0f - w * 0.5f : std::max(XCanvasPictureLeft(), -1000.0f) + 14.0f;
+    const float xText = x0 + 10.0f;
+    // (touch: a pass of its own between the on-screen buttons)
+    if (fTouch) g_hud.Flush(widthPicture, heightPicture);
+    const cane::touchpanel::Scope between(g_display.uiScale, g_display.uiOffset, fTouch, w * 0.5f + 10.0f, Y_TOP, y1);
+    if (fTouch) g_hud.Begin();
     s_layout = LAYOUT{x0, Y_TOP, x0 + w + 20.0f, y1, yFirst, crow};
     g_hud.FillScreenRect(x0, Y_TOP, x0 + w + 20.0f, y1, glm::vec4(0, 0, 0, 96), DEPTH / 16777216.0f - 1e-4f);
     DrawLine(*pfont, picons, strTitle, xText, Y_TOP + 6.0f, SIZE_TITLE, offTitle);
@@ -1348,6 +1429,11 @@ void DrawDebugMenu()
     if (page.isel >= 0 && page.isel < int(aitem.size()) && aitem[size_t(page.isel)].pfnAdjust) hint += "    Left / Right: adjust";
     DrawLine(*pfont, picons, hint, xText, yHint, sizeHint, offHint);
     if (fStatus) DrawLine(*pfont, picons, s_menu.strStatus, xText, yStatus, sizeHint, offValue);
+    if (fTouch)
+    {
+        g_hud.Flush(widthPicture, heightPicture);
+        g_hud.Begin();
+    }
 }
 }  // namespace
 
@@ -1361,6 +1447,8 @@ void DrawDebugOverlay(int width, int height)
     g_hud.Begin();
     if (fVis) DrawDebugVis(g_psw);
     if (fCross) DrawPcCarmCrosshair();
-    if (g_pcinput.fDebugKeys) DrawDebugMenu();
+    // (co-op: the menu drawn in its player's view this frame is not drawn again over the whole picture)
+    if (g_pcinput.fDebugKeys && !s_fMenuInView) DrawDebugMenu(width, height);
+    s_fMenuInView = false;
     g_hud.Flush(width, height);
 }

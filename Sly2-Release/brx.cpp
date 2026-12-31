@@ -524,6 +524,8 @@ LO* PloNew(CID cid, SW* psw, ALO* paloParent, OID oid, int iframe)
     return plo;
 }
 
+bool g_fCloneRemovedModels = false;
+
 // orig 0x0013E510 PloCloneLo
 LO* PloCloneLo(LO* plo, SW* psw, ALO* paloParent)
 {
@@ -652,8 +654,12 @@ LO* PloCloneLo(LO* plo, SW* psw, ALO* paloParent)
         // only its first child (+0x10C)
         if (FIsLoDerivedFrom(plo, 0x1F) && !FIsLoDerivedFrom(pc, 0x1E)) continue;
         if (FIsLoDerivedFrom(plo, 0x0F) && i > 0) continue;
-        if (pc->fRemoved) continue;  // posted at load (SM states, a grouper's other children)
+        // (co-op's player copies, coop.h: the models posted at load too (a player's spare hands, props, effects that
+        // its code adds when needed), each copy out of the world as its original)
+        const bool fRemovedModel = pc->fRemoved && g_fCloneRemovedModels && FIsLoDerivedFrom(pc, 0x30);
+        if (pc->fRemoved && !fRemovedModel) continue;  // posted at load (SM states, a grouper's other children)
         LO* pcNew = PloCloneLo(pc, psw, pc->paloParent == plo ? static_cast<ALO*>(ploNew) : paloParent);
+        if (fRemovedModel && pcNew && !pcNew->fRemoved) RemoveLo(psw, pcNew);
         // orig: 0x0015C320 (the grouper's CloneLo: each entry of its list +0xE0 / +0xE4 cloned into the copy's list):
         // the copy's explosions are the ones a breakable's item 7 bursts
         if (FIsLoDerivedFrom(plo, 0x1F))

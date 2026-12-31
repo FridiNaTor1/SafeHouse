@@ -15,10 +15,23 @@ public partial class MainWindow
     private readonly ComboBox handbookSections = new() { Width = 218, Margin = new Thickness(0, 0, 3, 0) };
     private readonly TextBlock handbookPrompt = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 25, 0), IsHitTestVisible = false };
     private readonly TextBlock handbookPosition = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 5, 0) };
-    private readonly StackPanel handbookNavigation = new() { Orientation = Orientation.Horizontal };
+    private readonly WrapPanel handbookNavigation = new();
+    private readonly StackPanel handbookMatches = new();
     private Button? handbookPrevious, handbookNext;
     private bool syncingHandbook;
     private HandbookSection[] sectionChoices = [];
+    private int handbookScrollRequest;
+
+    private IEnumerable<HandbookSection> MatchingSections(HelpChapter chapter, string query)
+    {
+        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var sections = HandbookSections(chapter);
+        var title = HelpTitle(chapter) + " " + chapter.Id;
+        if (terms.All(word => title.Contains(word, StringComparison.OrdinalIgnoreCase)))
+            return sections.Take(1);
+        return sections.Where(section => terms.All(word => section.Text.Contains(word, StringComparison.OrdinalIgnoreCase)
+            || title.Contains(word, StringComparison.OrdinalIgnoreCase)));
+    }
 
     private HandbookSection[] HandbookSections(HelpChapter chapter)
     {
@@ -55,6 +68,18 @@ public partial class MainWindow
     {
         if (handbookPrevious != null) return;
         handbookNavigation.SetBinding(VisibilityProperty, new Binding("Visibility") { Source = HandbookView });
+        ScriptActions.SizeChanged += (_, e) =>
+        {
+            // Wrap even when both the Explorer and chapter column are open.
+            handbookNavigation.MaxWidth = Math.Max(1, e.NewSize.Width);
+            handbookSections.Width = Math.Clamp(e.NewSize.Width - 136, Math.Min(e.NewSize.Width, 144), 340);
+        };
+        AutomationProperties.SetAutomationId(handbookSections, "HandbookSections");
+        handbookSections.SizeChanged += (_, e) =>
+        {
+            foreach (var item in handbookSections.Items.OfType<ComboBoxItem>())
+                if (item.Content is TextBlock caption) caption.MaxWidth = Math.Max(1, e.NewSize.Width - 38);
+        };
         var selector = new Grid();
         selector.Children.Add(handbookSections);
         selector.Children.Add(handbookPrompt);
@@ -124,13 +149,11 @@ public partial class MainWindow
             if (!searching && chapter.Id != helpChapter) continue;
             var parts = HandbookSections(chapter);
             if (!searching) rows.AddRange(parts);
-            else
-            {
-                var before = rows.Count;
-                rows.AddRange(parts.Where(section => section.Text.Contains(query, StringComparison.OrdinalIgnoreCase)));
-                if (rows.Count == before && MatchHelpTitle(chapter, query)) rows.Add(parts[0]);
-            }
+            else rows.AddRange(MatchingSections(chapter, query));
         }
+        if (searching)
+            rows = rows.OrderByDescending(row => row.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(row => row.Text.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
         sectionChoices = rows.ToArray();
         syncingHandbook = true;
         try
@@ -140,11 +163,13 @@ public partial class MainWindow
             foreach (var section in rows)
             {
                 var label = severalChapters ? $"{section.Title}  ·  {HelpTitle(chapters.Single(c => c.Id == section.Chapter))}" : section.Title;
-                var item = new ComboBoxItem { Content = label, ToolTip = label };
+                var caption = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, MaxWidth = Math.Max(1, handbookSections.Width - 38) };
+                var item = new ComboBoxItem { Content = caption, ToolTip = label };
                 AutomationProperties.SetName(item, label);
                 handbookSections.Items.Add(item);
             }
-            var index = target is null ? rows.FindIndex(item => item.Chapter == helpChapter) : rows.IndexOf(target);
+            var index = target is not null ? rows.IndexOf(target) :
+                searching ? -1 : rows.FindIndex(item => item.Chapter == helpChapter);
             handbookPrompt.Text = rows.Count == 0 ? T("Geen resultaat", "No matches") : T("Kies een resultaat", "Choose a match");
             handbookPrompt.Visibility = index < 0 ? Visibility.Visible : Visibility.Collapsed;
             handbookSections.SelectedIndex = index;
@@ -158,14 +183,12 @@ public partial class MainWindow
             handbookNext.ToolTip = T("Volgende sectie · Enter in zoekveld", "Next section · Enter in search");
             AutomationProperties.SetName(handbookPrevious, (string)handbookPrevious.ToolTip);
             AutomationProperties.SetName(handbookNext, (string)handbookNext.ToolTip);
+            ShowHandbookMatches(searching && index < 0 ? query : "", rows);
             if (index >= 0) ScrollToHandbookSection(rows[index]);
+            else { ++handbookScrollRequest; HandbookView.ScrollToTop(); }
         }
         finally { syncingHandbook = false; }
     }
-
-    private bool MatchHelpTitle(HelpChapter chapter, string query) =>
-        HelpTitle(chapter).Contains(query, StringComparison.OrdinalIgnoreCase)
-        || chapter.Id.Contains(query, StringComparison.OrdinalIgnoreCase);
 
     private void NavigateHandbook(HandbookSection section)
     {
@@ -175,12 +198,15 @@ public partial class MainWindow
 
     private void ScrollToHandbookSection(HandbookSection section)
     {
+        var request = ++handbookScrollRequest;
         if (section.Index == 0) { HandbookView.ScrollToTop(); return; }
         if (section.Index >= handbookAnchors.Count) return;
         var heading = handbookAnchors[section.Index];
         HandbookView.Dispatcher.InvokeAsync(() =>
         {
-            if (current != "docs" || !heading.IsDescendantOf(HandbookContent) || !HandbookContent.IsVisible) return;
+            if (request != handbookScrollRequest || current != "docs" || !heading.IsDescendantOf(HandbookContent)
+                || !HandbookContent.IsVisible) return;
+            HandbookView.UpdateLayout();
             var point = heading.TranslatePoint(new Point(), HandbookContent);
             HandbookView.ScrollToVerticalOffset(point.Y + HandbookContent.Margin.Top - 6);
         }, System.Windows.Threading.DispatcherPriority.Loaded);
@@ -191,10 +217,8 @@ public partial class MainWindow
         var panel = new WrapPanel { Margin = new Thickness(0, 2, 0, 8) };
         if (helpChapter == "SDK")
         {
-            Add(T("Nieuwe mod", "New mod"), "NewIcon", "new");
-            Add(T("Level bewerken", "Edit level"), "WorldIcon", "pick-level");
-            Add(T("Modelbouwer", "Model Builder"), "MeshIcon", "builder");
-            Add(T("Voorbeelden", "Examples"), "FolderIcon", "mod-examples");
+            AddHandbookPaths();
+            return;
         }
         else if (helpChapter == "Runtime")
         {
@@ -207,34 +231,45 @@ public partial class MainWindow
             Add(T("Spelvoorbeelden", "Game samples"), "FolderIcon", "game-samples");
             Add(T("Modelbouwer", "Model Builder"), "MeshIcon", "builder");
         }
-        else if (helpChapter is "Worlds" or "Campaign") Add(T("Level bewerken", "Edit level"), "WorldIcon", "pick-level");
+        else if (helpChapter == "Worlds") Add(T("Level bewerken", "Edit level"), "WorldIcon", "pick-level");
+        else if (helpChapter == "Logic") Add(T("Visuele logica", "Logic Studio"), "ObjectsIcon", "logic-studio");
+        else if (helpChapter == "Campaign") Add(T("Campagnestudio", "Campaign Studio"), "WorldIcon", "campaign-studio");
         else if (helpChapter == "Models")
         {
             Add(T("Modelbouwer", "Model Builder"), "MeshIcon", "builder");
+            Add(T("Animatiestudio", "Animation Studio"), "CharacterIcon", "rig-workshop");
             Add(T("Personages", "Characters"), "CharacterIcon", "characters");
         }
-        else if (helpChapter == "Shaders") Add(T("Texturen", "Textures"), "TextureIcon", "textures");
+        else if (helpChapter == "Shaders")
+        {
+            Add("Shader Studio", "LightIcon", "shader-studio");
+            Add("Shader Studio · " + T("Online openen", "Open online"), "WorldIcon", "shader-lab");
+            if (IsGuestProject && project!.Entries.ContainsKey(GuestShaders.Fragment))
+                Add(GuestShaders.Fragment, "CodeIcon", "shader-project");
+            Add(T("Texturen", "Textures"), "TextureIcon", "textures");
+        }
         else if (helpChapter is "Scripts" or "API" or "Wasm" or "Garage")
         {
-            if (helpChapter == "Garage") Add(T("Voertuig maken", "Create vehicle"), "NewIcon", "newCoupeGuest");
+            if (helpChapter == "Wasm")
+            {
+                Add(T("Nieuwe C++-mod", "New C++ mod"), "NewIcon", "blank-sdk");
+                Add(T("Modvoorbeelden", "Mod examples"), "FolderIcon", "mod-examples");
+                Add(T("HUD en camera", "HUD and camera"), "ViewportIcon", "component-builder");
+            }
+            if (helpChapter is "Garage" or "Wasm") Add(T("Spelvoorbeelden", "Game samples"), "FolderIcon", "game-samples");
+            if (helpChapter == "Garage") Add(T("Voertuig maken", "Create vehicle"), "NewIcon", "mobility-studio");
             Add("Scripts", "CodeIcon", "scripts");
             Add(T("Modbibliotheek", "Mod library"), "FolderIcon", "guestLibrary");
         }
+        else if (helpChapter is "Gadgets" or "ValueForms")
+            Add(T("Voorbeelden", "Examples"), "FolderIcon", "mod-examples");
         if (panel.Children.Count != 0) HandbookContent.Children.Add(panel);
+        if (helpChapter is "Runtime" or "API" or "Scripts" or "Wasm" or "Garage") AddApiShortcuts();
+        if (helpChapter is "GameSamples" or "Garage" or "Gadgets") AddSampleShortcuts();
 
         void Add(string label, string icon, string action)
         {
-            var content = new StackPanel { Orientation = Orientation.Horizontal };
-            content.Children.Add(new System.Windows.Shapes.Path
-            {
-                Style = (Style)FindResource("Glyph"), Data = (Geometry)FindResource(icon),
-                Width = 14, Height = 14, Margin = new Thickness(0, 0, 7, 0)
-            });
-            content.Children.Add(new TextBlock { Text = label });
-            var link = new Button { Content = content, Tag = action, Margin = new Thickness(0, 0, 5, 5) };
-            AutomationProperties.SetName(link, label);
-            link.Click += Command;
-            panel.Children.Add(link);
+            panel.Children.Add(HandbookButton(label, icon, action, () => Run(action)));
         }
     }
 }

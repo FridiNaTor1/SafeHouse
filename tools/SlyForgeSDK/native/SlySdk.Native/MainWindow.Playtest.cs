@@ -59,6 +59,8 @@ public partial class MainWindow
             T("Bouw de WASM-mod en vaar in p_at_sea met je wereldkaart, zonder tegenstanders en met een apart testprofiel.",
               "Build the WASM mod and sail in p_at_sea with your world map, no opponents and a separate test profile."),
             guestCancellation is null);
+        if (ArenaTestWorld) return new(ShortcutTip("Testwereld (F5)", "Test World (F5)"),
+            $"{GameLabel(game)} · {ArenaHint}", guestCancellation is null);
         if (IsGuestProject) return new(ShortcutTip("Test mod (F5)", "Test mod (F5)"),
             $"{GameLabel(game)} · {ModDestination(game)}\n" + T("Bouw en test de WASM-mod met een apart profiel.", "Build and test the WASM mod in a separate profile."),
             guestCancellation is null);
@@ -74,7 +76,8 @@ public partial class MainWindow
         var label = mod ? ShortcutTip("Test mod (F5)", "Test mod (F5)") : ShortcutTip("Test origineel (F5)", "Test original (F5)");
         if (atmosphere) label = ShortcutTip("Test level (F5)", "Test level (F5)");
         if (pose is not null) label = ShortcutTip("Test pose (F5)", "Test pose (F5)");
-        if (!File.Exists(PlaytestInstallation(game, false).RuntimePath)) return new(label, MissingPlaytestRuntime, false);
+        var runtime = PlayableEditor != null ? SafeHouseInstallations.GuestRuntime(game) : PlaytestInstallation(game, false);
+        if (!File.Exists(runtime.RuntimePath)) return new(label, MissingPlaytestRuntime, false);
         if (mod && (!archive!.Regions.Contains(game.Region, StringComparer.OrdinalIgnoreCase)
             || (!portable && !atmosphere && pendingWorld != game.Region && SafeHouseNativeWorldProject.Count(archive, game) == 0
                 && !worldEdits.Any(edit => edit.Region == game.Region) && !splice.Any(edit => edit.Origin.Region == game.Region))))
@@ -98,6 +101,17 @@ public partial class MainWindow
     private void RunPlaytestAction()
     {
         if (playtestRunning || preparingEditorPlay) return;
+        if (rayCheck != null)
+        {
+            LogBuild(T("Wacht op de Vulkan-test of annuleer hem.", "Wait for the Vulkan test or cancel it."), OutputLevel.Warning);
+            return;
+        }
+        if (ShaderPreview.IsCapturing)
+        {
+            LogBuild(T("Wacht op de beeldopname of annuleer ze in Shader Studio.",
+                "Wait for the frame capture or cancel it in Shader Studio."), OutputLevel.Warning);
+            return;
+        }
         SyncNativeAtmosphere();
         if (activeInstallation is null) { BrowseInstallation(); return; }
         if (PlaytestGame is { } compatible && compatible != activeInstallation)
@@ -139,11 +153,17 @@ public partial class MainWindow
         NewGuestLevelMenu.IsEnabled = !savingNativeWorld && !playtestRunning;
         var action = DescribePlaytestAction();
         FreeRoamMenu.Header = ShortcutTip("Vrij rondlopen in Venetië (F5)", "Free roam in Venice (F5)");
-        FreeRoamMenu.ToolTip = LevelBoundTest
+        RuntimeLuaMenu.IsEnabled = !IsGuestProject && !playtestRunning;
+        RuntimeLuaMenu.ToolTip = IsGuestProject
+            ? T("Kies Project → Leeg project voor Lua.", "Choose Project → Blank project for Lua.") : null;
+        ToolTipService.SetShowOnDisabled(RuntimeLuaMenu, true);
+        FreeRoamMenu.ToolTip = ArenaTestWorld ? ArenaHint : ObjectSamples.Mode(project) is { } vehicleMode
+            ? VehicleTestLocation(vehicleMode)
+            : LevelBoundTest
             ? T("Dit project test het bijbehorende level. Vrij rondlopen is beschikbaar voor losse mods.",
                 "This project tests its own level. Free roam is available for standalone mods.")
             : FreeRoamHint;
-        FreeRoamMenu.IsEnabled = !playtestRunning && project != null && !action.Original && !LevelBoundTest;
+        FreeRoamMenu.IsEnabled = !playtestRunning && project != null && !action.Original && !LevelBoundTest && !ArenaTestWorld;
         TestDestination.Visibility = FreeRoamMenu.IsEnabled && action.Enabled && activeInstallation is { } selectedGame
             && selectedGame.Worlds.Any(w => w.Code == "v_ext") && project!.Regions.Contains(selectedGame.Region)
             ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
@@ -157,6 +177,7 @@ public partial class MainWindow
         GameToolbarButton.ToolTip = DefaultPlaytestMenu.ToolTip = action.ToolTip;
         AutomationProperties.SetName(GameToolbarButton, action.Label);
         UpdateLiveGameButton();
+        if (ShaderEditing) UpdateShaderTest();
         ToolTipService.SetShowOnDisabled(GameToolbarButton, true);
         ToolTipService.SetShowOnDisabled(DefaultPlaytestMenu, true);
         UpdateTestWorldControls();
@@ -202,6 +223,7 @@ public partial class MainWindow
             ? T("Speel level", "Play level") : pose is null ? T("Testwereld", "Test world") : T("Pose in testwereld", "Pose in Test World");
         AutomationProperties.SetName(ModTestWorldButton, ModTestWorldLabel.Text);
         ModTestWorldButton.ToolTip = ModTestWorldMenu.ToolTip = reason
+            ?? (ArenaTestWorld && pose is null ? ArenaHint : null)
             ?? (PlayDesignedLevel && pose is null ? DescribePlaytestAction().ToolTip : null)
             ?? (ObjectSamples.Mode(project) is not null ? DescribePlaytestAction().ToolTip : null)
             ?? (pose is null ? T("Start een oefenwereld met een lege vloer.", "Start a practice world with an empty floor.") : PoseTestHint(pose));
@@ -261,9 +283,34 @@ public partial class MainWindow
         "Start in Venice without the intro. Turn off for a normal level start. Level edits, Splice and RC tests keep their own start.");
     private bool RequiresOriginalLevel => SeaTrial.IsProject(project) || HasVehicleAppearance && !HasVehicleAddon || worldEdits.Count > 0 ||
         nativeWorldSession is { Ready: true, RuntimeDirty: true } || SafeHouseNativeWorldProject.HasSaved(project) || HasSpliceEdits;
-    private bool LevelBoundTest => PlayDesignedLevel || RequiresOriginalLevel
+    private string VehicleTestLocation(string mode) => mode switch
+    {
+        "water" => T("Testwereld · Watertest", "Test World · Water test"),
+        "ground" => T("Testwereld · Rijtest", "Test World · Drive test"),
+        _ => T("Testwereld · Vliegtest", "Test World · Flight test")
+    };
+    private string VehicleTestHint(string mode) => VehicleTestLocation(mode) + " · " +
+        ShortcutTip("Start met F5.", "Press F5 to start.");
+    private string BoundPlaytestHint => ObjectSamples.Mode(project) is { } mode
+        ? VehicleTestHint(mode) : GuestLevelTestHint;
+    private bool LevelBoundTest => PlayDesignedLevel || RequiresOriginalLevel || ObjectSamples.Mode(project) != null
         || activeInstallation is { } game && SafeHouseNativeWorldProject.HasAtmosphere(project, game, CurrentPlaytestWorld);
-    private bool PreferFreeRoam => FreeRoamMenu.IsChecked && !LevelBoundTest;
+    // Both samples require the stock flat floor. Identify the editable copies
+    // by their companion assets and headers, even after changing their mod ID.
+    // Keep Live Test available and do not mutate the user's free-roam preference.
+    private bool ArenaTestWorld => project is { } p && IsGuestProject &&
+        p.Entries.ContainsKey("files/assets/mod/pip.glb") && p.Entries.ContainsKey("files/assets/mod/cinder.glb") &&
+        ((p.Entries.ContainsKey("include/duel.h") && p.Entries.ContainsKey("include/hud.h") &&
+          (p.Entries.ContainsKey("files/assets/mod/ring.glb") || p.Entries.ContainsKey("files/assets/mod/sly-arena-v1.glb"))) ||
+         (p.Entries.ContainsKey("include/npc.h") && p.Entries.ContainsKey("include/boss.h"))) &&
+        GuestBehavior.Kind(p) == null && !LevelBoundTest && !HasPipeline(p) &&
+        !SafeHouseNativeWorldProject.HasAtmosphere(p);
+    private string ArenaHint => project!.Entries.ContainsKey("include/duel.h")
+        ? T("Houd L3 ingedrukt en tik op L1 om Pip te besturen. Standaard op pc is dat Tab + 1.",
+            "Hold L3 and tap L1 to control Pip. Default keyboard shortcut is Tab + 1.")
+        : T("Pip vecht automatisch. Tik op L1 om hem terug te roepen of opnieuw te sturen. Standaard op pc is dat 1.",
+            "Pip fights automatically. Tap L1 to recall or send him. Default keyboard key is 1.");
+    private bool PreferFreeRoam => FreeRoamMenu.IsChecked && !LevelBoundTest && !ArenaTestWorld;
     private string FreeRoamLabel => T("Veneti\u00eb \u00b7 vrij rondlopen", "Venice \u00b7 free roam");
     private void ToggleFreeRoam(object sender, System.Windows.RoutedEventArgs e) => UpdatePlaytestControls();
 
@@ -341,6 +388,7 @@ public partial class MainWindow
         NativeWorldSession? editorSession = null, EditorPlayHost? inEditor = null)
     {
         if (playtestRunning) return;
+        if (rayCheck != null) return;
         // The level context menu and Test World bypass the F5 presentation.
         // Capture their latest gesture before deciding the target, runtime and project.
         if (!originalWorld && (target != null || testWorld || runtimeOverride != null))
@@ -353,7 +401,8 @@ public partial class MainWindow
         var sea = SeaTrial.Select(project, originalWorld, testWorld, target, runtimeOverride, seaTrialAi, seaActor);
         bool levelTest = PlayDesignedLevel && !originalWorld && target == null && runtimeOverride == null
             && objectMode == null && sea == null && (!testWorld || ActiveRigPose == null);
-        if (objectMode != null || sea != null || levelTest) testWorld = true;
+        var arenaHint = !originalWorld && target == null && runtimeOverride == null && ArenaTestWorld ? ArenaHint : null;
+        if (objectMode != null || sea != null || levelTest || arenaHint != null) testWorld = true;
         var game = activeInstallation;
         if (game is not null) game = inEditor != null ? SafeHouseInstallations.GuestRuntime(game)
             : PlaytestInstallation(game, testWorld, target, originalWorld);
@@ -366,6 +415,12 @@ public partial class MainWindow
         }
 
         var guest = !originalWorld && IsGuestProject;
+        if (guest && HasPipeline(project) && testWorld)
+        {
+            Status.Text = ShortcutTip("Gebruik F5 voor het v2-project.", "Use F5 for the v2 project.");
+            LogBuild(Status.Text, OutputLevel.Warning);
+            return;
+        }
         if (liveReload && (!guest || !inspect || cameraPreview)) throw new InvalidOperationException("Invalid live test mode.");
         if (guest) {
             if (guestCancellation is not null || originalWorld || runtimeOverride is not null) return;
@@ -380,6 +435,16 @@ public partial class MainWindow
             : testWorld ? game.Worlds.FirstOrDefault(item => item.Code == (sea != null ? SeaTrial.World : "v_canal"))
             : target ?? (originalWorld ? CurrentPlaytestWorld : DefaultModPlaytestWorld(game));
         var editSource = originalWorld ? null : project;
+        int shaderSession = projectSession;
+        bool shaderTest = guest && !testWorld && editSource != null && GuestShaders.Present(editSource);
+        var captureDestination = shaderTest && HasPipeline(editSource) ? TakeReplay() : null;
+        ReplayJob? captureJob = null;
+        TaskCompletionSource<bool>? captureEnd = null;
+        Task? captureWork = null;
+        bool proveShaderLink = shaderTest && dependencyProof != null && (shaderLiveProof || inEditor == ShaderGame) && IsSmokeTest();
+        bool linkShader = shaderTest && (dependencyProof == null || proveShaderLink) &&
+            ShaderLive.IsChecked == true;
+        var shaderStarter = linkShader ? editSource!.Snapshot() : null;
         var pose = originalWorld || runtimeOverride != null ? null : ActiveRigPose;
         DirectoryInfo? session = null;
         var previousOutputHeight = Shell.RowDefinitions[4].Height;
@@ -388,6 +453,19 @@ public partial class MainWindow
         UpdatePlaytestControls();
         try
         {
+            if (linkShader && (runtimeOverride != null || liveReload || !ShaderLiveSource.Allowed(shaderStarter)))
+                throw new InvalidOperationException(ShaderStarterWarning);
+            using var shaderHost = shaderTest && HasPipeline(editSource)
+                ? await ShaderRuntimePair.Open(game.RuntimePath, PipelinePlaytestWarning) : null;
+            if (linkShader && shaderHost == null)
+            {
+                string kind = game.RuntimePath == SafeHouseInstallations.GuestRuntimePath ? "GuestRuntime" :
+                    game.RuntimePath == SafeHouseInstallations.BundledRuntimePath ? "WorldEditor" :
+                    throw new InvalidOperationException(ShaderStarterWarning);
+                await Task.Run(() => SafeHousePlaytest.RequireBundledRuntime(game.RuntimePath, kind));
+                if (shaderSession != projectSession || project != editSource) return;
+            }
+            if (shaderHost != null && (shaderSession != projectSession || project != editSource)) return;
             if (guest && HasUnsupportedGuestChanges) throw new InvalidOperationException(UnsupportedGuestChanges);
             var design = levelTest ? editSource!.BuildLevelPackage(settings.Language != "en") : null;
             bool nativeLevel = false;
@@ -401,7 +479,7 @@ public partial class MainWindow
                 if (sea?.Guest == true && editSource!.Entries.ContainsKey(WorldMap.SourcePath))
                     WorldMap.Parse(editSource.ReadText(WorldMap.SourcePath), settings.Language == "nl");
                 if (objectMode != null && liveReload)
-                    throw new InvalidOperationException(T("Start de vlieg- of watertest met F5.", "Use F5 to test this object."));
+                    throw new InvalidOperationException(VehicleTestHint(objectMode));
                 if (world is null && levelTest)
                     throw new InvalidOperationException(T("De spelgegevens voor v_ext ontbreken voor dit level.",
                         "This level needs the original v_ext game data."));
@@ -538,7 +616,7 @@ public partial class MainWindow
                 else await SafeHousePlaytest.RequireCapability(game, "--sly-runtime-test-version", "sly3-runtime-test:0.1",
                     T("Kies een SafeHouse-testbuild met WASM ABI 0.1.", "Choose a SafeHouse test build with WASM ABI 0.1."), CancellationToken.None);
                 if (!ReferenceEquals(project, editSource)) return;
-                var result = await BuildActiveGuest();
+                var result = await BuildActiveGuest(shaderStarter);
                 if (result is null) return;
                 sea = sea?.ForBuild(result, settings.Language);
                 if (result.HasLevelParts != (snapshots.Length > 0))
@@ -642,6 +720,17 @@ public partial class MainWindow
                         prompt += "\n\n" + T("Ook vereist uit de modbibliotheek", "Also required from the mod library") +
                             $"\n{guestModsFolder}\n{names}";
                     }
+                    if (inEditor == ShaderGame)
+                        prompt += "\n\n" + T("Met Automatisch aan stuurt Studio geldige wijzigingen direct naar dit spelvenster. Zet Automatisch uit voor handmatig toepassen.",
+                            "With Auto on, Studio sends validated edits directly to this game view. Turn Auto off to apply changes manually.");
+                    if (linkShader && shaderHost != null)
+                        prompt += "\n\n" + T(
+                            "Live GLSL is aan voor deze test. Toepassen controleert de drie shaders en pipeline.json samen, inclusief bibliotheken, kleurentabel en puntlichten. Alleen het tijdelijke profiel krijgt deze bestanden. Pakket herstelt de goedgekeurde versie. Sluit de test om de koppeling te verwijderen.",
+                            "Live GLSL is on for this test. Apply checks the three shaders and pipeline.json together, including libraries, the colour table and point lights. Files go only to this temporary profile. Package restores the approved version. Close the test to remove the link.");
+                    else if (linkShader)
+                        prompt += "\n\n" + T(
+                            "Live GLSL is aan voor deze test. Toepassen stuurt na controle alleen de drie shaderbestanden naar het tijdelijke profiel. Sluit de test om de koppeling te verwijderen.",
+                            "Live GLSL is on for this test. Apply sends only the three checked shader files to the temporary profile. Close the test to remove the link.");
                 }
                 if (objectMode != null)
                     prompt = T("Dit C++-object besturen in een aparte testwereld met de huidige knopindeling?",
@@ -811,7 +900,39 @@ public partial class MainWindow
             if (freeRoam || actorInVenice || editorVenice) start.ArgumentList.Add("--mod-free-roam");
             sea?.Configure(start);
             ConfigureLibraryCapture(start, dependencyProof, freeRoam && behavior == "coupe",
-                renderer: !testWorld && start.Environment.ContainsKey(SafeHousePlaytest.AtmosphereVariable) ? null : "opengl");
+                renderer: shaderTest && dependencyProof != null && IsSmokeTest() && ShaderBackend.SelectedIndex == 2 ? "vulkan" :
+                    !testWorld && start.Environment.ContainsKey(SafeHousePlaytest.AtmosphereVariable) ? null : "opengl",
+                shaderLiveProof: proveShaderLink);
+            if (shaderTest)
+            {
+                if (inEditor == ShaderGame)
+                {
+                    ConfigureStage(start, world);
+                    if (dependencyProof != null && IsSmokeTest())
+                    {
+                        start.ArgumentList.Remove("--headless");
+                        start.Environment.Remove("SLY2N_HIDDENWINDOW");
+                        File.WriteAllLines(Path.Combine(dependencyProof, "arguments.txt"), start.ArgumentList);
+                    }
+                }
+                start.Environment["SLYFORGE_STUDIO_LIGHTS"] = "1";
+                if (dependencyProof == null) ConfigureShaderTest(start);
+                // A headless screenshot normally draws only the last frame.
+                // Live reload and the view-86 capture need intervening draws.
+                else if (IsSmokeTest() && (proveShaderLink || shaderHost != null))
+                    start.Environment["SLY2N_RENDERALL"] = "1";
+                if (captureDestination != null)
+                {
+                    if (shaderHost == null || staged == null || requiredProject != GuestShaders.Id ||
+                        shaderSession != projectSession || !ReferenceEquals(editSource, project))
+                        throw new InvalidOperationException(PipelinePlaytestWarning);
+                    captureJob = PrepareReplay(start, session, captureDestination);
+                    if (dependencyProof != null && IsSmokeTest())
+                        File.WriteAllLines(Path.Combine(dependencyProof, "arguments.txt"), start.ArgumentList);
+                }
+                ConfigureRayTest(start, session, shaderHost != null && staged != null && requiredProject == GuestShaders.Id &&
+                    shaderSession == projectSession && ReferenceEquals(editSource, project));
+            }
             if (actorTest != null)
             {
                 if (!ReferenceEquals(project, editSource) || actorTest.Session != nativeWorldSession ||
@@ -824,9 +945,16 @@ public partial class MainWindow
             var embedded = inEditor != null && await PrepareGameView(inEditor, editorSession, game, world,
                 start, levelTest ? editSource!.Name : PlaytestTarget(world));
             if (embedded && (inEditor!.Stopping || !inEditor.IsPlaying)) return;
+            var inputTrace = embedded ? smokeEditorInputTrace : null;
+            if (inputTrace != null)
+            {
+                start.Environment["SLY2N_CURSORPRINT"] = "1";
+                start.Environment["SLY2N_CAMPRINT"] = "1";
+            }
             using var process = Process.Start(start) ?? throw new InvalidOperationException(T(
                 "De SafeHouse-runtime kon niet starten.", "The SafeHouse runtime could not start."));
             if (embedded) inEditor!.Follow(process);
+            if (arenaHint != null) LogBuild(arenaHint);
             if (gadgetEdits) LogBuild(T("Gadgetinstellingen opgenomen in Playtest.", "Gadget settings included in Playtest."));
             if (customGadgetEdits) LogBuild(T("Eigen gadgets opgenomen in Playtest.", "Custom gadgets included in Playtest."));
             if (playerModelEdit) LogBuild(T("Speelbaar model opgenomen in Playtest.", "Playable model included in Playtest."));
@@ -852,6 +980,12 @@ public partial class MainWindow
             {
                 activePlayWindow = new(process.Id, process.StartTime, inspect, testWorld, freeRoam || actorInVenice, world?.Code, untilExit.Token);
                 UpdateLiveGameButton();
+                if (shaderTest && shaderSession == projectSession)
+                {
+                    if (linkShader && staged != null && requiredProject == GuestShaders.Id)
+                        ConnectShaderTest(session, staged, shaderStarter!, untilExit.Token);
+                    BeginShaderTest();
+                }
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
@@ -864,32 +998,73 @@ public partial class MainWindow
                 UpdatePlaytestControls();
             }
             var inspection = inspect ? WatchInspector(process.Id, untilExit.Token, dependencyProof, cameraPreview) : Task.CompletedTask;
+            int activated = 0;
+            int sawLook = 0;
+            if (captureJob != null)
+            {
+                captureEnd = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                captureWork = CollectReplay(captureJob, shaderSession,
+                    () => Volatile.Read(ref activated) == 1 && Volatile.Read(ref sawLook) == 1, captureEnd.Task);
+            }
             if (dependencyProof != null)
             {
-                await ReadLibraryOutput(process, dependencyProof);
+                await ReadLibraryOutput(process, dependencyProof, shaderTest ? Observe : null);
+                captureEnd?.TrySetResult(true);
+                if (captureWork != null) await captureWork;
                 untilExit.Cancel();
                 await inspection;
                 return;
             }
-            int activated = 0;
             void Observe(string line)
             {
+                if (inputTrace != null && (line.StartsWith("studio-input: ", StringComparison.Ordinal) ||
+                    line.StartsWith("campr ", StringComparison.Ordinal) || line.StartsWith("cursor: ", StringComparison.Ordinal)))
+                    inputTrace.Enqueue(line);
+                if (shaderTest && line.StartsWith(ShaderRayReport.Live, StringComparison.Ordinal))
+                {
+                    Dispatcher.InvokeAsync(() =>
+                    {
+                        if (!untilExit.IsCancellationRequested) ObserveRayReport(shaderSession, line);
+                    });
+                    return;
+                }
+                if (shaderTest && line.StartsWith(ShaderLightSnapshot.Prefix, StringComparison.Ordinal))
+                {
+                    var snapshot = ShaderLightSnapshot.Read(line);
+                    Dispatcher.InvokeAsync(() =>
+                    {
+                        if (shaderSession == projectSession && shaderStarted && !untilExit.IsCancellationRequested)
+                            ShaderLights.Receive(snapshot);
+                    });
+                    return;
+                }
                 if (guest && !testWorld && line.StartsWith("sly-runtime: active " + requiredProject + " ", StringComparison.Ordinal))
                     Interlocked.Exchange(ref activated, 1);
-                QueueLuaRuntimeOutput(luaProject, line, luaSourceMap);
+                if (captureJob != null && line.StartsWith("shader-engine: applied studio-look (", StringComparison.Ordinal))
+                    Interlocked.Exchange(ref sawLook, 1);
+                if (shaderTest && (line.StartsWith("shader-engine: ", StringComparison.Ordinal) ||
+                    line.StartsWith("studio-v2: active id=", StringComparison.Ordinal) ||
+                    line.StartsWith("studio-v2: frame bypassed", StringComparison.Ordinal)))
+                    Dispatcher.InvokeAsync(() =>
+                    {
+                        if (!untilExit.IsCancellationRequested) ObserveShaderTest(shaderSession, line);
+                    });
+                if (dependencyProof == null) QueueLuaRuntimeOutput(luaProject, line, luaSourceMap);
             }
             var output = SafeHousePlaytest.ReadOutput(process.StandardOutput, Observe);
             var error = SafeHousePlaytest.ReadOutput(process.StandardError, Observe);
             await Task.WhenAll(process.WaitForExitAsync(), output, error);
+            captureEnd?.TrySetResult(true);
+            if (captureWork != null) await captureWork;
             untilExit.Cancel();
             await inspection;
-            var outputLines = await output;
-            var errorLines = await error;
+            var outputLines = (await output).Where(line => !line.StartsWith(ShaderLightSnapshot.Prefix, StringComparison.Ordinal)).ToArray();
+            var errorLines = (await error).Where(line => !line.StartsWith(ShaderLightSnapshot.Prefix, StringComparison.Ordinal)).ToArray();
             foreach (var line in outputLines.Concat(errorLines).Where(line => !IsLuaRuntimeOutput(line)))
                 OutputPane.Append(line, RuntimeOutputLevel(line), build: true);
             var exitCode = process.ExitCode;
             if (inEditor?.Stopping == true)
-                LogBuild(T("Terug in de leveleditor.", "Back in the level editor."));
+                LogBuild(inEditor == ShaderGame ? T("Terug in Shader Studio.", "Back in Shader Studio.") : T("Terug in de leveleditor.", "Back in the level editor."));
             else if (exitCode == 0 && guest && !testWorld && activated == 0)
                 LogBuild(T("Geen activatie bevestigd voor ", "No activation confirmed for ") + requiredProject, OutputLevel.Error);
             else if (exitCode == 0)
@@ -909,8 +1084,19 @@ public partial class MainWindow
         }
         finally
         {
+            if (captureEnd?.TrySetResult(false) == true && captureWork != null)
+            {
+                try { await captureWork; }
+                catch (Exception) when (IsSmokeTest()) { /* Preserve the original test failure and clean up. */ }
+            }
+            if (captureDestination != null && shaderSession == projectSession && replayRequested)
+            {
+                replayRequested = false;
+                replayFailed = true;
+            }
             RestoreGameView(inEditor);
             activePlayWindow = null;
+            if (shaderTest && shaderSession == projectSession) EndShaderLink();
             liveView?.Close();
             inspectorPid = null;
             if (liveTest is { } finished)
@@ -926,6 +1112,7 @@ public partial class MainWindow
             if (session is not null)
                 await Task.Run(() => SafeHousePlaytest.RemoveSession(session));
             playtestRunning = false;
+            if (shaderTest && shaderSession == projectSession) UpdateShaderTest();
             UpdatePlaytestControls();
         }
     }

@@ -1,15 +1,17 @@
 """Replay Holland scenarios against a local Sly 3 PAL v1.00 installation.
 
-The --rowboat and --rc-only checkpoints also accept the USA retail installation.
+The --rowboat, --windmills, --rc-only and --rc-impact checkpoints also accept the USA retail installation.
 
 By default, run the three Hangar C checkpoints and the RC regression.
 Use --rc-defense for the full tank and guard waves.
+Use --rc-impact for a guard thrown onto solid ground in the first wave.
 Use --rowboat for boarding, all nine gates and the runway handoff to h_dogfight.
 Use --ceiling for a climb, warning, stall and recovery with aircraft audio on and off.
 Use --airships for all four transmitters through the runway handoff or --first-airship for one.
 Use --hotel to start with Bentley in the hotel and play through the fight.
 Use --muggshot for Carmelita's fight through the original job ending.
-Use --windmills for independent replays of the Windmill hacks and their exits.
+Use --windmills for all four independent Windmill hacks or --windmills 3 for one exit.
+Use --wolf-handoff for Bentley's four darts and the switch to Guru from PAL 15:3204.
 Use --wolf-only for the ride and its end sequence. --hackathon-save copies
 a chooser save to a temporary profile and tests the four-player HUD,
 respawn, scoring and a shared power-up. This checks
@@ -31,10 +33,14 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "sly3-pal"))
+from hack_regions import board_event, fire_targets, object_id
+
 PAL_SHA1 = "f0a74251b4c13f9fa040565db7bef0439ff3cb7e"
 USA_SHA1 = "5941b7877e6bf5dfb8acb2d04a3c5059367f385b"
 
@@ -232,13 +238,14 @@ def check_heist(lines, expected, region="PAL"):
 # checkpoint -> route, frame budget, unique docks, unique locks
 WINDMILLS = {
     "15:3173": ("windmill-one.route", 4070, 2, 3),
-    "15:3181": ("windmill-two.route", 5900, 1, 4),
+    "15:3181": ("windmill-two.route", 8250, 1, 4),
     "15:3189": ("windmill-three.route", 4650, 1, 2),
     "15:3196": ("windmill-four.route", 6150, 1, 2),
 }
 
 
-def check_windmill(lines, checkpoint):
+def check_windmill(lines, checkpoint, *, usa=False):
+    dock, lock = object_id(74225, usa), object_id(74254, usa)
     start = int(checkpoint.split(":")[1])
     hack = start + (3 if start in (3173, 3181) else 2)
     leave, handoff = hack + 2, hack + 4
@@ -256,7 +263,7 @@ def check_windmill(lines, checkpoint):
                "jobend3: job 3164 state 0 "] if final else [f"task3: state {handoff} -> 1 (state 0)"])
     expected = iter((
         "flow: world 15 h_ext loaded ", f"task3: state {start} -> 2 (state 1)",
-        enter_event, "exec 3168 [2] ", *opening, clear_event,
+        enter_event, "exec 3168 [2] ", *(board_event(e, usa) for e in opening), clear_event,
         f"task3: state {leave} -> 1 (state 0)", f"exec {leave + 1} [1] ",
         f"task3: state {leave} -> 2 (state 1)", *ending,
         "route: completed at frame ",
@@ -274,8 +281,8 @@ def check_windmill(lines, checkpoint):
         if started and line.startswith((f"task3: state {hack} -> 1 ", "flow: world ", "flow: transition to world ")):
             raise ValueError("Windmill replay restarted or left the world")
         # Count unique objects. Repeated broadcasts for one lock cannot stand in for another.
-        if started and (m := re.match(r"task3: broadcast 0x1D object (74225|74254) (\S+) \(job 3164\)", line)):
-            (docks if m[1] == "74225" else locks).add(m[2])
+        if started and (m := re.match(rf"task3: broadcast 0x1D object ({dock}|{lock}) (\S+) \(job 3164\)", line)):
+            (docks if int(m[1]) == dock else locks).add(m[2])
         if goal is None:
             continue
         match = (line.startswith("scpt3: ") and goal in line) if goal.startswith("exec ") else line.startswith(goal)
@@ -354,6 +361,25 @@ def check_muggshot(lines, hotel=False):
         raise ValueError(f"Missing Muggshot event {goal.strip()}")
 
 
+def check_rc_impact(lines, region):
+    hook, guard = (88859, 96494) if region == "USA" else (88865, 96500)
+    hooked = pending = landed = False
+    for line in lines:
+        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
+            raise ValueError(line.strip())
+        if line.startswith(f"projectile {hook} hits {guard} (cid 0x3A):"):
+            hooked = True
+        # A separate hit (in particular, drowning) cannot satisfy this check.
+        if line.startswith("hit: t "):
+            pending = hooked and f" guard {guard} from {guard} filter 0x20000 amount -10 " in line
+        elif pending and line.startswith("hit3: guard "):
+            if line.startswith(f"hit3: guard {guard} hp 0/") and "-> knocked out" in line:
+                landed = True
+            pending = False
+    if not landed:
+        raise ValueError(f"No RC body impact depleted guard {guard}'s health (hook contact: {hooked})")
+
+
 def check_defense(lines):
     # The last group shares its alarm. Require each turret to complete its
     # native response, then the all-clear, both live task completions and exit.
@@ -378,6 +404,47 @@ def check_defense(lines):
             expected = next(events, None)
     if expected:
         raise ValueError(f"Missing RC defense event {expected.strip()}")
+
+
+def check_wolf_handoff(lines):
+    # A shield hit can log several contacts. Each dart must advance its own task.
+    events = [r"flow: world 15 h_ext loaded ", r"po current: 25\b", r"task3: state 3204 -> 2 "]
+    for task in range(3208, 3212):
+        events.extend((f"task3: state {task} -> 1 ", "bentley: dart 684 ",
+                       r"hit: .* guard 94494 from 684 filter 0x80000 ", f"task3: state {task} -> 2 "))
+    events.extend((r"task3: state 3212 -> 1 ", r"scpt3: .*exec 3216 \[4\] 6E ",
+                   r"binoc 25: .*state 1 -> 2 ", r"route: .*script 3216 command 4 ran ",
+                   r"binoc 25: .*state 2 -> -1 ", r"scpt3: .*exec 3216 \[17\] 13 ",
+                   r"po current: 29\b", r"po enable: 25 0 \(was 1\)", r"po enable: 29 1 \(was 0\)",
+                   r"scpt3: .*exec 3216 \[18\] 39 ", r"scpt3: .*exec 3216 \[43\] 38 ",
+                   r"route: .*script 3216 command 43 ran ", r"route: .*player 29 current "))
+    pending = iter(events)
+    goal = next(pending)
+    first = last = None
+    complete = loaded = False
+    for line in lines:
+        if (line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line)
+                or (loaded and line.startswith(("flow: world ", "flow: transition to world ")))
+                or re.match(r"jobend3: job 3202 state [4-9] |F9 complete job:|scpt3: .*exec 3216 \[(34|36|41)\]", line)):
+            raise ValueError(line.strip())
+        loaded = loaded or line.startswith("flow: world ")
+        if goal:
+            if re.match(goal, line):
+                goal = next(pending, None)
+            continue
+        # Ignore the scripted walk. Only the player's final move should count.
+        if line.startswith(("po current:", "po enable: 25 1 ", "po enable: 29 0 ")):
+            raise ValueError(line.strip())
+        if pos := re.match(r"pos t \S+ 29 cid 0x37 at (-?\d+) (-?\d+) (-?\d+) .*inworld 1\b", line):
+            last = tuple(map(int, pos.groups()))
+            first = first or last
+        if line.startswith("route: completed at frame "):
+            if (not first or first[0] - last[0] < 100 or not 100 <= last[2] <= 1100
+                    or (last[0] - 1110)**2 + (last[1] - 5445)**2 > 120**2):
+                raise ValueError(f"Missing Guru movement to the west: {first} -> {last}")
+            complete = True
+    if not complete:
+        raise ValueError(f"Missing wolf handoff event: {goal or 'route completion'}")
 
 
 def check_wolf(lines):
@@ -508,7 +575,7 @@ def check_final(lines, report=False, replay=False):
 
 
 def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False, defense=False,
-        airships=0, muted=False, region="PAL"):
+        airships=0, muted=False, region="PAL", rc_impact=False):
     with tempfile.TemporaryDirectory(prefix="sly3-holland-") as directory:
         root = Path(directory)
         profile = root / "profile"
@@ -525,6 +592,11 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
             env["SLY3_PLANEPRINT"] = "1"
             if muted:
                 env["SLY3_PLANENOSND"] = "1"
+        handoff = checkpoint == "15:3204"
+        if handoff:
+            env.update(SLY2_LANGUAGE="dutch", SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1",
+                       SLY2N_HITDEBUG="1", SLY2N_GANGDEBUG="1", SLY2N_BINOCPRINT="1",
+                       SLY2N_POPRINT="1", SLY2N_POSPRINT="29:12", SLY2N_POSPRINTALL="1")
         if checkpoint == "15:3212":
             env.update(SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
                        SLY3_RIDEPRINT="1", SLY2N_OPTWATCH="1152")
@@ -540,12 +612,17 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
         if checkpoint == "15:3281":
             env.update(SLY3_SCPTPRINT="1", SLY3_ROWPRINT="1", SLY3_TRIGPRINT="1")
         if checkpoint in WINDMILLS:
+            env["SLY2_LANGUAGE"] = "english" if region == "USA" else "dutch"
             env.update(SLY3_SCPTPRINT="1", SLY3_ALARMPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1")
         if checkpoint == "15:3129":
             env.update(SLY3_SCPTPRINT="1", SLY3_ALARMPRINT="1", SLY3_JOBENDPRINT="1")
+            if rc_impact:
+                env["SLY2N_HITDEBUG"] = "1"
         command = [str(exe), "--data-dir", str(data), "--user-dir", str(profile),
                    "--frames", str(frames), "--headless", "--fixed-dt",
                    "--no-mod-packages"]
+        if handoff:
+            command.extend(("--renderer", "opengl", "--size", "640x360"))
         if save is None:
             command.extend(("--world", checkpoint))
         else:
@@ -575,10 +652,13 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                            SLY3_SPLITPRESS4=sweep(5755, 2))
         print(f"Running {region} {checkpoint}", flush=True)
         with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT if handoff else None,  # Position samples use stderr.
                               text=True, errors="replace") as game:
             try:
                 if checkpoint == "21:1807":
                     check_ceiling(game.stdout, muted)
+                elif rc_impact:
+                    check_rc_impact(game.stdout, region)
                 elif defense:
                     check_defense(game.stdout)
                     print("All six tanks and the remaining guards cleared, job 3101 complete", flush=True)
@@ -597,8 +677,11 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                     check_heist(game.stdout, rowboat_events(1, region), region)
                     print("Murray boarded, crossed nine gates and reached the dogfight briefing", flush=True)
                 elif checkpoint in WINDMILLS:
-                    check_windmill(game.stdout, checkpoint)
+                    check_windmill(game.stdout, checkpoint, usa=region == "USA")
                     print(f"{WINDMILLS[checkpoint][0]} cleared with the original exit", flush=True)
+                elif handoff:
+                    check_wolf_handoff(game.stdout)
+                    print("Wolf hit by all four darts, scope closed and Guru movement confirmed", flush=True)
                 elif checkpoint == "15:3212":
                     print(f"Wolf {check_wolf(game.stdout)}/15, job complete and task 3161 live", flush=True)
                 elif save is None:
@@ -625,6 +708,7 @@ def main():
                        help="Test the PAL boss and final tally with diagnostic power-ups.")
     modes.add_argument("--hackathon-replay", type=Path, metavar="SAVE",
                        help="Replay all six PAL boards with controller inputs (SLY3_HOLLAND_REPLAY build).")
+    modes.add_argument("--wolf-handoff", action="store_true", help="Check Bentley's four darts and Guru control on PAL.")
     modes.add_argument("--wolf-only", action="store_true", help="Ride the wolf through all 15 pilots and the mission exit.")
     modes.add_argument("--rc-defense", action="store_true", help="Finish the full RC defense from 15:3129.")
     modes.add_argument("--ceiling", action="store_true", help="Check the aircraft warning with audio on and off.")
@@ -633,14 +717,16 @@ def main():
     modes.add_argument("--first-airship", action="store_true", help="Place the first transmitter from PAL 15:3261.")
     modes.add_argument("--hotel", action="store_true", help="Play PAL 16:3228 through Muggshot's defeat and job exit.")
     modes.add_argument("--muggshot", action="store_true", help="Fight Muggshot as Carmelita from PAL 15:1808.")
-    modes.add_argument("--windmills", action="store_true", help="Replay the Windmill hacks and check each exit.")
+    modes.add_argument("--windmills", nargs="?", const="all", choices=("all", "1", "2", "3", "4"),
+                       help="Replay all four Windmill hacks or test a single board and its exit.")
     modes.add_argument("--rc-only", action="store_true", help="Only check the RC chopper hook regression.")
+    modes.add_argument("--rc-impact", action="store_true", help="Check a thrown guard's body impact from 15:3129.")
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     data = args.data.resolve(strict=True)
     region = "PAL"
     boot, digest = data / "SCES_534.09", PAL_SHA1
-    if (args.rowboat or args.rc_only) and not boot.exists():
+    if (args.rowboat or args.rc_only or args.rc_impact or args.windmills) and not boot.exists():
         region = "USA"
         boot, digest = data / "SCUS_974.64", USA_SHA1
     if not boot.is_file() or hashlib.sha1(boot.read_bytes()).hexdigest() != digest:
@@ -664,25 +750,30 @@ def main():
         return
     if args.hotel or args.muggshot:
         # Aiming lets Carmelita strafe. Keep steering as she exits that view
-        # so she faces Muggshot before firing. The earlier hotel encounter
-        # needs a closer approach and a faster R1 cadence to survive his counterattacks.
-        cycle = 37 if args.hotel else 38
+        # so she faces Muggshot before firing. Both approaches need to get
+        # inside his grenade arc before holding position for the volley.
+        cycle = 37
         shots = ",".join(f"R1@{6 + cycle * i}+9" for i in range(2040 // cycle))
         last = ",".join(f"R1@{2 + cycle * i}+9" for i in range(470 // cycle))
-        distance = 950 if args.hotel else 1200
         approach = (HERE / "hotel.route").read_text(encoding="ascii") if args.hotel else "after-warp 0\n"
         route = (approach + "waittask 3247 1 4370\nwait 45\n"
-                 f"chase 0x40 93689 {distance} 240 -1300 2700 walk follow jump=55\n"
+                 "chase 0x40 93689 950 240 -1300 2700 walk follow jump=55\n"
                  "chase 0x40 93689 -1 24 -1300 2700 walk follow strength=0.55 press=TRIANGLE@1+5\n"
                  f"input 2050 {shots}\ninput 480 {last}\nwait 1100\n")
         run(exe, data, "16:3228" if args.hotel else "15:1808", 18600 if args.hotel else 8100, route)
         return
     if args.windmills:
-        for checkpoint, (tape, frames, _, _) in WINDMILLS.items():
-            run(exe, data, checkpoint, frames, (HERE / tape).read_text(encoding="ascii"))
+        for board, (checkpoint, (tape, frames, _, _)) in enumerate(WINDMILLS.items(), 1):
+            if args.windmills not in ("all", str(board)):
+                continue
+            route = fire_targets((HERE / tape).read_text(encoding="ascii"), region == "USA")
+            run(exe, data, checkpoint, frames, route, region=region)
         return
     if args.rc_defense:
         run(exe, data, "15:3129", 23000, (HERE / "rc-defense.route").read_text(), defense=True)
+        return
+    if args.wolf_handoff:
+        run(exe, data, "15:3204", 9600, (HERE / "wolf-handoff.route").read_text(encoding="ascii"))
         return
     if args.wolf_only:
         run(exe, data, "15:3212", 30000, (HERE / "wolf-ride.route").read_text())
@@ -704,14 +795,27 @@ def main():
             run(exe, data, "Hackathon", 6810, route + f"input 1400 {sweep(1, 0)}\n",
                 save=args.hackathon_save.resolve(strict=True))
         return
+    if args.rc_impact and region == "USA":
+        # The USA defense tape throws both guards into the water. Aim the
+        # first throw back over the hangar to exercise solid contact.
+        route = (HERE / "rc-impact-usa.route").read_text(encoding="ascii")
+        run(exe, data, "15:3129", 2250, route, region=region, rc_impact=True)
+        return
     # Require two separate tank responses. Both must release the mission's
     # wait after the grapple. A hook launch or a guard hit alone cannot pass.
     script, alarm, tape = ((113924, 93798, "rc-chopper-usa.route") if region == "USA"
                            else (113930, 93804, "rc-chopper.route"))
+    if args.rc_impact:
+        route = (HERE / tape).read_text(encoding="ascii").split("waitcmd 3132 61 ", 1)[0]
+        run(exe, data, "15:3129", 2800, route + "wait 240\n", region=region, rc_impact=True)
+        return
     tank = (f"exec {script} [1]", f"exec {script} [7]", f"alarm {alarm} set")
-    run(exe, data, "15:3129", 8250, (HERE / tape).read_text(encoding="ascii"),
+    # The PAL route intercepts both patrols during the second tank's approach.
+    # Check the firing sequence in the trace while the player defends the hangar.
+    firing = ("exec 113928 [2]",) if region == "PAL" else ()
+    run(exe, data, "15:3129", 9050 if region == "PAL" else 8250, (HERE / tape).read_text(encoding="ascii"),
         ("exec 3132 [21]", "exec 3132 [28]", *tank, "exec 3132 [66]", "exec 3132 [67]",
-         "exec 3132 [82]", *tank, "exec 3132 [85]"), region=region)
+         "exec 3132 [82]", *firing, *tank, "exec 3132 [85]"), region=region)
     if args.rc_only:
         return
     run(exe, data, "15:3102", 10300, (HERE / "hangar-c-brawl.route").read_text(),
@@ -725,4 +829,4 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, RuntimeError, ValueError) as error:
-        raise SystemExit(f"PAL replay failed. {error}") from None
+        raise SystemExit(f"Holland replay failed. {error}") from None

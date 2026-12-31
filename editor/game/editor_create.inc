@@ -11,6 +11,7 @@
 
 #include <regex>
 #if EDGAME_SLY3
+#include "inventory_model3.h"
 #include "physworld.h"
 #endif
 
@@ -156,6 +157,7 @@ void CEditor::RenumberCopy(std::vector<uint8_t>& rec, int iobjrecSrc, std::size_
 
 int CEditor::CopyRecord(int iobjrec, int igrpDest, const glm::vec3* ppos, bool fSelect, std::string& error)
 {
+    if (m_proj.editing() || m_axisDrag>=0) { error=T("Finish the current edit first."); return 0; }
     if (iobjrec < 0 || iobjrec >= int(m_rec.aobj.size())) { error = "no record"; return 0; }
     if (igrpDest < 0 || igrpDest >= int(m_index.groups.size()) || m_index.groups[igrpDest].objectsPart.empty()) { error = "the group has no Objects part"; return 0; }
     const EDITOBJREC& r = m_rec.aobj[iobjrec];
@@ -175,14 +177,13 @@ int CEditor::CopyRecord(int iobjrec, int igrpDest, const glm::vec3* ppos, bool f
     m_noteCopy.clear();
     const bool fBuilt = FBuildCopy(iobjrec, oidNew, re, rec, error);
     m_igrpCopyDest = -1;
-    if (!fBuilt)
+    if (!fBuilt || rec.empty())
     {
-        m_proj.end();
-        if (m_proj.canUndo() && m_proj.history().back().label == label) m_proj.undo();
+        m_proj.cancel();
+        if (error.empty()) error="empty object record";
         return 0;
     }
     MakeOwnRecord(rec.data());   // (a shared group's record made the level's own)
-    m_proj.begin(label, true);
     std::size_t ibNew = 0;
     bool fOk = m_proj.appendRecord(relDest, rec, &ibNew, error);
     if (fOk) BumpProxiesIn(iobjrec, 1);
@@ -206,12 +207,11 @@ int CEditor::CopyRecord(int iobjrec, int igrpDest, const glm::vec3* ppos, bool f
         else { error = "matrix outside destination record"; fOk = false; }
     }
     else if (fOk && ppos) { error = "no stored placement matrix"; fOk = false; }
-    m_proj.end();
-    m_proj.end();
-    if (!fOk) { if (m_proj.canUndo() && m_proj.history().back().label == label) m_proj.undo(); return 0; }
-    Status(Fmt(T("created %s %d in %s"), SzClass(r.cid), oidNew, m_index.groups[igrpDest].name.c_str()) +
-           (m_noteCopy.empty() ? std::string() : " (" + m_noteCopy + ")"));
-    Reload(fSelect ? oidNew : 0);
+    if (!fOk) { m_proj.cancel(); return 0; }
+    const auto message=Fmt(T("created %s %d in %s"),SzClass(r.cid),oidNew,m_index.groups[igrpDest].name.c_str())+
+        (m_noteCopy.empty() ? std::string() : " ("+m_noteCopy+")");
+    if (!Reload(fSelect ? oidNew : 0,true)) { error=m_status; return 0; }
+    Status(message);
     if (fSelect && fProxy)
         for (const auto& up : m_psw->aploAll)
             if (!up->paloParent && up->oidInstance == oidNew) { m_plSel = up.get(); break; }
@@ -221,7 +221,20 @@ int CEditor::CopyRecord(int iobjrec, int igrpDest, const glm::vec3* ppos, bool f
 bool CEditor::FMakeUnique(LO* plo, std::string& error)
 {
     PLACE pl;
+#if EDGAME_SLY3
+    // Replacing a shared placement also deletes its original record. A
+    // selected child may identify that record but must never replace it.
+    if (!FDirectPlace(plo,pl) || !pl.fProxy || !CanRemove(plo) ||
+        m_proj.editing() || m_axisDrag>=0 || m_detailPreviewFrame>=0)
+    {
+        if (m_fScripted) std::printf("editor: unique refused oid=%d\n",plo ? int(plo->oid) : -1);
+        error=EditorLanguage()=="nl" ? "Selecteer de plaatsing in de Inspector en rond de bewerking af." :
+                                       "Select its placement in the Inspector and finish the edit.";
+        return false;
+    }
+#else
     if (!FPlace(plo, pl) || !pl.fProxy) { error = "only an instance placed by a proxy can be made unique"; return false; }
+#endif
     LO* root = pl.ploLive;
     const int igrp = root->igrp;
     if (igrp < 0 || igrp >= int(m_index.groups.size())) { error = "its group is not known"; return false; }
@@ -267,29 +280,39 @@ bool CEditor::FMakeUnique(LO* plo, std::string& error)
         fOk = FBuildCopy(iobjT, oidNew, re, rec, error);
         m_igrpCopyDest = -1;
         if (!fOk) break;
+        if (rec.empty()) { error="empty object record"; fOk=false; break; }
         if (m_noteCopy.find("carried") != std::string::npos) ++cScripts;
         MakeOwnRecord(rec.data());
         // its matrix: the proxy's placement of the template's own (SetLoMatrix pre-multiplies)
         const auto it = rt.plo ? m_mpobj.find(rt.plo) : m_mpobj.end();
         if (it != m_mpobj.end() && it->second.imat >= 0)
         {
-            const std::size_t ibMatRel = m_rec.afield[size_t(it->second.imat)].ib - rt.ibRecord;
-            if (ibMatRel + 48 <= rec.size())
-            {
-                float a[12];
-                if (!FBytesFromMat(P * MatFromBytes(rec.data() + ibMatRel), a)) { error = "invalid matrix"; fOk = false; break; }
-                std::memcpy(rec.data() + ibMatRel, a, 48);
-            }
+            const auto field=m_rec.afield[size_t(it->second.imat)].ib;
+            if (field<rt.ibRecord || rec.size()<48 || field-rt.ibRecord>rec.size()-48)
+            { error="matrix outside source record"; fOk=false; break; }
+            const auto ibMatRel=field-rt.ibRecord;
+            float a[12];
+            if (!FBytesFromMat(P * MatFromBytes(rec.data() + ibMatRel), a)) { error = "invalid matrix"; fOk = false; break; }
+            std::memcpy(rec.data() + ibMatRel, a, 48);
         }
         if (!(fOk = m_proj.appendRecord(relDest, rec, nullptr, error))) break;
     }
     if (fOk) fOk = m_proj.deleteRecord(relP, ibP, error);
+#if EDGAME_SLY3
+    if (fOk && !FBumpInstances(igrp,-1)) { error="group count update failed"; fOk=false; }
+    if (!fOk) { m_proj.cancel(); return false; }
+    if (!Reload(oidFirst,true)) { error=m_status; return false; }
+    Status(Fmt(EditorLanguage()=="nl" ? "%d losse objecten in %s, waarvan %d met scripts. Specifieke plaatsingsopties vervallen." :
+                                         "%d separate objects in %s, %d with scripts. Placement-specific options were dropped.",
+               int(aiobjT.size()),m_index.groups[size_t(igrpDest)].name.c_str(),cScripts));
+#else
     if (fOk) FBumpInstances(igrp, -1);
     m_proj.end();
     if (!fOk) { if (m_proj.canUndo() && m_proj.history().back().label == label) m_proj.undo(); return false; }
     Status("made unique: proxy " + std::to_string(pl.oidProxy) + " is now " + std::to_string(aiobjT.size()) + " object(s) from " + std::to_string(oidFirst) + " in " +
            m_index.groups[size_t(igrpDest)].name + (cScripts ? ", " + std::to_string(cScripts) + " with their scripts" : "") + " (its proxy's per-instance options are not carried)");
     Reload(oidFirst);
+#endif
     return true;
 }
 
@@ -340,6 +363,7 @@ int CEditor::DuplicateNested(int iobjrec, std::string& error)
 
 #if EDGAME_SLY3
 #include "editor_scene_palette.inc"
+#include "editor_inventory_transfer.inc"
 #endif
 
 void CEditor::DrawCreate()
@@ -374,12 +398,17 @@ void CEditor::DrawCreate()
         if (r.depth != 0) continue;
         if (FCidDerivedFrom(r.cid, EDCID(6)) && r.ibMatrix)
         {
-            const int igrp = IgrpOfProxy(r.oid);
+            const int igrp = IgrpOfProxy(r);
             if (igrp < 0 || setGroup.count(igrp)) continue;
             setGroup.insert(igrp);
             LO* root = nullptr;
+#if EDGAME_SLY3
+            if (const auto roots=m_rootsByMatrix.find(r.ibMatrix); roots!=m_rootsByMatrix.end() && !roots->second.empty())
+                root=roots->second.front();
+#else
             for (const auto& up : m_psw->aploAll)
                 if (!up->paloParent && up->oidInstance == r.oid) { root = up.get(); break; }
+#endif
             a.push_back({m_index.groups[igrp].name + "  (" + (root ? StrLo(root) : std::string("instance")) + ")", root ? AreaOfLo(root) : GA_None, int(i)});
         }
         else if (r.plo && FHasMatrix(r.plo) && glm::length(PosWorld(r.plo)) > 1.0f && r.plo->oidInstance < 0)
@@ -415,14 +444,28 @@ void CEditor::DrawCreate()
         if (!CopyRecord(m_iobjPalette, m_igrpCreate, &p, true, error)) Status("create: " + error);
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    if (ImGui::GetContentRegionAvail().x > ImGui::GetItemRectSize().x+
+        ImGui::CalcTextSize(T("Make unique")).x+2.f*ImGui::GetStyle().FramePadding.x+ImGui::GetStyle().ItemSpacing.x)
+        ImGui::SameLine();
+#if EDGAME_SLY3
+    PLACE candidate;
+    const bool ready=m_plSel && m_asel.size()==1 && FDirectPlace(m_plSel,candidate) &&
+        candidate.fProxy && CanRemove(m_plSel) && !StudioPreviewActive();
+    ImGui::BeginDisabled(!ready);
+#else
     ImGui::BeginDisabled(!m_plSel);
+#endif
     if (ImGui::Button(T("Make unique")))
     {
         std::string error;
         if (!FMakeUnique(m_plSel, error)) Status(std::string(T("make unique")) + ": " + error);
     }
     ImGui::EndDisabled();
+#if EDGAME_SLY3
+    if (!ready && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s",EditorLanguage()=="nl" ? "Kies één vervangbare plaatsing in de Inspector." :
+                                                        "Select one replaceable placement in the Inspector.");
+#endif
 }
 
 }  // namespace edimpl

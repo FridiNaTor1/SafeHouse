@@ -252,6 +252,7 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
     check(title.find_first_not_of(' ')!=title.npos && !std::any_of(title.begin(),title.end(),control)
           && !std::any_of(author.begin(),author.end(),control)
           && doc.at("description").get_ref<const std::string&>().find('\0')==std::string::npos,"invalid metadata");
+    pkg.manifestName=title;
     const auto& regions=doc.at("regions");
     check(regions.is_array() && !regions.empty() && regions.size() <= 3, "invalid regions");
     if (contents.patchesLevels)
@@ -313,7 +314,7 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
             const bool isLevel = !isProfile && (name.starts_with("files/Worlds/") || name.starts_with("files/Regional/"));
             const bool local = privateAssets.contains(name);
             if (isLevel) check(level != pkg.levelParts.end() && level->packagePath() == name, "unexpected level part");
-            const auto limit = isProfile ? atmosphereLimit : isLevel ? levelReadLimit(pkg,*level) : assetLimits::fileBytes;
+            const auto limit = isProfile ? atmosphereLimit : isLevel ? levelReadLimit(*level) : assetLimits::fileBytes;
             const auto remaining = isLevel ? levelTotalLimit-levelBytes : local ? privateRemaining : limit;
             auto bytes=ReadGuestFile(path,std::min(limit,remaining));
             hashEntry(hash,name,bytes);

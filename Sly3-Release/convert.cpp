@@ -23,6 +23,9 @@
 #include "workpool.h"
 
 #include "../platform/brx_decompress.h"
+#ifdef __ANDROID__
+#include "../platform/installer/android_conversion.h"
+#endif
 #include "../platform/platform.h"
 
 #include <nlohmann/json.hpp>
@@ -236,7 +239,14 @@ bool FLoadWorldForCrawl(const FK& fk, int iworld)
     g_pfnNoteKeyRecord = nullptr;
     if (!f) s_awarning.push_back("world " + std::to_string(iworld) + " did not load");
     // (the converter: its textures written now, while the renderer's tables hold them: CONVERTER.md "Textures")
-    if (f && s_ppoolTextures) DumpLoadedWorldTextures(s_dirTextures, s_setTextureName, s_ppoolTextures);
+    if (f && s_ppoolTextures)
+    {
+        DumpLoadedWorldTextures(s_dirTextures, s_setTextureName, s_ppoolTextures);
+#ifdef __ANDROID__
+        // Queued PNGs own their RGBA buffers even before the pool admits them.
+        s_ppoolTextures->Wait();
+#endif
+    }
     return f;
 }
 
@@ -565,13 +575,8 @@ bool FConvertAudio(FILEINFO& f, std::vector<uint8_t>& ab, const fs::path& root, 
     }
     if (f.kind == "movie")
     {
-        std::vector<uint8_t> abVideo;
-        std::map<int, MOVIEAUDIOTRACK> mpaudio;
-        // (from the bytes read: the movie is not read from the disc a second time)
-        if (!FDemuxMovie(ab, abVideo, mpaudio)) { error = "not a PSS"; return false; }
         json aaudio = json::array();
-        for (const auto& [track, t] : mpaudio)
-        {
+        auto writeTrack = [&](int track, const MOVIEAUDIOTRACK& t) {
             std::string rel = WithExt(f.path, FConvertFlac() ? ".flac" : ".wav");
             json ea = {{"track", track}};
             if (track > 0)
@@ -587,9 +592,23 @@ bool FConvertAudio(FILEINFO& f, std::vector<uint8_t>& ab, const fs::path& root, 
             ea["path"] = rel;
             ea["frames"] = t.asample.size() / 2;
             aaudio.push_back(ea);
-        }
+            return true;
+        };
+#ifdef __ANDROID__
+        uint64_t videoSize = 0;
+        if (!FConvertMovie(f.fk, cane::utf8(root / cane::path(f.path)), videoSize, writeTrack, error)) return false;
+        if (!aaudio.empty()) e["audio"] = aaudio;
+        e["size"] = videoSize;
+        cbOut += videoSize;
+#else
+        std::vector<uint8_t> abVideo;
+        std::map<int, MOVIEAUDIOTRACK> mpaudio;
+        if (!FDemuxMovie(ab, abVideo, mpaudio)) { error = "not a PSS"; return false; }
+        for (const auto& [track, t] : mpaudio)
+            if (!writeTrack(track, t)) return false;
         if (!aaudio.empty()) e["audio"] = aaudio;
         ab = std::move(abVideo);
+#endif
         return true;
     }
     if (f.kind == "bank")
@@ -667,7 +686,13 @@ int ConvertCommand(const std::string& out)
     const fs::path root = cane::path(out);
     fs::create_directories(root);
     // the worker threads: the textures' PNGs while the crawl loads the worlds, then every file (CONVERTER.md "Speed")
+#ifdef __ANDROID__
+    const auto limits = cane::installer::AndroidConversionLimits::read();
+    // Explicit threads also prevent the desktop SLY2N_CONVERT_THREADS override raising the ceiling.
+    CWorkPool pool(int(limits.threads), limits.budget, true);
+#else
     CWorkPool pool;
+#endif
     if (g_fConvertTextures)
     {
         s_dirTextures = cane::utf8(root / "Textures");
@@ -713,8 +738,13 @@ int ConvertCommand(const std::string& out)
         JOBOUT& o = aout[i];
         std::string& error = o.error;
         uint64_t& cbOut = o.cbOut;
-        std::vector<uint8_t> ab(f.fk.cb);
-        if (!FReadDisc(isector, 0, ab.data(), ab.size()))
+#ifdef __ANDROID__
+        const bool fStreamMovie = !g_fConvertPs2 && f.kind == "movie";
+#else
+        constexpr bool fStreamMovie = false;
+#endif
+        std::vector<uint8_t> ab(fStreamMovie ? 0 : f.fk.cb);
+        if (!fStreamMovie && !FReadDisc(isector, 0, ab.data(), ab.size()))
         {
             char sz[64];
             std::snprintf(sz, sizeof(sz), "cannot read sector 0x%X", isector);
@@ -768,13 +798,16 @@ int ConvertCommand(const std::string& out)
             error = f.path + ": " + error;
             return;
         }
-        if (!FWriteFile(root / cane::path(f.path), ab.data(), ab.size()))
+        if (!fStreamMovie)
         {
-            error = "cannot write " + f.path;
-            return;
+            if (!FWriteFile(root / cane::path(f.path), ab.data(), ab.size()))
+            {
+                error = "cannot write " + f.path;
+                return;
+            }
+            e["size"] = ab.size();
+            cbOut += ab.size();
         }
-        e["size"] = ab.size();
-        cbOut += ab.size();
         if (!f.asectorCopy.empty()) e["copies"] = f.asectorCopy;
         if (fCompressed) e["decompressed"] = true;
         if (!f.name.empty()) e["name"] = f.name;
@@ -795,7 +828,7 @@ int ConvertCommand(const std::string& out)
         }
         o.e = std::move(e);
         std::lock_guard<std::mutex> lock(mtx);
-        if (++cdone % 50 == 0 || cdone == ajob.size())
+        if (++cdone % 50 == 0 || cdone == ajob.size() || fStreamMovie)
         {
             std::printf("progress %zu %zu %s\n", cdone, ajob.size(), f.path.c_str());
             FProgress(cdone, ajob.size(), "Converting the files", f.path.c_str());   // (the Switch installer's progress)
@@ -805,8 +838,12 @@ int ConvertCommand(const std::string& out)
     auto ajobPath = [&](std::size_t i) { return ajob[i]->second.path; };
     for (std::size_t i : aorder)
     {
+#ifdef __ANDROID__
+        const uint64_t cbWeight = limits.weight(ajob[i]->second.kind, ajob[i]->second.fk.cb);
+#else
         // (the memory a job holds: its disc bytes and its decoded PCM, about 4x; a world's parts 2x)
         const uint64_t cbWeight = uint64_t(ajob[i]->second.fk.cb) * 4;
+#endif
         pool.Push([&convertOne, &aout, &ajobPath, i] {
             try { convertOne(i); }
             catch (const std::exception& e) { aout[i].error = ajobPath(i) + ": " + e.what(); }

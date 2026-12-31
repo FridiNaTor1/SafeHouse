@@ -144,20 +144,19 @@ struct CTMSG
     LO* ploReceiver = nullptr;   // +0x8: where the offer starts (up its parents)
     uint32_t grfFilter = 0;      // +0xC: the contact bytes asked for
     int nState = 0;              // +0x10
-    int fKill3 = 0;              // (Sly 3 +0x28: the hit points to 0 at once, orig3 0x19B6E0; set by SCPT 0x6B's A3)
+    int nKill3 = 0;              // Sly 3 +0x28 (option 125), shared by SCPT 0x6B, projectile and ram contacts.
     glm::vec3 pos{0.0f};         // +0x20
     glm::vec3 vec{0.0f};         // +0x30
     uint32_t grfAccepted = 0;    // +0x44: the receiver's matching bytes
     ALO* paloAccepted = nullptr; // +0x48
     float t = 0.0f;              // +0x4C: when it was accepted
-    int nKill3 = 0;              // (Sly 3's hit record +0x28, 0x240CB0's sixth argument: a fatal hit, e.g. a ram into a plane)
     bool fFromScript3 = false;
     bool fGuardFall3 = false;
 };
 
 // (Sly 3) the contact as a splice object: Sly 3's hit record is a BASIC (class 0xC4, 0x60 bytes, made by orig3 0x240CB0)
 // whose options the scripts read and write in their event 12 handler: 276 the sender (+0x14), 556 the receiver (+0x1C),
-// 123 the kind (+0x20 = grfFilter), 124 the amount (+0x24 = nState), 64 the direction (+0x40), 1495 the accepted bytes
+// 123 the kind (+0x20 = grfFilter), 124 the amount (+0x24 = nState), 125 the fatal flag (+0x28), 64 the direction (+0x40), 1495 the accepted bytes
 // (+0x50 = grfAccepted; 0 makes the receiver ignore it). Lives only while the event runs.
 struct CTMSGBASIC3 : BASIC
 {
@@ -317,6 +316,7 @@ OXA* PoxaAddSw(ALO* pso);                        // 0x1336F0
 void RemoveSwOxa(OXA* poxa);                     // 0x1337D0
 void UpdateSwPox(OXA* poxa, OXA* poxaOther, int k);  // 0x133A38
 bool FOverlapOxa(OXA* poxa, OXA* poxaOther);     // 0x133D08
+bool FBarrierPassesMovingObject3(const ALO* barrier, const LO* moving);
 void FlushSwOxaDirty1();                         // 0x133E30
 void UpdateSwAaox();                             // 0x133E80
 void UpdateSwXps();

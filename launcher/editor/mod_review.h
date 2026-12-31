@@ -47,15 +47,16 @@ inline bool modAbilityCovers(const ModAbility& ability, std::string_view permiss
 class ModReviewDialog {
 public:
     bool active() const { return bool(m_review); }
-    void open(std::shared_ptr<modguest::Review> review) {
+    void open(std::shared_ptr<modguest::Review> review, bool shaderImport = false) {
         m_review = std::move(review);
+        m_shaderImport = shaderImport;
         m_pending = true;
     }
 
     // The review when the player allows the mod, once.
     std::shared_ptr<modguest::Review> draw() {
         if (!m_review) return {};
-        const char* title = tr("Review mod");
+        const char* title = m_shaderImport ? tr("Review shader") : tr("Review mod");
         if (m_pending) {
             ImGui::OpenPopup(title);
             m_pending = false;
@@ -156,6 +157,7 @@ private:
 
     std::shared_ptr<modguest::Review> m_review;
     bool m_pending = false;
+    bool m_shaderImport = false;
 };
 
 }  // namespace cane::ui

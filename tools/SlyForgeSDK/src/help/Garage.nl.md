@@ -2,8 +2,8 @@
 
 ## Maak je eerste voertuigkaart
 
-1. Kies **Project → C++-mod uit voorbeeld → Canal Coupe importeren**. Kies het oorspronkelijke .sly3mod-bestand van de Canal Coupe voor PAL of USA, pakketversie 1. Open de .slyn om aan een bestaand project verder te werken.
-2. Kies een nieuwe projectnaam, bijvoorbeeld **Havenracer**. Zo krijgt het voertuig een eigen mod-ID. Kies het autopictogram en vul **Auto's** in als categorie.
+1. Open **Project → Spelvoorbeelden → C++-mods → Canal Coupe** als dit voorbeeld is meegeleverd. Kies een nieuwe bovenliggende map voor een bewerkbare kopie. Open bij een bestaand project de `.slyn`. Voor de aparte voertuigimport heb je het ondersteunde originele voorbeeldpakket nodig.
+2. Open `src/main.cpp` en zoek `GarageProfile`. Wijzig alleen de getoonde naam bij `garage::car`, bijvoorbeeld in **Havenracer**. Behoud de registratie en de categorie. Gebruik een eigen mod-ID wanneer je een aparte mod deelt, zodat je het origineel behoudt.
 3. Druk op **Ctrl+Shift+B**. Controleer het bouwlog en druk op **F5** voor een testrit op straat. **Testwereld** opent de oefenvloer. Begin te voet, buiten een gesprek of filmpje.
 4. Houd **L3** ingedrukt en tik op **R3**. Op de pc vind je die twee stickknoppen in de bediening van SafeHouse. Standaard houd je **Tab** ingedrukt en klik je met de **rechtermuisknop**. Laat beide los en bevestig met de toets in beeld om het voertuig te plaatsen.
 

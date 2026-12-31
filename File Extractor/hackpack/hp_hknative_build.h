@@ -1,10 +1,11 @@
 #pragma once
-// Bentley's Hackpack: the installer's side of the native Havok form (hp_hknative.h): an original Havok file (the
+// Bentley's Hackpack: the installer's side of the native Havok form (ape-common/havok_native.h): an original Havok file (the
 // big-endian packfile or the tagfile) -> one HKN1 blob, through our generic reader (hk::read). Also the physics records
 // from a hk::Doc (the dev tools' path into bphys) and the checks (the native samples against hk::SplineAnimation's).
 #include <functional>
 
-#include "hp_hknative.h"
+#include "../../ape-common/havok_native.h"
+#include "hp_anim.h"
 
 namespace hp::hkn {
 
@@ -136,7 +137,7 @@ struct PhysExtract {
     }
     void run() {
         using namespace detail;
-        for (const hk::Object* pd : d.all("hkpPhysicsData")) {
+        for (const hk::Object* pd : d.all("hkpPhysicsData", hk::hackpackClassLayout())) {
             PhysDataRec dr{};
             if (const hk::Object* wc = d.obj(pd->get("worldCinfo"))) {
                 dr.hasWorld = 1;
@@ -406,7 +407,7 @@ struct BuildStats {
 inline std::optional<Bytes> buildNativeDoc(const hk::Doc& doc, const Bytes& original, BuildStats* stats = nullptr) {
     BuildStats st;
     std::optional<AnimBuild> anim;
-    if (const auto bindings = doc.all("hkaAnimationBinding"); !bindings.empty()) {
+    if (const auto bindings = doc.all("hkaAnimationBinding", hk::hackpackClassLayout()); !bindings.empty()) {
         const hk::Object* b = bindings.front();
         const hk::Object* a = doc.obj(b->get("animation"));
         if (a && a->cls == "hkaSplineCompressedAnimation") {
@@ -418,12 +419,12 @@ inline std::optional<Bytes> buildNativeDoc(const hk::Doc& doc, const Bytes& orig
         }
     }
     std::optional<hk::Skeleton> skel;
-    for (const hk::Object* s : doc.all("hkaSkeleton")) {
+    for (const hk::Object* s : doc.all("hkaSkeleton", hk::hackpackClassLayout())) {
         skel = hk::readSkeleton(*s);
         break;
     }
     std::optional<PhysRecords> phys;
-    if (!doc.all("hkpPhysicsData").empty()) phys = physicsRecords(doc);
+    if (!doc.all("hkpPhysicsData", hk::hackpackClassLayout()).empty()) phys = physicsRecords(doc);
     if (!anim && !skel && !phys) return std::nullopt;
 
     // the tail: the codec-6 form of a big-endian packfile (exact round trip), else the file as it is
@@ -576,7 +577,7 @@ inline VerifyResult verifyAnim(const Bytes& original, const Bytes& blob) {
     VerifyResult v;
     try {
         const hk::Doc doc = hk::read(original);
-        const auto bindings = doc.all("hkaAnimationBinding");
+        const auto bindings = doc.all("hkaAnimationBinding", hk::hackpackClassLayout());
         if (bindings.empty()) return v;
         const hk::Object* a = doc.obj(bindings.front()->get("animation"));
         if (!a || a->cls != "hkaSplineCompressedAnimation") return v;

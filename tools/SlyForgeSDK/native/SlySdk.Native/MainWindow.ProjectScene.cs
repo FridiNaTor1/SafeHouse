@@ -231,6 +231,7 @@ public partial class MainWindow
 
     private void ChangeHistory(bool redoAction)
     {
+        if (current is "scene" or "worlds" or "overview" or "assets" && AssistantUndo(redoAction,false)) return;
         if (current == "scripts" && !CodeEditor.IsReadOnly)
         {
             if (redoAction) CodeEditor.Redo(); else CodeEditor.Undo();

@@ -1,0 +1,56 @@
+#pragma once
+
+// The same regional template can be used by a mission, a mod, and the menu
+// simultaneously. Only the exact live copy owned by the menu gets free flight
+// and local damage feedback. The world serial guards against address reuse.
+#include "sw.h"
+#include "cm.h"
+#include "dance.h"
+#include "frontend.h"
+#include "skipcut.h"
+#include <string_view>
+
+namespace sly3::debugprops
+{
+// The option sets for the current job may otherwise skip the model group.
+// Only the isolated source reader calls this, never the active level.
+inline bool needsGroup(int world, std::string_view group)
+{
+    if (world == 15)
+        return group == "FK$Xh_raft" || group == "FK$Xh_biplane_hero_multi"
+            || group == "FK$Xrc_chopper_static_geom" || group == "FK$Xrc_chopper"
+            || group == "FK$Xrock_throw_ammo" || group == "FK$Xtank_ammo"
+            || group == "FK$Xh_tool_chest" || group == "FK$Xh_mug"
+            || group == "FK$Xh_lamp_post" || group == "FK$Xcrate_small";
+    return world == 23 && (group == "FK$Xc_rccar" || group == "FK$Xthrow_rock"
+        || group == "FK$Xc_fb_vase" || group == "FK$Xc_lamp_post" || group == "FK$Xc_banner"
+        || group == "FK$Xc_powder_keg_cart" || group == "FK$Xc_boat");
+}
+
+// A film or a scripted scene has the player and the camera: nobody may be taken
+// out of it, neither into a vehicle nor into another character. The cameras the
+// scripts set (a camera object, their keys) have the priorities from 10 on; those
+// of the players, their gadgets and vehicles are lower.
+inline bool sceneRunning()
+{
+    return g_fMoviePlaying || FMoviesQueued() || FCutsceneActive() || FDanceActive() ||
+           (g_cm.ccpr > 0 && g_cm.acpr[0].cpp >= 10);
+}
+
+struct Ride {
+    uint32_t serial = 0;
+    LO* vehicle = nullptr;
+    LO* pilot = nullptr;
+};
+inline Ride ride;
+inline bool owns(const LO* object)
+{
+    return object && object == ride.vehicle && g_psw && ride.serial == g_psw->serial;
+}
+
+// The original controllers retain internal state while their vehicles are removed.
+void beginFlight(LO*);
+void endFlight(LO*);
+void beginRowing(LO*);
+void beginDriving(LO*);
+}

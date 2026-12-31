@@ -15,7 +15,54 @@ public partial class MainWindow
     private string[] gameTextureFiles = [];
     private int gameTexturePage;
     private TextureEdit? textureEdit;
-    private sealed record TextureEdit(ProjectArchive Project, BrowserItem Source, int? Material, string Path, byte[] Hash);
+    private sealed record MaterialRevision(int Index, string Model, string? Builder);
+    private sealed record TextureEdit(ProjectArchive Project, BrowserItem Source, int? Material, string Path, byte[] Hash,
+        MaterialRevision? Revision = null);
+
+    // A material index has meaning only within one version of a model. Include the
+    // editable source as well, since StoreModelEdit can update both project entries.
+    private MaterialRevision? CaptureMaterialRevision(BrowserItem item, int? material, out byte[]? model)
+    {
+        model = null;
+        if (material is not int index) return null;
+        model = ReadPortableModel(item);
+        var draft = item.FromProject ? project!.Entries.GetValueOrDefault(ModelBuilderSourcePath(item.Value)) : null;
+        return new(index, ArtifactHash(model), draft == null ? null : ArtifactHash(draft));
+    }
+
+    private bool TextureTargetUnchanged(TextureEdit edit, out byte[]? verifiedModel)
+    {
+        verifiedModel = null;
+        if (!ReferenceEquals(edit.Project, project)) return false;
+        var item = edit.Source;
+        if (item.FromProject && !edit.Project.Entries.ContainsKey(item.Value)) return false;
+        try
+        {
+            if (edit.Material != null)
+                return edit.Revision != null && edit.Revision == CaptureMaterialRevision(item, edit.Material, out verifiedModel);
+            if (IsGameTexture(item))
+            {
+                var name = Path.GetFileName(item.Value);
+                if (textureMappings.ContainsKey(name) || edit.Project.Entries.ContainsKey("assets/textures/" + name.ToLowerInvariant()))
+                    return false;
+            }
+            using var png = OpenTexture(item);
+            return png.Length <= 32 * 1024 * 1024 && SHA256.HashData(png).AsSpan().SequenceEqual(edit.Hash);
+        }
+        catch (Exception issue) when (issue is IOException or UnauthorizedAccessException or InvalidDataException
+            or InvalidOperationException or ArgumentException or System.Text.Json.JsonException or KeyNotFoundException)
+        {
+            // A missing model, unreadable sidecar or broken file is not a safe target.
+            return false;
+        }
+    }
+
+    private bool SameTextureTarget(TextureEdit edit, BrowserItem item, int? index) =>
+        ReferenceEquals(edit.Project, project) && edit.Material == index &&
+        edit.Source.FromProject == item.FromProject && edit.Source.Value == item.Value;
+
+    private bool CanReopenTextureEdit(TextureEdit edit, BrowserItem item, int? index) =>
+        SameTextureTarget(edit, item, index) && File.Exists(edit.Path) && TextureTargetUnchanged(edit, out _);
 
     private void EnsureAssetProject()
     {
@@ -41,36 +88,35 @@ public partial class MainWindow
 
         if (!File.Exists(settings.ImageEditor)) ChooseImageEditor();
         if (!File.Exists(settings.ImageEditor)) return;
-        if (textureEdit is { } previous && ReferenceEquals(previous.Project, project) && previous.Source.Value == item.Value
-            && previous.Material == material?.Index && File.Exists(previous.Path))
+        if (textureEdit is { } previous && CanReopenTextureEdit(previous, item, material?.Index))
         {
             LaunchImageEditor(previous.Path);
             return;
         }
-        if (textureEdit is { } pending && ReferenceEquals(pending.Project, project)
-            && MessageBox.Show(this, T(
-                "Er staat al een werkkopie open. Een nieuwe kopie starten? Je vorige PNG blijft in de werkmap staan.",
-                "A working copy is already open. Start a new copy? The previous PNG stays in the working folder."),
-                "Sly SDK", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-
-        byte[] source;
-        if (material?.Albedo is { } albedo)
+        if (textureEdit is { } pending && ReferenceEquals(pending.Project, project))
         {
-            using var png = new MemoryStream();
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(albedo.SourcePixels));
-            encoder.Save(png);
-            source = png.ToArray();
+            var prompt = SameTextureTarget(pending, item, material?.Index)
+                ? T("De bron is gewijzigd of de werkkopie ontbreekt. Een nieuwe PNG maken van de huidige selectie?",
+                    "The source changed or the working copy is missing. Create a new PNG from the current selection?")
+                : T("Er staat al een werkkopie open. Een nieuwe kopie starten?",
+                    "A working copy is already open. Start a new copy?");
+            if (File.Exists(pending.Path))
+                prompt += "\n\n" + T("Je vorige PNG blijft bewaard.", "Your previous PNG will be kept.") + "\n" + pending.Path;
+            if (MessageBox.Show(this, prompt, "SlyForge Studio", MessageBoxButton.YesNo, MessageBoxImage.Question,
+                MessageBoxResult.No) != MessageBoxResult.Yes) return;
         }
+
+        TextureEdit edit;
+        if (material != null) edit = CreateMaterialEdit(item, material);
         else
         {
             using var png = OpenTexture(item);
             if (png.Length > 32 * 1024 * 1024) throw new InvalidDataException(T("De PNG is groter dan 32 MB.", "The PNG exceeds 32 MB."));
-            source = new byte[checked((int)png.Length)];
+            var source = new byte[checked((int)png.Length)];
             png.ReadExactly(source);
+            EnsureAssetProject();
+            edit = CreateTextureEdit(item, null, source);
         }
-        EnsureAssetProject();
-        var edit = CreateTextureEdit(item, material?.Index, source);
         LaunchImageEditor(edit.Path);
         textureEdit = edit;
         UpdateTextureEditControls();
@@ -79,13 +125,31 @@ public partial class MainWindow
             $"Save the PNG in your image editor, then click ‘Apply saved edit’ · {edit.Path}"));
     }
 
-    private TextureEdit CreateTextureEdit(BrowserItem item, int? material, byte[] source)
+    private TextureEdit CreateMaterialEdit(BrowserItem item, MaterialSwatch swatch, string? workingRoot = null)
     {
-        var folder = Path.Combine(Local, "Texture edits", Guid.NewGuid().ToString("N"));
+        // A swatch cached before a file change can still be on screen. Obtain
+        // pixels and version from the same model, including its glTF sidecars.
+        var revision = CaptureMaterialRevision(item, swatch.Index, out var model);
+        var current = model == null ? null : GltfModels.Read(model)
+            .FirstOrDefault(part => part.MaterialIndex == swatch.Index && part.BaseColor != null);
+        if (current?.BaseColor is not { } albedo || current.MaterialName != swatch.Parts[0].MaterialName)
+            throw new InvalidOperationException(T("Dit materiaal is gewijzigd. Selecteer het model en het materiaal opnieuw.",
+                "This material changed. Select the model and material again."));
+        using var png = new MemoryStream();
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(albedo.SourcePixels));
+        encoder.Save(png);
+        EnsureAssetProject();
+        return CreateTextureEdit(item, revision, png.ToArray(), workingRoot);
+    }
+
+    private TextureEdit CreateTextureEdit(BrowserItem item, MaterialRevision? revision, byte[] source, string? workingRoot = null)
+    {
+        var folder = Path.Combine(workingRoot ?? Local, "Texture edits", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, SafeName(item.Label) + ".png");
         File.WriteAllBytes(file, source);
-        return new TextureEdit(project!, item, material, file, SHA256.HashData(source));
+        return new TextureEdit(project!, item, revision?.Index, file, SHA256.HashData(source), revision);
     }
 
     private void LaunchImageEditor(string path)
@@ -109,12 +173,11 @@ public partial class MainWindow
     }
 
     private TextureEdit? GetMaterialEdit() => textureEdit is { Material: int index } edit
-        && ReferenceEquals(edit.Project, project)
-        && AssetTiles.SelectedItem is BrowserItem model && model.Value == edit.Source.Value
+        && AssetTiles.SelectedItem is BrowserItem model && SameTextureTarget(edit, model, index)
         && MaterialSwatches.SelectedItem is MaterialSwatch material && material.Index == index ? edit : null;
 
     private TextureEdit? GetTextureEdit() => textureEdit is { Material: null } edit
-        && ReferenceEquals(edit.Project, project) && textureAsset?.Value == edit.Source.Value ? edit : null;
+        && textureAsset is { } item && SameTextureTarget(edit, item, null) ? edit : null;
 
     private void UpdateTextureEditControls()
     {
@@ -150,9 +213,17 @@ public partial class MainWindow
             Log(T("Sla eerst je wijzigingen op in dezelfde PNG.", "Save your changes to the same PNG first."));
             return;
         }
+        if (!TextureTargetUnchanged(edit, out var verifiedModel))
+        {
+            var warning = T("Bron gewijzigd. Niets toegepast. Open de huidige selectie opnieuw in de foto-editor.",
+                "Source changed. Nothing applied. Reopen the current selection in the image editor.");
+            Log(warning + "\n" + edit.Path, true);
+            Status.ToolTip = warning + "\n" + edit.Path;
+            return;
+        }
         var item = edit.Source;
         string destination;
-        if (edit.Material is int material) destination = ApplyMaterial(item, material, null, replacement);
+        if (edit.Material is int material) destination = ApplyMaterial(item, material, null, replacement, verifiedModel);
         else if (IsGameTexture(item))
         {
             var target = Path.GetFileName(item.Value);
@@ -168,7 +239,8 @@ public partial class MainWindow
             modified = true;
         }
 
-        textureEdit = edit with { Hash = hash, Source = item with { Value = destination, FromProject = true } };
+        var updated = item with { Value = destination, FromProject = true, Gallery = null };
+        textureEdit = edit with { Hash = hash, Source = updated, Revision = CaptureMaterialRevision(updated, edit.Material, out _) };
         if (current == "textures")
         {
             if (AssetSource.SelectedIndex != 0) AssetSource.SelectedIndex = 0;
@@ -263,20 +335,17 @@ public partial class MainWindow
 
         var gameText = T($"{gameTextureFiles.Length:N0} speltexturen", $"{gameTextureFiles.Length:N0} game textures");
         var modelText = T("Geen lokale modelexports", "No local model exports");
-        if (game.Region == "Europe")
-        {
-            var worlds = PalWorldCodes(game);
-            var characterCount = ReadPalModelCatalog(worlds).Count;
-            var meshCount = LinkedPalObjects(worlds).Count();
-            if (characterCount + meshCount > 0)
-                modelText = T($"{meshCount:N0} OBJ · {characterCount:N0} personages", $"{meshCount:N0} OBJ · {characterCount:N0} characters");
-        }
+        var characterCount = GameMeshCatalog(game).Count;
+        var meshCount = game.Region == "Europe" ? LinkedPalObjects(PalWorldCodes(game)).Count() : 0;
+        if (characterCount + meshCount > 0)
+            modelText = T($"{meshCount:N0} OBJ · {characterCount:N0} personagemodellen", $"{meshCount:N0} OBJ · {characterCount:N0} character models");
 
         GameAssetStatus.Text = $"{gameText} · {modelText}";
     }
 
     private BrowserItem[] FilterAssetRows(string query, out int total)
     {
+        StopGameBrowser();
         bool Matches(BrowserItem item) => item.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
             || item.Source.Contains(query, StringComparison.OrdinalIgnoreCase)
             || Path.GetFileName(item.Value).Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -296,19 +365,15 @@ public partial class MainWindow
                 .Where(path => Path.GetFileName(path).Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
             total = files.Length;
             var start = SetGameAssetPage(total);
-            return files.Skip(start).Take(GameTexturePageSize).Select(path =>
-            {
-                var item = new BrowserItem(Path.GetFileNameWithoutExtension(path), path, Source: "SafeHouse");
-                return item with { Thumbnail = AssetThumbnail(item) };
-            }).ToArray();
+            return StartGamePage(files.Skip(start).Take(GameTexturePageSize)
+                .Select(path => new BrowserItem(Path.GetFileNameWithoutExtension(path), path, Source: "SafeHouse")));
         }
 
         var filtered = (BrowsingPalMeshes ? browser.Concat(linkedPalMeshes) : browser).Where(Matches).ToArray();
         total = filtered.Length;
         var first = SetGameAssetPage(total);
         if (BrowsingOriginalCharacters) return filtered.Skip(first).Take(GameTexturePageSize).ToArray();
-        return filtered.Skip(first).Take(GameTexturePageSize)
-            .Select(item => IsPalObj(item) || item.Actor is not null ? item : item with { Thumbnail = AssetThumbnail(item) }).ToArray();
+        return StartGamePage(filtered.Skip(first).Take(GameTexturePageSize));
     }
 
     private int SetGameAssetPage(int total)

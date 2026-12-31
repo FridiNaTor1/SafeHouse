@@ -1,0 +1,4 @@
+after-warp 0
+waittask 4418 1 300 -
+waitpo 38546 300
+input 240 L2@22+3,R2@66+3,L2@110+3,R2@154+3

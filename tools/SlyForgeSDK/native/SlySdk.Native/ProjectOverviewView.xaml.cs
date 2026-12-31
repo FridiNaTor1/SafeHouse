@@ -2,6 +2,8 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Automation;
 using System.Windows.Media;
 
 namespace SlySdk.Native;
@@ -14,7 +16,14 @@ public sealed record ProjectOverviewInfo(
     string? BuildIssue = null, bool ValidationRunning = false, string? BuildSource = null,
     string? PlaytestIssue = null, string? PlaytestLabel = null, string? PlaytestTip = null, bool PlaytestEnabled = false,
     bool VehicleAddon = false, bool TestWorldEnabled = false, bool PlatformDeveloper = false, bool Guest = false,
-    string? GuestMain = null);
+    string? GuestMain = null)
+{
+    internal OverviewStep? NextStep { get; init; }
+    internal string? PlayHint { get; init; }
+    internal string? TestWorldIssue { get; init; }
+    internal bool Shader { get; init; }
+    internal bool LevelPackage { get; init; }
+}
 
 public sealed partial class ProjectOverviewView : UserControl
 {
@@ -24,6 +33,11 @@ public sealed partial class ProjectOverviewView : UserControl
     {
         InitializeComponent();
         ModuleCards.Tag = 2;
+        BuildActions.SizeChanged += (_, e) =>
+        {
+            double limit = Math.Max(1, e.NewSize.Width - 6);
+            ValidateAction.MaxWidth = PlaytestAction.MaxWidth = ExportAction.MaxWidth = limit;
+        };
         ShowProject(null, false);
     }
 
@@ -58,15 +72,19 @@ public sealed partial class ProjectOverviewView : UserControl
             OverviewMainContent.Children.Remove(BuildPanel);
             OverviewMainContent.Children.Insert(moduleIndex, BuildPanel);
         }
-        ModuleHeading.Text = guest ? T($"{guestLanguage}-project", $"{guestLanguage} project") : jetpack ? T("Jetpack-project", "Jetpack workspace")
-            : vehicle ? T("Voertuigproject", "Vehicle workspace") : T("Tooling", "Toolkit modules");
+        ModuleHeading.Text = project?.Shader == true ? "Shader Studio" : guest ? T($"{guestLanguage}-project", $"{guestLanguage} project") : jetpack ? T("Jetpack-project", "Jetpack workspace")
+            : vehicle ? T("Voertuigproject", "Vehicle workspace") : T("Gereedschap", "Tools");
         BuildHeading.Text = T("Buildoverzicht", "Build summary");
         InspectorHeading.Text = T("Projectgegevens", "Project information");
         StatisticsHeading.Text = T("Projectstatistieken", "Project statistics");
-        BuildActions.Visibility = guest ? Visibility.Collapsed : Visibility.Visible;
-        ValidateAction.Content = T("Valideer project", "Validate project");
+        ShowStep(project?.NextStep, T("Volgende stap", "Next step"));
+        BuildActions.Visibility = project is null ? Visibility.Collapsed : Visibility.Visible;
+        ValidateAction.Tag = guest ? "buildGuest" : "validate";
+        ValidateAction.Content = guest ? T("Bouwen", "Build") : T("Valideer project", "Validate project");
         PlaytestAction.Content = project?.PlaytestLabel ?? T($"Test origineel ({playtestKey})", $"Test original ({playtestKey})");
-        ExportAction.Content = jetpack || project?.PlayableChanges == true
+        ExportAction.Content = project?.LevelPackage == true ? T("Level exporteren…", "Export level…")
+            : guest ? T("Mod opslaan als…", "Save mod as…")
+            : jetpack || project?.PlayableChanges == true
             ? T("Exporteer SafeHouse-mod…", "Export SafeHouse mod…")
             : T("Deel projectpakket…", "Share project package…");
         MetadataAction.Content = T("Bewerk metadata…", "Edit metadata…");
@@ -100,7 +118,7 @@ public sealed partial class ProjectOverviewView : UserControl
             Card("vehicle-settings", T("Voertuiginstellingen", "Vehicle settings"),
                 T("Rijgedrag, volgcamera, koplampen en schade", "Handling, follow camera, headlights and damage"), "BuildIcon"),
             Card("playtest-test-world", T("Testwereld", "Test World"),
-                T("Plaats en bestuur de wagen op een lege vloer", "Place and drive the vehicle on an empty floor"), "OverviewWorld")
+                project?.TestWorldIssue ?? T("Plaats en bestuur de wagen op een lege vloer", "Place and drive the vehicle on an empty floor"), "OverviewWorld")
                 with { Enabled = project!.TestWorldEnabled },
             project.PlatformDeveloper
                 ? Card("vehicle-engine", "SafeHouse C++",
@@ -136,7 +154,15 @@ public sealed partial class ProjectOverviewView : UserControl
         BuildPayload.Visibility = BuildPayload.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         BuildSource.Text = project?.BuildSource ?? "";
         BuildSource.Visibility = BuildSource.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        BuildIssue.Text = project?.BuildIssue ?? project?.PlaytestIssue ?? "";
+        PlayHint.Text = project?.PlayHint ?? "";
+        PlayHint.Visibility = PlayHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        var exportIssue = project?.BuildIssue;
+        var playIssue = project?.PlaytestIssue;
+        BuildIssue.Text = string.Join("\n", new[]
+        {
+            exportIssue is null ? null : "Export · " + exportIssue,
+            playIssue == null || playIssue == exportIssue ? null : T("Test · ", "Playtest · ") + playIssue
+        }.OfType<string>());
         BuildIssue.Visibility = BuildIssue.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         var (validation, color) = project?.ValidationPassed switch
         {
@@ -148,7 +174,7 @@ public sealed partial class ProjectOverviewView : UserControl
         {
             true => T("Mod gebouwd", "Mod built"),
             false => T("Bouwen mislukt · zie buildlog", "Build failed · see Build Log"),
-            _ => T($"Bouwen maakt een pakket in dist. {playtestKey} bouwt en test.", $"Build creates a package in dist. {playtestKey} builds and tests.")
+            _ => T("Bouwen maakt een .sly3mod in dist.", "Build creates a .sly3mod in dist.")
         };
         ValidationState.Text = guest && project?.ValidationRunning == true ? T("Bezig met bouwen…", "Building…") : jetpack && project?.ValidationRunning == true
             ? T("Pakket controleren…", "Checking package…") : validation;
@@ -161,7 +187,7 @@ public sealed partial class ProjectOverviewView : UserControl
             new(T("Naam", "Name"), Empty(project?.Name)),
             new(T("Auteur", "Author"), Empty(project?.Author)),
             new(T("Versie", "Version"), Empty(project?.Version)),
-            new(T("Modtype", "Mod type"), guest ? $"{guestLanguage} · WASM" : Empty(project?.Category)),
+            new(T("Modtype", "Mod type"), project?.Shader == true ? "GLSL · WASM" : guest ? $"{guestLanguage} · WASM" : Empty(project?.Category)),
             new(T("Doel", "Target"), Empty(project?.Target)),
             new(T("Regio", "Region"), Empty(project?.Region))
         };
@@ -182,26 +208,49 @@ public sealed partial class ProjectOverviewView : UserControl
         ValidateAction.IsEnabled = project is not null && !project.ValidationRunning;
         PlaytestAction.IsEnabled = project?.PlaytestEnabled == true;
         ExportAction.IsEnabled = project is not null && project.BuildIssue is null && !(guest && project.ValidationRunning);
-        PlaytestAction.ToolTip = project?.PlaytestTip;
+        PlaytestAction.ToolTip = project?.PlaytestIssue ?? project?.PlaytestTip;
         ExportAction.ToolTip = project?.BuildIssue;
         ToolTipService.SetShowOnDisabled(PlaytestAction, true);
         ToolTipService.SetShowOnDisabled(ExportAction, true);
         MetadataAction.IsEnabled = project is not null;
     }
 
+    private void ShowStep(OverviewStep? step, string heading)
+    {
+        NextLinks.Inlines.Clear();
+        NextStepPanel.Visibility = step == null ? Visibility.Collapsed : Visibility.Visible;
+        if (step == null) return;
+        NextHeading.Text = heading + " · " + step.Title;
+        NextDetail.Text = step.Detail;
+        NextLinks.Visibility = step.Links.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (command, label) in step.Links)
+        {
+            if (NextLinks.Inlines.Count != 0)
+                NextLinks.Inlines.Add(new Run("   ·   ") { Foreground = (Brush)FindResource("Muted") });
+            var link = new Hyperlink(new Run(label)) { Tag = command, Foreground = (Brush)FindResource("AccentHover") };
+            AutomationProperties.SetAutomationId(link, "ProjectStep_" + command);
+            AutomationProperties.SetName(link, label);
+            link.Click += (_, _) => ActionRequested?.Invoke(command);
+            NextLinks.Inlines.Add(link);
+        }
+    }
+
     private void OnOverviewSizeChanged(object sender, SizeChangedEventArgs e)
     {
         var width = e.NewSize.Width;
-        var stacked = width < 565;
-        OverviewInspectorColumn.Width = new GridLength(stacked ? 0 : width > 900 ? 224 : 195);
+        var inspector = Math.Max(205, FontSize * 16);
+        var stacked = width < inspector + 435;
+        OverviewInspectorColumn.Width = new GridLength(stacked ? 0 : inspector);
         OverviewInspector.SetValue(Grid.ColumnProperty, stacked ? 0 : 1);
         OverviewInspector.SetValue(Grid.RowProperty, stacked ? 1 : 0);
-        var logoWidth = width >= 900 ? 174 : width >= 645 ? 146 : 116;
-        HeroArtColumn.Width = new GridLength(logoWidth + 12);
+        var usable = width - OverviewInspectorColumn.Width.Value - 35;
+        var logoWidth = usable >= 750 ? 174 : usable >= 580 ? 146 : 110;
+        HeroMark.Visibility = usable >= 420 ? Visibility.Visible : Visibility.Collapsed;
+        HeroArtColumn.Width = new GridLength(usable >= 420 ? logoWidth + 12 : 0);
         HeroMark.Width = logoWidth;
         HeroMark.Height = logoWidth * .51;
-        ModuleCards.Tag = width >= 890 ? 3 : width >= 400 ? 2 : 1;
-        ProjectFile.MaxWidth = Math.Clamp(width - 173, 120, 340);
+        ModuleCards.Tag = Math.Clamp((int)(usable / Math.Max(205, FontSize * 15)), 1, 3);
+        ProjectFile.MaxWidth = ProjectEdition.MaxWidth = Math.Clamp(usable - HeroArtColumn.Width.Value - 75, 65, 340);
     }
 
     private void SendAction(object sender, RoutedEventArgs e)

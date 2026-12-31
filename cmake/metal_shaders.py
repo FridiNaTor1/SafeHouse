@@ -331,8 +331,8 @@ def main():
 
     work = args.output / 'metal_shaders'
     work.mkdir(parents=True, exist_ok=True)
-    if args.game == 'Bentley-Release/shaders':
-        from vulkan_shaders import BENTLEY_PROGRAMS
+    from vulkan_shaders import AGL_SHADER_DIR, BENTLEY_PROGRAMS
+    if args.game == AGL_SHADER_DIR:
         table = [(k, (v, g, f), args.game, defines) for k, v, g, f, defines, _ in BENTLEY_PROGRAMS]
     else:
         table = [(k, (v, g, f), args.game if d == SLY1 else d, {}) for k, v, g, f, d in SLY1_PROGRAMS]

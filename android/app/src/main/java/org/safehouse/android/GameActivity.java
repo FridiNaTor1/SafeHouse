@@ -97,7 +97,9 @@ public class GameActivity extends SDLActivity {
             controls = new TouchControls(this);
             mLayout.addView(controls, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             capture = DebugCapture.start(this, mSurface, controls);
-            if (Build.VERSION.SDK_INT >= 33 && "Bentley-Release".equals(NativeBridge.gameLibrary(getIntent()))) {
+            // Android's Back is the pause (Start) in a game and Back in its menus. Android 16 no longer sends it as a
+            // key: without a callback of ours it would end the game at once.
+            if (Build.VERSION.SDK_INT >= 33) {
                 final Handler handler = new Handler(Looper.getMainLooper());
                 android.window.OnBackInvokedCallback callback = () -> {
                     SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_BACK);

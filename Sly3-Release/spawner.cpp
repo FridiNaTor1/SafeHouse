@@ -8,6 +8,7 @@
 #include "ai.h"
 #include "aipursuit.h"
 #include "detect.h"
+#include "debug_encounters.h"
 #include "brx.h"
 #include "clock.h"
 #include "cls.h"
@@ -494,6 +495,9 @@ void UpdateSpawner(LO* p)
     }
     const glm::vec3 pos = PosCenter();
     CheckSlots(sp, pos);
+    // Keep cleaning up old slots and running authored events even when the
+    // player has suspended the next ambient patrol. Leave global AI alone.
+    if (debug_encounters::paused()) return;
     if (g_clock.t < sp.tNext) return;
     sp.tNext = g_clock.t + 1.0f;
     if (sp.cUsed == static_cast<int>(sp.aslot.size()) && DistXY(pos, sp.posLast) < 300.0f) return;
@@ -647,6 +651,7 @@ void StartSpawner(SW* psw, LO* plo)
 
 void ResetSpawners()
 {
+    debug_encounters::pause(false);
     s_mpspawner.clear();
     s_mppathrec.clear();
 }

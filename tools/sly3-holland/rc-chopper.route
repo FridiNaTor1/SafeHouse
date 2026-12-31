@@ -17,11 +17,8 @@ aim 150 420 -12350 walk R1@48+6,R1@85+6,R1@122+6 strength=1.0
 aim 55 420 -6000 walk R1@5+6,R1@40+6 strength=1.0
 waitcmd 3132 21 780 ever
 waitcmd 3132 61 360 ever
-wait 68
-chase 0x3A 96500 1180 330 -800 5000 walk within=12000 strength=1.0
-aim 65 1040 -12400 walk CROSS@1+4 strength=1.0
-aim 112 1025 -12400 walk R1@48+6,R1@85+6 strength=1.0
-aim 52 1025 -6100 walk R1@5+6,R1@40+6 strength=1.0
+# The guard has landed. Stage offshore while the first ram reaches the hangar.
+aim 390 1040 -12400 walk - strength=1.0
 # Catch the stationary ram first while the other one is moving.
 move 540 -4250 170 480 2500 3650 walk strength=1.0
 move 1531 -7572 765 360 2500 3650 walk strength=1.0
@@ -52,10 +49,18 @@ waitcmd 3132 67 180 ever
 wait 200
 move -300 -9500 230 710 2500 3650 walk strength=1.0
 waitcmd 3132 82 830 ever
-waitcmd 3132 84 160 ever
-waitobj 0x2F 92377 0 -7000 16800 210
-waitcmd 113928 2 1050
-chase 0x2F 92377 700 630 -800 5000 walk within=18500 strength=1.0
+# Defend the hangar from both patrols during the second tank approach.
+move 540 -4250 170 710 2500 3650 walk strength=1.0
+chase 0x3A 113486 765 520 -800 5000 walk within=16500 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 177 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6 strength=1.0
+waitcmd 3132 84 150 ever
+move 1280 -4250 170 710 2500 3650 walk strength=1.0
+chase 0x3A 96500 765 520 -800 5000 walk within=16500 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 177 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6 strength=1.0
+waitobj 0x2F 92377 -3605 -6916 140 640
+chase 0x2F 92377 750 670 -800 5000 walk within=19500 strength=1.0
 aim 65 0 -1510 walk CROSS@1+4 strength=1.0
 aim 480 0 5500 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6,R1@233+6,R1@270+6,R1@307+6,R1@344+6,R1@381+6,R1@418+6,R1@455+6 strength=1.0
 waitcmd 113930 7 300

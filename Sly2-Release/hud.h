@@ -110,6 +110,9 @@ public:
     MARK Mark() const { return {m_atri.size(), m_aline.size(), m_aquad.size()}; }
     bool FBoundsSince(const MARK& mark, glm::vec2& lo, glm::vec2& hi) const;
     void ShiftSince(const MARK& mark, float dx);
+    // (co-op, coop.h: a shared counter moved into the shared bar) everything queued after the mark scaled by s about
+    // pivot, then moved by d (canvas pixels)
+    void TransformSince(const MARK& mark, float s, glm::vec2 pivot, glm::vec2 d);
     // Draws the frame's 2D into the scene target (over what is there).
     void Flush(int width, int height);
 

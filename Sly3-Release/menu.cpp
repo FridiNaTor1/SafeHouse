@@ -20,11 +20,13 @@
 #include "game/cond3.h"
 #include "game/task3.h"
 #include "remappage.h"
+#include "trophies.h"
 #include "audio.h"
 #include "../platform/sly3_settings.h"
 #include "../platform/audio_devices.h"
 #include "epmenu3.h"
 #include "card3.h"
+#include "cloudsave.h"
 #include "pcinput.h"
 #include "porttext.h"
 #include "region.h"
@@ -37,12 +39,16 @@
 #include "cls.h"
 #include "disc.h"
 #include "display.h"
+#include "graphics_pause.h"
+#include "graphics_pause_ui.h"
+#include "graphics_quality.h"
 #include "frontend.h"
 #include "gl.h"
 #include "fsr.h"
 #include "hudwidget.h"
 #include "po.h"
 #include "ref.h"
+#include "renderer.h"
 #include "savedata.h"
 #include "screenrt.h"
 #include "shop.h"
@@ -55,8 +61,14 @@
 #include "../platform/platform.h"
 #include "../platform/system_settings.h"
 #include "modsave.h"
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 #include "mod_shader_options.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "shader_menu.h"
+#endif
+#endif
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#include "shader_pause_page.h"
 #endif
 
 #include <GLFW/glfw3.h>
@@ -152,7 +164,7 @@ enum NATIVEID : int
     // binocucom / turrets (NID_InvertX / NID_InvertY: the mouse's camera)
     NID_Pc2 = NID_Base + 0x100,
     NID_LongShadows = NID_Pc2, NID_InvertPage, NID_PadInvertX, NID_PadInvertY, NID_BinocInvertX, NID_BinocInvertY,
-    NID_TurretInvertX, NID_TurretInvertY, NID_AutoCameraRotation,
+    NID_TurretInvertX, NID_TurretInvertY, NID_AutoCameraRotation, NID_TunnelStick,
     NID_RemapPage,   // Remap Controls...: the Remap page (remappage.h)
     NID_AudioPage, NID_AudioOutput, NID_AudioInput, NID_AudioHeadsetOutput, NID_ControllerSpeaker,
     // (settings v22, display.h monitor; platform/monitor_select.h) Monitor: after the window mode (desktop only)
@@ -167,6 +179,14 @@ enum NATIVEID : int
     // of the original's Center Screen... (the options page)
     NID_HudPlacement,
     NID_ShaderPage, NID_ShaderFirst,
+    NID_GraphicsPreset = NID_Base + 0x3000,
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+    NID_ShaderStudio = NID_Base + 0x3001,
+#endif
+    NID_GraphicsPage = NID_Base + 0x3010, NID_RenderScale, NID_Aniso, NID_MipFilter, NID_MipBias, NID_MaxMip,
+    NID_Pom, NID_Pbr, NID_PomRange, NID_PomFade,
+    NID_Packs, NID_PackChoice, NID_Bounces, NID_ReloadPack, NID_WatchPack,
+    NID_Trophies = NID_Base + 0x0800,        // the Trophies page (trophies.h)
     NID_LanguageFirst = NID_Base + 0x4000,  // custom languages
 };
 constexpr uint32_t PFN_NativeDisplay = 0xFFFF0001;   // (a native select function)
@@ -175,13 +195,18 @@ constexpr uint32_t PFN_NativeDisplayPage = 0xFFFF0003;   // (the PC display opti
 constexpr uint32_t PFN_NativeControls = 0xFFFF0004;      // (a controls option: cycled)
 constexpr uint32_t PFN_NativeControlsPage = 0xFFFF0005;
 constexpr uint32_t PFN_NativeKeyboardPage = 0xFFFF0006;
-#ifdef _WIN32
+constexpr uint32_t PFN_GraphicsPage = 0xFFFF0030;
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 constexpr uint32_t PFN_ShaderPage = 0xFFFF0024, PFN_ShaderOption = 0xFFFF0025;
+#endif
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+constexpr uint32_t PFN_ShaderStudio = 0xFFFF0026;
 #endif
 constexpr uint32_t PFN_NativeKey = 0xFFFF0007;           // (a key row: the next key pressed binds)
 constexpr uint32_t PFN_NativeLanguage = 0xFFFF0008;
 constexpr uint32_t PFN_NativeInvertPage = 0xFFFF0009;    // (Invert Controls...)
 constexpr uint32_t VA_NativeInvertPage = 0xFFFF0109;
+constexpr uint32_t PFN_Trophies = 0xFFFF0015;            // (the Trophies page over the menu)
 constexpr uint32_t PFN_RemapPage = 0xFFFF0014;           // (the Remap page over the menu)
 constexpr uint32_t PFN_NativeAudioPage = 0xFFFF0022, PFN_NativeAudio = 0xFFFF0023;   // (Audio Devices: its page, its rows)     // (the invert page's identity: its rows show the controller's icons)
 
@@ -229,6 +254,10 @@ struct PAGE
     int fReplaced = 0;           // +0x0C (a yes / no page: Triangle goes back through state 3)
     int isel = 0;                // +0x14
     uint32_t vaAnim = 0;         // +0x18 the animations (9 words)
+    sly3::pausehud::State graphics;
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+    slyforge::studio_page::Panel studio;
+#endif
 };
 struct MENU
 {
@@ -534,7 +563,7 @@ std::string StrMonitorChoice()
     return StrToGameText(shown.size() + std::strlen(achMode) <= cRoom ? shown + achMode : shown);
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 // The final row resets just the shader preferences.
 constexpr PTX s_shaderLabels[] = {
     PTX_ShaderEffects, PTX_ShaderSky, PTX_ShaderMoon, PTX_ShaderClouds, PTX_ShaderFog,
@@ -544,10 +573,25 @@ constexpr PTX s_shaderLabels[] = {
 static_assert(std::size(s_shaderLabels) == std::size(slyforge::shader_ini::fields));
 constexpr int NID_ShaderReset = NID_ShaderFirst + int(std::size(s_shaderLabels));
 
-void StepShaderOption(int id, int direction, bool wrap)
+// An atmosphere preference and the preset ceiling are independent. Editing
+// a percentage in Graphics starts at its effective value, not a hidden value.
+int* ShaderCeiling(int index)
+{
+    auto& p = sly3::quality::limits;
+    const auto member = slyforge::shader_ini::fields[index].member;
+    using Options = slyforge::ShaderOptions;
+    if (member == &Options::clouds) return &p.clouds;
+    if (member == &Options::fog) return &p.fog;
+    if (member == &Options::reflections) return &p.reflections;
+    if (member == &Options::foam) return &p.foam;
+    return nullptr;
+}
+
+bool StepShaderOption(int id, int direction, bool wrap, bool fromGraphics = false)
 {
     auto& options = slyforge::shaderOptions;
     const auto previous = options;
+    bool ceilingChanged = false;
     if (id == NID_ShaderReset) options = {};
     else
     {
@@ -563,19 +607,35 @@ void StepShaderOption(int id, int direction, bool wrap)
         else
         {
             constexpr int step = slyforge::ShaderLevelStep;
-            const int next = direction > 0 ? (value / step + 1) * step : value > 0 ? ((value - 1) / step) * step : 0;
+            int* ceiling = fromGraphics ? ShaderCeiling(id - NID_ShaderFirst) : nullptr;
+            const int start = ceiling ? std::min(value, *ceiling) : value;
+            const int next = direction > 0 ? (start / step + 1) * step : start > 0 ? ((start - 1) / step) * step : 0;
+            if (!wrap && std::min(next, slyforge::ShaderLevelMax) == start) return true;
+            if (ceiling)
+            {
+                sly3::quality::beginCustomEdit();
+                *ceiling = slyforge::ShaderLevelMax;
+                ceilingChanged = true;
+            }
             value = wrap && next > slyforge::ShaderLevelMax ? 0 : std::min(next, slyforge::ShaderLevelMax);
         }
     }
-    if (options != previous && !FSaveDisplaySettings(cane::userDirectory()))
+    if ((ceilingChanged || options != previous) && !FSaveDisplaySettings(cane::userDirectory()))
+    {
         std::fprintf(stderr, "settings: could not save SlyForge shaders in Settings.ini\n");
+        return false;
+    }
+    return true;
 }
 #endif
 
 std::string StrNative(int id)
 {
     if (id >= NID_LanguageFirst) return StrLangStoreDisplayName(id - NID_LanguageFirst);
-#ifdef _WIN32
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+    if (id == NID_ShaderStudio) return slyforge::studio_page::plain(slyforge::live::title(0));
+#endif
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     if (id == NID_ShaderPage) return StrPort(PTX_ShaderPage);
     if (id == NID_ShaderReset) return StrPort(PTX_ShaderReset);
     if (id >= NID_ShaderFirst && id < NID_ShaderReset)
@@ -598,6 +658,14 @@ std::string StrNative(int id)
     auto onOff = [](PTX ptx, bool f) { return StrPortOnOff(ptx, f); };
     switch (id)
     {
+    case NID_GraphicsPage: return StrPort(PTX_GraphicsPreset) + "...";
+    case NID_GraphicsPreset:
+    {
+        static constexpr PTX modes[] = {PTX_PresetCustom, PTX_PresetLow, PTX_PresetMedium, PTX_PresetHigh,
+                                       PTX_PresetUltra, PTX_PresetCinematic};
+        namespace q = sly3::quality;
+        return StrPortValue(PTX_GraphicsPreset, StrPort(q::requested != q::active ? PTX_CinematicFallback : modes[int(q::active)]));
+    }
     case NID_Aspect:
     {
         static const char* const asz[] = {nullptr, "4:3", "16:9", "16:10", "4:3 (PS2)", "16:9 (PS2)"};
@@ -632,6 +700,7 @@ std::string StrNative(int id)
     case NID_FastShadows: return onOff(PTX_FastShadows, g_display.fFastShadows);
     case NID_OutlineThickness:
     {
+        if (!g_display.outlineThickness) return StrPortValue(PTX_OutlineThickness, "0% (" + StrPort(PTX_Off) + ")");
         char achPct[16];
         std::snprintf(achPct, sizeof(achPct), "%d%%", g_display.outlineThickness);
         return StrPortValue(PTX_OutlineThickness, achPct);
@@ -682,7 +751,9 @@ std::string StrNative(int id)
     case NID_HackMouse: return onOff(PTX_MouseAimInHacking, g_pcinput.fHackMouseAim);
     case NID_KeyboardPage: return StrPort(PTX_KeyboardMapping);
     case NID_AutoCameraRotation: return onOff(PTX_AutoCameraRotation, g_pcinput.fAutoCameraRotation);
+    case NID_TunnelStick: return onOff(PTX_TunnelStick, g_saveopts.fTunnelStick);
     case NID_RemapPage: return StrPort(PTX_RemapPage);
+    case NID_Trophies: return StrPort(PTX_Trophies);
     case NID_AudioPage: return StrPort(PTX_AudioDevicesPage);
     case NID_AudioOutput: return StrPortValue(PTX_OutputDevice, StrAudioDevice(g_saveopts.outputDevice, false, PTX_SystemDefault, PTX_OutputDevice));
     case NID_AudioInput: return StrPortValue(PTX_InputDevice, StrAudioDevice(g_saveopts.inputDevice, true, PTX_SystemDefault, PTX_InputDevice));
@@ -706,7 +777,7 @@ std::string StrNative(int id)
     }
 }
 
-void ApplyDisplay()
+bool ApplyDisplay()
 {
     if (g_gl.window)
     {
@@ -715,7 +786,7 @@ void ApplyDisplay()
         glfwGetFramebufferSize(g_gl.window, &w, &h);
         if (w > 0 && h > 0) LayoutDisplay(w, h);
     }
-    FSaveDisplaySettings(cane::userDirectory());
+    return FSaveDisplaySettings(cane::userDirectory());
 }
 
 // a controls option's next value (pcinput.h), saved with the display options (system_settings.dat)
@@ -746,6 +817,7 @@ void CycleControls(MENUENT& e)
     case NID_MouseMenus: o.fMouseMenus = !o.fMouseMenus; break;
     case NID_HackMouse: o.fHackMouseAim = !o.fHackMouseAim; break;
     case NID_AutoCameraRotation: o.fAutoCameraRotation = !o.fAutoCameraRotation; break;
+    case NID_TunnelStick: g_saveopts.fTunnelStick = !g_saveopts.fTunnelStick; break;
     case NID_ResetKeys:
     {
         const PCINPUTOPT d = PcInputDefaults();
@@ -792,17 +864,39 @@ void StepOutlineThickness(int n, bool fWrap)
 {
     namespace st = cane::settings;
     int v = (g_display.outlineThickness / st::kOutlineThicknessStep + n) * st::kOutlineThicknessStep;
-    v = v > st::kOutlineThicknessMax ? (fWrap ? st::kOutlineThicknessMin : st::kOutlineThicknessMax)
-      : v < st::kOutlineThicknessMin ? (fWrap ? st::kOutlineThicknessMax : st::kOutlineThicknessMin) : v;
+    v = v > st::kOutlineThicknessMax ? (fWrap ? st::kSly3OutlineThicknessMin : st::kOutlineThicknessMax)
+      : v < st::kSly3OutlineThicknessMin ? (fWrap ? st::kOutlineThicknessMax : st::kSly3OutlineThicknessMin) : v;
     g_display.outlineThickness = v;
 }
 
-// a PC display option's next value
-void CycleNative(MENUENT& e)
+// Confirm advances and wraps. Directional input on continuous values stops
+// at the two ends even when the analog stick is held.
+int AdjustNumber(int value, int lo, int hi, int step, int direction, bool wrap)
 {
-    switch (e.id)
+    const int next = value + step * direction;
+    return wrap && next > hi ? lo : std::clamp(next, lo, hi);
+}
+
+// The display wheel and the pause overlay both edit the actual display.
+// Only the wheel splices its FSR rows into the current MENUENT vector.
+bool CycleNative(int id, int direction = 1, bool wrap = true, const sly3::pausehud::State* panel = nullptr)
+{
+    if (panel && (id == NID_Resolution || id == NID_Msaa || id == NID_DrawDistance ||
+                  id == NID_LongShadows || id == NID_FastShadows || id == NID_Upscale || id == NID_UpscalePreset))
+        sly3::quality::beginCustomEdit();
+    const auto cycle = [direction](int n, int count) { return (n + direction + count) % count; };
+    const auto choose = [direction](int value, auto first, auto last) {
+        if (direction > 0)
+        {
+            const auto next = std::upper_bound(first, last, value);
+            return next == last ? *first : *next;
+        }
+        const auto next = std::lower_bound(first, last, value);
+        return next == first ? *(last - 1) : *(next - 1);
+    };
+    switch (id)
     {
-    case NID_Aspect: g_display.aspect = DISPASPECT((int(g_display.aspect) + 1) % 6); break;
+    case NID_Aspect: g_display.aspect = DISPASPECT(cycle(int(g_display.aspect), 6)); break;
     case NID_Resolution:
     {
 #if defined(__SWITCH2__)
@@ -812,15 +906,21 @@ void CycleNative(MENUENT& e)
 #else
         static const int an[] = {0, 360, 480, 720, 1080, 1440, 2160};
 #endif
-        const int* p = std::find(std::begin(an), std::end(an), g_display.internalHeight);
-        g_display.internalHeight = (p == std::end(an) || p + 1 == std::end(an)) ? an[0] : p[1];
+        // Step from the displayed scene height when leaving FSR, even if a
+        // different manual height was stored before the preset was selected.
+        const bool fromFsr = panel && g_display.fUpscale && FUpscaleRowsShown();
+        const int height = fromFsr ? g_display.renderHeight : g_display.internalHeight;
+        if (fromFsr) sly3::quality::limits.scale = 100;
+        if (panel) g_display.fUpscale = false;
+        g_display.internalHeight = choose(height, std::begin(an), std::end(an));
         break;
     }
     case NID_Msaa:
     {
         static const int an[] = {0, 2, 4, 8};
-        const int* p = std::find(std::begin(an), std::end(an), g_display.msaaSamples > 1 ? g_display.msaaSamples : 0);
-        g_display.msaaSamples = (p == std::end(an) || p + 1 == std::end(an)) ? an[0] : p[1];
+        const auto last = panel ? std::upper_bound(std::begin(an), std::end(an), panel->maxSamples) : std::end(an);
+        const int samples = panel ? g_gl.msaa : g_display.msaaSamples;
+        g_display.msaaSamples = choose(samples > 1 ? samples : 0, std::begin(an), last);
         break;
     }
     case NID_FrameRate:
@@ -838,25 +938,24 @@ void CycleNative(MENUENT& e)
         if (const int hz = DisplayRefreshRate(g_gl.window); hz >= 30 && hz < DISP_FRAMERATE_UNCAPPED) an.push_back(hz);
         std::sort(an.begin(), an.end());
         an.erase(std::unique(an.begin(), an.end()), an.end());
-        const auto p = std::upper_bound(an.begin(), an.end(), g_display.frameRate);
-        g_display.frameRate = p == an.end() ? an[0] : *p;
+        g_display.frameRate = choose(g_display.frameRate, an.begin(), an.end());
         break;
     }
-    case NID_Window: g_display.window = DISPWINDOW((int(g_display.window) + 1) % 3); break;
+    case NID_Window: g_display.window = DISPWINDOW(cycle(int(g_display.window), 3)); break;
     case NID_Monitor:
         // (Primary, then each connected monitor; the display applied after the switch moves the window there: display.h)
-        g_display.monitor = cane::monitor::step(cane::monitor::connected().list, g_display.monitor, 1);
+        g_display.monitor = cane::monitor::step(cane::monitor::connected().list, g_display.monitor, direction);
         std::printf("display: monitor %s\n", g_display.monitor.empty() ? "Primary" : g_display.monitor.c_str());
         break;
     case NID_Vsync: g_display.fVsync = !g_display.fVsync; break;
-    case NID_HudPlacement: g_display.hudPlacement = (std::clamp(g_display.hudPlacement, 0, 3) + 1) % 4; break;
+    case NID_HudPlacement: g_display.hudPlacement = cycle(std::clamp(g_display.hudPlacement, 0, 3), 4); break;
     case NID_LongShadows: g_display.fLongShadows = !g_display.fLongShadows; break;
     case NID_FastShadows: g_display.fFastShadows = !g_display.fFastShadows; break;
-    case NID_OutlineThickness: StepOutlineThickness(1, true); break;
+    case NID_OutlineThickness: StepOutlineThickness(direction, wrap); break;
     case NID_Upscale:
         g_display.fUpscale = !g_display.fUpscale;
         // (the method, preset and sharpness rows exist only while it is on: right after it; the page keeps room for them)
-        if (PAGE* pg = PpageCur())
+        if (PAGE* pg = PpageCur(); !panel && pg)
         {
             auto& a = pg->aent;
             std::erase_if(a, [](const MENUENT& row) { return row.id >= NID_UpscaleMethod && row.id <= NID_UpscaleSharpness; });
@@ -872,19 +971,33 @@ void CycleNative(MENUENT& e)
         }
         break;
     case NID_UpscaleMethod: break;   // (FSR 1 only, for now)
-    case NID_UpscalePreset: g_display.upscalePreset = (g_display.upscalePreset + 1) % 4; break;
-    case NID_UpscaleSharpness: g_display.upscaleSharpness = g_display.upscaleSharpness >= 100 ? 0 : (g_display.upscaleSharpness / 10 + 1) * 10; break;
+    case NID_UpscalePreset: g_display.upscalePreset = cycle(g_display.upscalePreset, 4); break;
+    case NID_UpscaleSharpness:
+        g_display.upscaleSharpness = AdjustNumber(g_display.upscaleSharpness, 0, 100, panel ? 5 : 10, direction, wrap);
+        break;
     case NID_DrawDistance:
     {
+        if (panel)
+        {
+            const int distance = int(std::lround(g_display.drawDistance * 100.f));
+            g_display.drawDistance = AdjustNumber(distance, 75, 300, 25, direction, wrap) / 100.f;
+            break;
+        }
         static const float ag[] = {0.75f, 1.0f, 1.5f, 2.0f, 3.0f};
         int i = 0;
         while (i < 5 && std::fabs(ag[i] - g_display.drawDistance) > 0.01f) ++i;
         g_display.drawDistance = ag[(i + 1) % 5];
         break;
     }
-    default: return;
+    default: return false;
     }
-    ApplyDisplay();
+    return ApplyDisplay();
+}
+
+bool FCameraOption(int kind, int axis)
+{
+    const bool invert = axis ? g_pcinput.fPadInvertCameraY : g_pcinput.fPadInvertCameraX;
+    return cane::settings::sly3CameraReversed(g_saveopts.camPreference, kind, axis, invert);
 }
 
 // orig3 0x001D3DF0 (an option entry shows the setting's value)
@@ -908,8 +1021,8 @@ void SyncRecordOptions()
     // the Camera Options of the seven camera kinds (0x345F90)
     for (int kind = 0; kind < 7; ++kind)
         for (int a = 0; a < 2; ++a)
-            if (const CRef r = RefCamPref(kind, a != 0); r.m_tagk != TAGK_Nil && (NRef(r) != 0) != g_saveopts.afCamReverse[kind][a])
-                SetCamPref(kind, a != 0, g_saveopts.afCamReverse[kind][a]);
+            if (const CRef r = RefCamPref(kind, a != 0); r.m_tagk != TAGK_Nil && (NRef(r) != 0) != FCameraOption(kind, a))
+                SetCamPref(kind, a != 0, FCameraOption(kind, a));
 }
 
 void InitOptionText(MENUENT& e)
@@ -920,8 +1033,8 @@ void InitOptionText(MENUENT& e)
         case 0x5C: case 0x5D: case 0x5E: e.id = g_saveopts.speakers == 1 ? 0x5C : g_saveopts.speakers == 2 ? 0x5D : 0x5E; return;
         case 0x5F: case 0x60: e.id = g_saveopts.fHeadset ? 0x5F : 0x60; return;
         case 0x58: case 0x59: e.id = g_fControllerVibration ? 0x58 : 0x59; return;
-        case 0x8F: case 0x90: e.id = g_saveopts.afCamReverse[std::clamp(s_kindCamera, 0, 7)][0] ? 0x90 : 0x8F; return;
-        case 0x91: case 0x92: e.id = g_saveopts.afCamReverse[std::clamp(s_kindCamera, 0, 7)][1] ? 0x92 : 0x91; return;
+        case 0x8F: case 0x90: e.id = FCameraOption(std::clamp(s_kindCamera, 0, 7), 0) ? 0x90 : 0x8F; return;
+        case 0x91: case 0x92: e.id = FCameraOption(std::clamp(s_kindCamera, 0, 7), 1) ? 0x92 : 0x91; return;
         default: break;
         }
     switch (e.id)
@@ -968,8 +1081,8 @@ void ApplyOption(const MENUENT& e)
         case 0x5C: g_saveopts.speakers = cane::settings::Speakers_Mono; break;
         case 0x58: case 0x59: g_fControllerVibration = e.id == 0x58; break;
         case 0x5F: case 0x60: g_saveopts.fHeadset = e.id == 0x5F; break;
-        case 0x8F: case 0x90: g_saveopts.afCamReverse[std::clamp(s_kindCamera, 0, 7)][0] = e.id == 0x90; break;
-        case 0x91: case 0x92: g_saveopts.afCamReverse[std::clamp(s_kindCamera, 0, 7)][1] = e.id == 0x92; break;
+        case 0x8F: case 0x90: g_saveopts.camPreference[std::clamp(s_kindCamera, 0, 7)][0] = e.id == 0x90; break;
+        case 0x91: case 0x92: g_saveopts.camPreference[std::clamp(s_kindCamera, 0, 7)][1] = e.id == 0x92; break;
         case m3::TX_MUSIC: case m3::TX_EFFECTS: break;
         default: fSave = false; break;
         }
@@ -1170,6 +1283,12 @@ int IdControlHelpText(LO* player, int k)
 void ExitToGameMenu()
 {
     SetEpMenuReturn3(IepisodeCur());   // (back on this episode's page: epmenu3.h)
+    // (0x187040, the current job's end: a game of the chooser's lists ends by 0x283F70 instead)
+    if (FChallengeRunning3())
+    {
+        EndChallenge3(s_psw);
+        return;
+    }
     RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
     if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
 }
@@ -1223,6 +1342,14 @@ std::vector<MENUENT> AentPause()
     ex.id = NID_ExitToDesktop;
     ex.pfnSelect = PFN_NativeExit;
     a.insert(a.begin() + std::min<std::ptrdiff_t>(3, std::ptrdiff_t(a.size())), ex);
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+    if (slyforge::live::available() && slyforge::live::count(0) > 0)
+        a.push_back({NID_ShaderStudio, PFN_ShaderStudio});
+#endif
+    // Two steps up from Keep Playing: the Trophies page (trophies.h)
+    if (FTrophiesOn()) a.push_back({NID_Trophies, PFN_Trophies});
+    // One step up from Keep Playing. Preserve all original downward routes.
+    a.push_back({NID_GraphicsPage, PFN_GraphicsPage});
     if (std::getenv("SLY3_MENULOG"))
     {
         std::printf("menu: pause entries");
@@ -1236,8 +1363,11 @@ std::vector<MENUENT> AentPause()
 std::vector<MENUENT> AentDisplayOptions()
 {
     std::vector<MENUENT> a;
+    a.push_back({NID_GraphicsPreset, PFN_NativeDisplay});
+    const bool manual = sly3::quality::active == sly3::quality::Mode::Custom;
     for (int id = NID_Aspect; id <= NID_DrawDistance + 1; ++id)
     {
+        if (!manual && (id == NID_Resolution || id == NID_Msaa || id >= NID_DrawDistance)) continue;
 #if defined(__SWITCH__) || defined(__ANDROID__) || defined(CANE_IOS)
         if (id == NID_Window) continue;   // (the Switch / Android / iOS: the system places the window, DeX included)
 #endif
@@ -1263,6 +1393,7 @@ std::vector<MENUENT> AentDisplayOptions()
         if (id == NID_Resolution) AppendUpscaleRows(a, PFN_NativeDisplay, false);   // (upscaling: after the resolution)
     }
 #ifndef __SWITCH__
+    if (manual)
     {
         MENUENT e;   // (then Fast Shadows)
         e.id = NID_FastShadows;
@@ -1276,12 +1407,483 @@ std::vector<MENUENT> AentDisplayOptions()
         e.pfnSelect = PFN_NativeDisplay;
         a.push_back(e);
     }
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     if (slyforge::shaderOptionsAvailable) a.push_back({NID_ShaderPage, PFN_ShaderPage});
 #endif
     a.reserve(a.size() + 4);   // (NID_Upscale's rows inserted in place: the rows do not move)
     return a;
 }
+
+// Replace just the current rows, retaining this page's parent and selection.
+// Call before SelectEntry takes a reference into the vector it would invalidate.
+void StepGraphicsPreset(PAGE& page, int step)
+{
+    sly3::quality::change(step);
+    ApplyDisplay();
+    page.aent = AentDisplayOptions();
+    page.isel = 0;
+    MenuLog(" (quality)", page);
+}
+
+// Graphics is attached to the current wheel page. It never pushes the save
+// or option stacks and never pauses, unpauses or replaces the world itself.
+namespace pausegraphics
+{
+using namespace sly3::pausehud;
+namespace quality = sly3::quality;
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+namespace packs = slyforge::packs;
+#endif
+
+std::string Percent(int value) { return std::to_string(value) + "%"; }
+std::string Samples(int value) { return value > 1 ? std::to_string(value) + "x" : StrPort(PTX_Off); }
+
+int MaterialMax()
+{
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    if (packs::browser.available()) return 200;
+#endif
+    return 100;
+}
+
+int MaterialValue(bool pom)
+{
+    const auto& limits = quality::limits;
+    int strength = 100;
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    const auto& browser = packs::browser;
+    if (browser.available())
+    {
+        const auto& selected = browser.refresh ? browser.requested : browser.applied;
+        strength = pom ? selected.parallax : selected.pbr;
+    }
+#endif
+    return std::min(strength, pom ? limits.parallax : limits.pbr);
+}
+
+std::string Preset()
+{
+    const auto value = StrNative(NID_GraphicsPreset);
+    const auto sep = StrPort(PTX_Sep);
+    const auto split = value.find(sep);
+    return split == std::string::npos ? value : value.substr(split + sep.size());
+}
+
+std::vector<Row> Rows(const State& state)
+{
+    std::vector<Row> rows;
+    auto add = [&](int id, PTX label, std::string value, float fraction = -1.f) {
+        rows.push_back({id, StrPort(label), std::move(value), fraction});
+    };
+    const auto sep = StrPort(PTX_Sep);
+    auto native = [&](int id, float fraction = -1.f) {
+        const auto str = StrNative(id);
+        const auto split = str.find(sep);
+        rows.push_back({id, str.substr(0, split), split == std::string::npos ? "" : str.substr(split + sep.size()), fraction});
+    };
+    const auto& p = quality::limits;
+    switch (state.group())
+    {
+    case Group::Quality:
+    {
+        add(NID_GraphicsPreset, PTX_UpscalePreset, Preset());
+        const bool fsrOn = FUpscaleRowsShown() && g_display.fUpscale;
+        const int scale = fsrOn ? int(std::lround(100.0 / fsr::RScalePreset(g_display.upscalePreset))) : p.scale;
+        add(NID_Resolution, PTX_Resolution, fsrOn ? std::to_string(g_display.renderHeight) + "p" : g_display.internalHeight ?
+            std::to_string(g_display.internalHeight) + "p" : StrPort(PTX_Native));
+        add(NID_RenderScale, PTX_GfxScale, Percent(scale), (scale - 50) / 150.f);
+        if (state.maxSamples >= 2)
+            rows.push_back({NID_Msaa, "MSAA", Samples(g_gl.msaa)});
+        if (FUpscaleRowsShown())
+        {
+            add(NID_Upscale, PTX_Upscaling, fsrOn ? "FSR 1" : StrPort(PTX_Off));
+            if (fsrOn)
+            {
+                native(NID_UpscalePreset);
+                rows.back().label = "FSR 1";
+                native(NID_UpscaleSharpness, g_display.upscaleSharpness / 100.f);
+            }
+        }
+        break;
+    }
+    case Group::Display:
+        native(NID_Aspect);
+        if (!vr::FActive()) native(NID_HudPlacement);
+#if !defined(__SWITCH__) && !defined(__ANDROID__) && !defined(CANE_IOS)
+        native(NID_Window);
+        if (!vr::FActive()) native(NID_Monitor);
+#endif
+        native(NID_FrameRate);
+#if !defined(CANE_IOS) && !defined(__SWITCH__)
+        native(NID_Vsync);
+#endif
+        break;
+    case Group::World:
+        native(NID_DrawDistance, (g_display.drawDistance - .75f) / 2.25f);
+        native(NID_LongShadows);
+#ifndef __SWITCH__
+        native(NID_FastShadows);
+#endif
+        native(NID_OutlineThickness, float(g_display.outlineThickness) / cane::settings::kOutlineThicknessMax);
+        break;
+    case Group::Textures:
+        add(NID_Aniso, PTX_GfxAniso, std::to_string(p.anisotropy) + "x", (p.anisotropy - 1) / 15.f);
+        add(NID_MipFilter, PTX_GfxMipFilter, StrPort(p.mipFilter ? PTX_GfxTrilinear : PTX_GfxBilinear));
+#if !defined(__APPLE__) && !defined(__SWITCH__)
+        // Android's Vulkan backend supports LOD bias. OpenGL ES does not.
+#ifdef __ANDROID__
+        if (FRendererVulkan() && PpacketsSampler())
+#endif
+            add(NID_MipBias, PTX_GfxBias, (p.mipBias > 0 ? "+" : "") + StrPortDecimal(.25f * p.mipBias, 2), (p.mipBias + 4) / 8.f);
+#endif
+        add(NID_MaxMip, PTX_GfxMaxMip, std::to_string(p.maxMip) + (p.maxMip == 12 ? " / " + StrPort(PTX_GfxFull)
+                                     : !p.maxMip ? " / " + StrPort(PTX_GfxBaseOnly) : ""), p.maxMip / 12.f);
+        break;
+    case Group::Materials:
+    {
+        const int pom = MaterialValue(true), pbr = MaterialValue(false);
+        add(NID_Pom, PTX_GfxPom, Percent(pom), float(pom) / MaterialMax());
+        add(NID_Pbr, PTX_GfxPbr, Percent(pbr), float(pbr) / MaterialMax());
+        add(NID_PomRange, PTX_GfxRange, p.pomRange ? StrPortDecimal(p.pomRange / 100.f, p.pomRange % 100 ? 1 : 0) + " m"
+                                                  : StrPort(PTX_Auto), p.pomRange / 8000.f);
+        if (p.pomRange) add(NID_PomFade, PTX_GfxFade, Percent(p.pomFade), p.pomFade / 100.f);
+        break;
+    }
+    case Group::Shaders:
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    {
+        const auto& browser = packs::browser;
+        if (browser.available())
+        {
+            if (state.packs)
+            {
+                // A separate list requires an explicit confirmation. Scrolling
+                // past a local program must never compile or execute it.
+                rows.push_back({NID_PackChoice, StrPort(PTX_Off), browser.active.empty() ? StrPort(PTX_On) : "", -1.f, false});
+                for (const auto& id : browser.library.ids)
+                {
+                    const auto status = browser.active == id ? StrPort(PTX_On) :
+                        browser.library.stock.count(id) ? "" : StrPort(PTX_GfxLocal);
+                    rows.push_back({NID_PackChoice, packs::title(id), status, -1.f, false});
+                }
+                break;
+            }
+            rows.push_back({NID_Packs, StrPort(PTX_GfxPack), browser.active.empty() ? StrPort(PTX_Off) :
+                            packs::title(browser.active), -1.f, false});
+            const auto& choice = browser.requested;
+            add(NID_Bounces, PTX_GfxBounces, choice.paths ? std::to_string(choice.paths) : StrPort(PTX_Off));
+            add(NID_WatchPack, PTX_GfxWatch, StrPort(choice.watch ? PTX_On : PTX_Off));
+            rows.push_back({NID_ReloadPack, StrPort(PTX_GfxReload), "", -1.f, false});
+        }
+        if (slyforge::shaderOptionsAvailable || packs::surfaceMapActive)
+        {
+            for (int id = NID_ShaderFirst; id < NID_ShaderReset; ++id)
+            {
+                const int index = id - NID_ShaderFirst;
+                const auto& field = slyforge::shader_ini::fields[index];
+                if (!slyforge::shaderOptionsAvailable && field.member != &slyforge::ShaderOptions::water &&
+                    field.member != &slyforge::ShaderOptions::reflections &&
+                    field.member != &slyforge::ShaderOptions::enabled) continue;
+                if (field.kind != slyforge::shader_ini::Kind::Percent) native(id);
+                else
+                {
+                    int value = slyforge::shaderOptions.*field.member;
+                    if (const auto* ceiling = ShaderCeiling(index)) value = std::min(value, *ceiling);
+                    add(id, s_shaderLabels[index], value ? Percent(value) : StrPort(PTX_Off), float(value) / slyforge::ShaderLevelMax);
+                }
+            }
+            rows.push_back({NID_ShaderReset, StrPort(PTX_ShaderReset), "", -1.f, false});
+        }
+        if (rows.empty()) rows.push_back({NID_Packs, "Shader Engine", StrPort(PTX_Off), -1.f, false, false});
+        break;
+    }
+#else
+        break;
+#endif
+    }
+    return rows;
+}
+
+// The shader file stores the author's tuning separately from preset ceilings.
+// Release just the channel the user touched; keep the other ceiling and the
+// pack ID, paths and watch flag intact. No engine means no pack I/O.
+bool SetMaterial(bool pom, int direction, bool wrap)
+{
+    const int value = MaterialValue(pom);
+    const int next = AdjustNumber(value, 0, MaterialMax(), 5, direction, wrap);
+    if (value == next) return true;
+    quality::beginCustomEdit();
+    int& limit = pom ? quality::limits.parallax : quality::limits.pbr;
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    auto& browser = packs::browser;
+    if (browser.available())
+    {
+        const int old = limit;
+        limit = 200;
+        if (!FSaveDisplaySettings(cane::userDirectory()))
+        {
+            limit = old;
+            return false;
+        }
+        auto& choice = browser.requested;
+        (pom ? choice.parallax : choice.pbr) = next;
+        browser.select(choice.id, choice.watch);
+        return true;
+    }
+#endif
+    limit = next;
+    return FSaveDisplaySettings(cane::userDirectory());
+}
+
+bool Adjust(State& state, int id, int direction, bool wrap)
+{
+    if (id == NID_GraphicsPreset)
+    {
+        quality::change(direction);
+        return ApplyDisplay();
+    }
+    if (id == NID_Pom || id == NID_Pbr) return SetMaterial(id == NID_Pom, direction, wrap);
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    if (id >= NID_ShaderFirst && id <= NID_ShaderReset) return StepShaderOption(id, direction, wrap, true);
+    auto& browser = packs::browser;
+    const auto& ids = browser.library.ids;
+    auto& choice = browser.requested;
+    switch (id)
+    {
+    case NID_Packs:
+        browser.scan();
+        if (!browser.message.empty()) return true;
+        state.packs = true;
+        state.first = state.selected = 0;
+        if (const auto pos = std::find(ids.begin(), ids.end(), browser.active); pos != ids.end())
+            state.selected = 1 + int(pos - ids.begin());
+        return true;
+    case NID_PackChoice:
+        if (size_t(state.selected) <= ids.size())
+            browser.select(state.selected ? ids[size_t(state.selected) - 1] : std::string{}, choice.watch);
+        state.packs = false;
+        state.first = state.selected = 0;
+        return true;
+    case NID_Bounces: choice.paths = (choice.paths + direction + 3) % 3; break;
+    case NID_WatchPack: choice.watch = !choice.watch; break;
+    case NID_ReloadPack:
+        browser.scan();
+        if (!browser.message.empty()) return true;
+        break;
+    default: break;
+    }
+    if (id == NID_Bounces || id == NID_WatchPack || id == NID_ReloadPack)
+    {
+        browser.select(choice.id, choice.watch);
+        return true;
+    }
+#endif
+    auto& p = quality::limits;
+    auto set = [&](int& v, int lo, int hi, int step = 1) {
+        const int next = AdjustNumber(v, lo, hi, step, direction, wrap);
+        if (next != v)
+        {
+            quality::beginCustomEdit();
+            v = next;
+        }
+    };
+    switch (id)
+    {
+    case NID_RenderScale:
+        if (g_display.fUpscale && FUpscaleRowsShown())
+        {
+            // Start the manual scale at the adjacent step, without bringing
+            // the preset's dormant 720p/1080p fallback height into play.
+            const int scale = int(std::lround(100.0 / fsr::RScalePreset(g_display.upscalePreset)));
+            quality::beginCustomEdit();
+            g_display.fUpscale = false;
+            g_display.internalHeight = 0;
+            p.scale = std::clamp(direction < 0 ? (scale - 1) / 5 * 5 : (scale / 5 + 1) * 5, 50, 200);
+        }
+        else set(p.scale, 50, 200, 5);
+        return ApplyDisplay();
+    case NID_Aniso: set(p.anisotropy, 1, 16); break;
+    case NID_MipFilter: quality::beginCustomEdit(); p.mipFilter = !p.mipFilter; break;
+    case NID_MipBias: set(p.mipBias, -4, 4); break;
+    case NID_MaxMip: set(p.maxMip, 0, 12); break;
+    case NID_PomFade: set(p.pomFade, 5, 100, 5); break;
+    case NID_PomRange:
+    {
+        // Auto, then 2.0 to 80.0 m in half-metre steps.
+        int index = p.pomRange ? p.pomRange / 50 - 3 : 0;
+        set(index, 0, 157);
+        p.pomRange = index ? (index + 3) * 50 : 0;
+        break;
+    }
+    default: return CycleNative(id, direction, wrap, &state);
+    }
+    return FSaveDisplaySettings(cane::userDirectory());
+}
+
+void Trace(const State& state, const char* action, int id = -1)
+{
+    if (!std::getenv("SLY3_MENULOG") && !std::getenv("SLY3_QUALITY_TRACE")) return;
+    std::printf("menu: graphics %s tab=%d rows=%d packs=%d index=%d top=%d id=0x%X active=%s saveError=%d\n",
+                action, state.tab, int(state.inRows), int(state.packs), state.selected, state.first,
+                unsigned(id), quality::names[int(quality::active)], int(state.saveFailed));
+}
+
+void Open(State& state)
+{
+    state = {};
+    state.open = true;
+#ifndef __SWITCH__
+    if (g_gl.window)
+    {
+        GLint samples = 0;
+        glGetIntegerv(GL_MAX_SAMPLES, &samples);
+        state.maxSamples = std::clamp(int(samples), 0, 8);
+    }
+#endif
+    ClearJoySteps();
+    PsndStartSound(0x36);
+    Trace(state, "open");
+}
+
+void Update(State& state)
+{
+    if (!state.open) return;
+    const auto rows = Rows(state);
+    const int count = int(rows.size());
+    if (!count) { state.open = false; ClearJoySteps(); return; }
+    state.clamp(count);
+    auto back = [&] {
+        if (state.packs) state.category(state.tab, true);
+        else if (state.inRows) state.inRows = false;
+        else state.open = false;
+        ClearJoySteps();
+        PsndStartSound(0x37);
+        Trace(state, "back");
+    };
+    auto category = [&](int tab, bool enter) {
+        state.category(tab, enter);
+        PsndStartSound(0x35);
+        Trace(state, "tab");
+    };
+    auto change = [&](int step, bool confirm) {
+        const auto& row = rows[size_t(state.selected)];
+        if (!row.enabled || (!confirm && !row.adjustable)) return;
+        state.saveFailed = !Adjust(state, row.id, step, confirm);
+        state.clamp(int(Rows(state).size()));
+        PsndStartSound(0x36);
+        Trace(state, "edit", row.id);
+    };
+
+    // The existing menu input path maps Enter, arrows, Escape, mouse wheel
+    // and the left stick/D-pad. Consume edges before returning so an
+    // event cannot also activate a wheel entry or move a character.
+    const auto buttons = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | 0xC);
+    const int dy = NStepUpDown(), dx = NStepLeftRight();
+    GrfbtnTakePressed(0xFFFF);
+    if (buttons & (0x800 | BtnMenuBack())) { back(); return; }
+    if (buttons & 0xC) { category(state.tab + ((buttons & 8) ? 1 : -1), state.inRows); return; }
+    if (float x = 0, y = 0; FMenuCursor(&x, &y))
+    {
+        const Layout l;
+        const bool click = FMenuClick();
+        SetMenuMouseTarget();
+        if (x >= l.left && x < l.right && y >= Layout::footer && y < 431.f && click)
+        {
+            if (x >= l.back) back();
+            else if (x < l.divider) category(state.tab + (x < (l.left + l.divider) * .5f ? -1 : 1), state.inRows);
+            else if (!state.inRows) category(state.tab, true);
+            else change(1, true);
+            return;
+        }
+        if (x >= l.left && x < l.divider && y >= Layout::y && y < Layout::y + groupCount * Layout::tabStep)
+        {
+            const int tab = int((y - Layout::y) / Layout::tabStep);
+            if (click) { category(tab, true); return; }
+            if (FMenuCursorMoved() && !state.packs && state.tab != tab) category(tab, false);
+        }
+        if (x >= l.start && x < l.end && y >= Layout::y && y < Layout::y + visible * Layout::step)
+        {
+            const int index = state.first + int((y - Layout::y) / Layout::step);
+            if (index < count && (click || FMenuCursorMoved()))
+            {
+                if (state.selected != index) PsndStartSound(0x35);
+                state.inRows = true;
+                state.selected = index;
+                if (click)
+                {
+                    if (rows[size_t(index)].adjustable && x >= l.value)
+                        change(x < (l.value + l.end) * .5f ? -1 : 1, false);
+                    else change(1, true);
+                    return;
+                }
+            }
+        }
+    }
+    const bool confirm = (buttons & BtnMenuConfirm()) != 0;
+    if (!state.inRows)
+    {
+        if (dy) category(state.tab + dy, false);
+        else if (confirm || dx > 0) { state.inRows = true; PsndStartSound(0x36); Trace(state, "enter"); }
+        return;
+    }
+    if (dy)
+    {
+        state.selected = (state.selected + count + dy) % count;
+        state.clamp(count);
+        PsndStartSound(0x35);
+        Trace(state, "row", rows[size_t(state.selected)].id);
+    }
+    else if (confirm || dx) change(confirm ? 1 : dx, confirm);
+}
+
+void Draw(State& state, int width, int height)
+{
+    const auto rows = Rows(state);
+    if (rows.empty()) return;
+    state.clamp(int(rows.size()));
+    const auto& current = rows[size_t(state.selected)];
+    const auto scene = std::string(
+#ifdef __APPLE__
+        "Metal"
+#elif defined(__SWITCH__)
+        "deko3d"
+#elif defined(__ANDROID__)
+        FRendererVulkan() ? "Vulkan" : "OpenGL ES"
+#else
+        SzRendererName()
+#endif
+    ) + "    " + std::to_string(g_display.renderWidth) + " x " + std::to_string(g_display.renderHeight) +
+        "    MSAA " + Samples(g_gl.msaa);
+    std::string hint;
+    bool warning = state.saveFailed;
+    if (state.saveFailed) hint = StrPort(PTX_GfxSaveError);
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    else if ((state.group() == Group::Shaders || state.group() == Group::Materials) && !packs::browser.message.empty())
+    {
+        hint = StrPort(PTX_GfxPackError);
+        warning = true;
+    }
+    else if (state.group() == Group::Shaders)
+    {
+        if (!current.enabled) hint = StrPort(PTX_GfxInactive);
+        else if (state.packs || current.id == NID_Packs || current.id == NID_ReloadPack) hint = StrPort(PTX_GfxTrust);
+        else if (packs::browser.available())
+            hint = StrPortValue(PTX_GfxPack, packs::browser.active.empty() ? StrPort(PTX_Off) : packs::title(packs::browser.active));
+    }
+#endif
+    else if (state.group() == Group::Materials)
+        hint = StrPort(current.id == NID_PomRange || current.id == NID_PomFade ? PTX_GfxRangeHint : PTX_GfxMaterialHint);
+    else if (state.group() == Group::Textures) hint = StrPort(PTX_GfxRestart);
+    else if (g_display.fUpscale && FUpscaleRowsShown() && (current.id == NID_Resolution || current.id == NID_RenderScale))
+        hint = StrPort(PTX_GfxFsrHint);
+    else if (quality::active != quality::Mode::Custom && state.group() != Group::Display)
+        hint = StrPort(PTX_GfxCustomHint);
+    if (hint.empty())
+        hint = StrPortValue(PTX_GfxDisplay, std::to_string(g_display.presentWidth) + " x " + std::to_string(g_display.presentHeight))
+             + "    " + StrNative(NID_FrameRate) + "    " + StrNative(NID_Vsync);
+    draw(state, rows, Preset(), scene, hint, warning, width, height);
+}
+} // namespace pausegraphics
 
 // orig3 0x001D4C48: the options page (0x345B40, 11), then the PC's Display Options... / Controls...
 std::vector<MENUENT> AentOptions()
@@ -1292,7 +1894,7 @@ std::vector<MENUENT> AentOptions()
     {
         bool f = true;
         if (e.id == m3::TX_NEW) f = fTitle;          // New Game... only at the title
-        else if (e.id == m3::TX_SAVE) f = !fTitle;   // Save Game... only in a game (0x1CFDF8: the card usable)
+        else if (e.id == m3::TX_SAVE) f = !fTitle && !FChallengeRunning3();   // Save Game... only in the story (0x1CFDF8)
         else if (e.id == m3::TX_TWOPLAYER) f = false;   // (0xAA at the title: the two-player game is not ported)
         else if (e.id == m3::TX_CENTER) f = false;      // Center Screen... (the PS2's video position): HUD Placement instead (display options)
         if (f) a.push_back(e);
@@ -1309,6 +1911,12 @@ std::vector<MENUENT> AentOptions()
     {
         e.id = NID_AudioPage;
         e.pfnSelect = PFN_NativeAudioPage;
+        a.push_back(e);
+    }
+    if (fTitle && FTrophiesOn())   // (in a game the pause menu has it)
+    {
+        e.id = NID_Trophies;
+        e.pfnSelect = PFN_Trophies;
         a.push_back(e);
     }
     return a;
@@ -1374,10 +1982,14 @@ std::vector<MENUENT> AentControls()
         a.push_back(e);
         if (id == NID_InstantSkip)
         {
-            MENUENT cam;   // (the follow camera's automatic rotation, pcinput.h)
-            cam.id = NID_AutoCameraRotation;
-            cam.pfnSelect = PFN_NativeControls;
-            a.push_back(cam);
+            // (the follow camera's automatic rotation, pcinput.h; the dive tunnel's sticks, display.h fTunnelStick)
+            for (int idMore : {int(NID_AutoCameraRotation), int(NID_TunnelStick)})
+            {
+                MENUENT more;
+                more.id = idMore;
+                more.pfnSelect = PFN_NativeControls;
+                a.push_back(more);
+            }
         }
     }
     return a;
@@ -1494,7 +2106,7 @@ void SelectEntry(MENUENT& e)
             BroadcastTaskEvent(s_psw, m3::EV_QUIT1, nullptr);
             BroadcastTaskEvent(s_psw, m3::EV_QUIT2, nullptr);
         }
-        if (g_islotChosen >= 0)
+        if (g_islotChosen >= 0 && !FChallengeRunning3())
         {
             if (!NRef(RefSetting("fAutosaveWarned"))) ShowCard(m3::MSG_AUTOSAVE, 1);
             else
@@ -1596,10 +2208,19 @@ void SelectEntry(MENUENT& e)
         if (changed) RequestTransition(s_psw, nullptr, sly3::POINT_DEFAULT, -1, 2, -1);
         break;
     }
-    case PFN_NativeDisplay: CycleNative(e); e.grf |= 2; break;
+    case PFN_NativeDisplay: CycleNative(e.id); e.grf |= 2; break;
     case PFN_NativeControls: CycleControls(e); e.grf |= 2; break;
     case PFN_NativeAudio: CycleAudio(e); e.grf |= 2; break;
     case PFN_NativeAudioPage: ReplacePage(AentAudio(), 0); e.grf |= 2; break;
+    case PFN_GraphicsPage:
+        if (!PfontHud()) ReplacePage(AentDisplayOptions(), 0);
+        else if (PAGE* pg = PpageCur()) pausegraphics::Open(pg->graphics);
+        e.grf |= 2;
+        break;
+    case PFN_Trophies:
+        OpenTrophyPage();
+        e.grf |= 2;
+        break;
     case PFN_RemapPage:
         OpenRemapPage();
         e.grf |= 2;
@@ -1609,7 +2230,13 @@ void SelectEntry(MENUENT& e)
     case PFN_NativeKeyboardPage: ReplacePage(AentKeyboard(), 0); e.grf |= 2; break;
     case PFN_NativeInvertPage: ReplacePage(AentInvert(), VA_NativeInvertPage); e.grf |= 2; break;
     case PFN_NativeDisplayPage: ReplacePage(AentDisplayOptions(), 0); e.grf |= 2; break;
-#ifdef _WIN32
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+    case PFN_ShaderStudio:
+        if (PAGE* pg = PpageCur(); pg && slyforge::live::available()) pg->studio.enter(0);
+        e.grf |= 2;
+        break;
+#endif
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     case PFN_ShaderPage:
     {
         std::vector<MENUENT> rows;
@@ -1679,6 +2306,20 @@ void EraseTarget()
 }  // namespace
 
 void DrainMenu3() { DrainMenuStack(); }   // orig3 0x1D2C90 (menu.h)
+
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+void DrawShaderStudioOverlay(int width, int height)
+{
+    if (!s_menu.fShown || FCardMessageShown3() || FRemapPageOpen() || FTrophyPageOpen() || s_menu.state == 8) return;
+    if (PAGE* pg = PpageCur(); pg && pg->studio.open()) pg->studio.draw(width, height);
+}
+#endif
+
+void DrawGraphicsPause(int width, int height)
+{
+    if (!s_menu.fShown || s_menu.state != 7 || FCardMessageShown3() || FRemapPageOpen() || FTrophyPageOpen()) return;
+    if (PAGE* pg = PpageCur(); pg && pg->graphics.open) pausegraphics::Draw(pg->graphics, width, height);
+}
 
 // ------------------------------------------------------------ the card dialog's menu messages (card3.h)
 // orig3 0x001D1370 / 0x001D1190 for the menu's messages: true when handled
@@ -1828,7 +2469,7 @@ void UpdateMenu(SW* psw)
 {
     s_psw = psw;
     if (FCardMessageShown3()) UpdateMenuCard3(IdCardMessage3(), DtCardMessageShown3());
-    if (!s_menu.fShown || FCardMessageShown3()) { s_ikeyCapture = -1; CloseRemapPage(); return; }
+    if (!s_menu.fShown || FCardMessageShown3()) { s_ikeyCapture = -1; CloseRemapPage(); CloseTrophyPage(); return; }
     PAGE* pe = PpageCur();
     if (!pe) return;
     // (tests) SLY2N_REMAPPAGE=1: the Remap page opens with the menu
@@ -1837,8 +2478,16 @@ void UpdateMenu(SW* psw)
         s_fTestRemap = false;
         OpenRemapPage();
     }
+    // (tests) SLY2N_TROPHYPAGE=1: the Trophies page
+    if (static bool s_fTestTrophies = std::getenv("SLY2N_TROPHYPAGE") != nullptr; s_fTestTrophies && s_menu.state == 7)
+    {
+        s_fTestTrophies = false;
+        OpenTrophyPage();
+    }
+    if (FTrophyPageOpen()) { UpdateTrophyPage(); return; }
     // the Remap page over the menu takes the input while it is open
     if (FRemapPageOpen()) { UpdateRemapPage(); return; }
+    if (pe->graphics.open && s_menu.state == 7) { pausegraphics::Update(pe->graphics); return; }
     // (the keyboard mapping) a row waits for a key: the menu takes no input meanwhile
     if (s_ikeyCapture >= 0)
     {
@@ -1857,8 +2506,8 @@ void UpdateMenu(SW* psw)
         if (e.pfnUpdate == m3::FN_UPD_SLOT) UpdateSlotEntry(*pe, e);
         else if (e.pfnUpdate == m3::FN_UPD_QUIT)
         {
-            // orig3 0x001D5320: Save and Quit with a slot (and the card usable), else Quit Game
-            const bool fSlot = g_islotChosen >= 0;
+            // orig3 0x001D5320: Save and Quit with a slot and no game of the chooser's lists running, else Quit Game
+            const bool fSlot = g_islotChosen >= 0 && !FChallengeRunning3();
             e.id = fSlot ? m3::TX_SAVEQUIT : m3::TX_QUIT;
             e.vaTab = fSlot ? m3::VA_SAVEQUIT : m3::VA_QUIT;
             e.n = 2;
@@ -1921,12 +2570,47 @@ void UpdateMenu(SW* psw)
         return;
     case 7:
     {
-        const uint32_t grf = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | BtnMenuErase() | (FDataAccess() ? 0xC : 0));
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+        if (pe->studio.open())
+        {
+            namespace ui = slyforge::studio_page;
+            const auto request = pe->studio.update();
+            if (request.child == ui::ModShaders)
+            {
+                MENUENT shaders{NID_ShaderPage, PFN_ShaderPage};
+                SelectEntry(shaders);
+            }
+            else if (request.child == ui::Display) ReplacePage(AentDisplayOptions(), 0);
+            else if (request.child == ui::Msaa)
+            {
+                GLint samples = 0;
+                if (g_gl.window) glGetIntegerv(GL_MAX_SAMPLES, &samples);
+                pe->graphics.maxSamples = std::clamp(int(samples), 0, 8);
+                if (pe->graphics.maxSamples >= 2)
+                    CycleNative(NID_Msaa, request.direction < 0 ? -1 : 1, true, &pe->graphics);
+            }
+            return;
+        }
+        // Escape and Start also step back through native pages opened from Studio.
+        if (s_menu.depth > 1 && s_menu.apage[1].studio.open() && GrfbtnTakePressed(0x800))
+        {
+            ClearJoySteps();
+            confirm();
+            return;
+        }
+#endif
+        const uint32_t grf = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | BtnMenuErase() |
+                                               (FDataAccess() ? 0xC | 0x100 | cloudsave::BtnUpload() : 0));
         if (grf & 0x800) { CloseMenu(); return; }
         if (grf & BtnMenuBack()) { confirm(); return; }
         if (pe->aent.empty() && grf != 0) { confirm(); return; }
         if (s_menu.depth > 0 && (grf & BtnMenuConfirm()) && !pe->aent.empty())
         {
+            if (pe->aent[size_t(pe->isel)].id == NID_GraphicsPreset)
+            {
+                StepGraphicsPreset(*pe, 1);
+                return;
+            }
             MENUENT& e = pe->aent[size_t(pe->isel)];
             SelectEntry(e);
             if (e.grf & 2) { e.grf &= ~2u; return; }
@@ -1944,6 +2628,17 @@ void UpdateMenu(SW* psw)
             ShowCard(m3::MSG_ERASE);
             return;
         }
+        if (FDataAccess() && (grf & (cloudsave::BtnUpload() | 0x100)))
+        {
+            // (ShadowNet, cloudsave.h) Select: Cross-Saves (the cloud save into an empty slot, or the selected slot's game
+            // to the cloud); Square: straight to Upload to Cloud
+            const int islotSel = IslotOfRow(pe->isel);
+            if (grf & 0x100) cloudsave::Start(-1, DtSlot(islotSel) != 0.0f ? islotSel : -1);
+            else if (DtSlot(IslotOfRow(pe->isel)) == 0.0f) return;
+            else cloudsave::Start(IslotOfRow(pe->isel));
+            ShowCard(kMsgCloud);
+            return;
+        }
         if (FDataAccess() && (grf & (0x4 | 0x8)))
         {
             // (QoL Q4) L1 / R1: the previous / next page of slots (cycling), the selection kept on its row
@@ -1954,7 +2649,7 @@ void UpdateMenu(SW* psw)
         {
             // (Outline Thickness: left / right step the value, as a slider)
             MENUENT& e = pe->aent[size_t(pe->isel)];
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
             if (e.pfnSelect == PFN_ShaderOption && e.id != NID_ShaderReset)
                 if (const int n = NStepLeftRight())
                 {
@@ -1962,6 +2657,12 @@ void UpdateMenu(SW* psw)
                     return;
                 }
 #endif
+            if (e.id == NID_GraphicsPreset)
+                if (const int n = NStepLeftRight())
+                {
+                    StepGraphicsPreset(*pe, n);
+                    return;
+                }
             if (e.id == NID_OutlineThickness)
                 if (const int n = NStepLeftRight())
                 {
@@ -2006,6 +2707,17 @@ std::string StrMenuScript(int id)
 {
     (void)id;
     return "";
+}
+
+bool FMenuLogoSmall3()
+{
+    const PAGE* pe = PpageCur();
+    if (!pe) return false;
+    if (pe->aent.size() > 3) return true;   // an entry behind the logo is seen nowhere else
+    // the PC's own pages (Audio Devices...): no picture of the disc to match
+    for (const MENUENT& e : pe->aent)
+        if (e.id >= NID_Base) return true;
+    return false;
 }
 
 // The menu's script strings (screen3.cpp): 815..824 the wheel (0x25F440), 917..929 Control Help (0x1F58E8),
@@ -2059,11 +2771,14 @@ bool FStrMenuScript3(int id, std::string* pstr)
         const PAGE* pe = PpageCur();
         if (!pe || !FDataAccess()) { *pstr = ""; return true; }
         const float g = DtSlot(IslotOfRow(pe->isel));
+        // (ShadowNet, cloudsave.h) Cross-Saves on the help's second line, as the save page's Erase (which keeps the
+        // line when the slot has a game: the button works there too)
+        const std::string strHint = "\n" + cloudsave::StrHint();
         switch (KindDataAccess())
         {
-        case m3::KIND_NEW: *pstr = text(g == 0.0f ? 0x33 : 0x32); break;
-        case m3::KIND_LOAD: *pstr = text(g == 0.0f ? 0x33 : 0x34); break;
-        case m3::KIND_SAVE: *pstr = text(0x36) + (g != 0.0f ? "\n" + text(0x32) : ""); break;
+        case m3::KIND_NEW: *pstr = text(g == 0.0f ? 0x33 : 0x32) + strHint; break;
+        case m3::KIND_LOAD: *pstr = text(g == 0.0f ? 0x33 : 0x34) + strHint; break;
+        case m3::KIND_SAVE: *pstr = text(0x36) + (g != 0.0f ? "\n" + text(0x32) : strHint); break;
         default: *pstr = ""; break;
         }
         return true;
@@ -2125,7 +2840,7 @@ void ApplyGameSettings(const GAMESAVE& gs)
 // (the camera code) the Camera Options… page's setting of a camera kind: Left/Right (fVertical false) or Up/Down reversed
 bool FCamReverse3(int kind, bool fVertical)
 {
-    if (g_saveopts.fStore && kind >= 0 && kind < 8) return g_saveopts.afCamReverse[kind][fVertical ? 1 : 0];   // (PC: Settings.ini)
+    if (g_saveopts.fStore && kind >= 0 && kind < 8) return FCameraOption(kind, fVertical ? 1 : 0);
     return NRef(RefCamPref(kind, fVertical)) != 0;
 }
 

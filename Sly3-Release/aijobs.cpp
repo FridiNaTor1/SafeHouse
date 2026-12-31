@@ -22,6 +22,7 @@
 #include "aichase.h"
 #include "actor.h"
 #include "navlink.h"
+#include "regionids.h"
 #include "aipursuit.h"
 #include "aihit.h"
 #include "ainoise.h"
@@ -1767,6 +1768,20 @@ void JOBLINK::SetState(int n)
             auto* o = static_cast<JOBUSE*>(PjobPush(pg, 0xAC));
             o->nExtra = 1;
             o->pos = PosGoal(rec, PosAi(pg->palo));
+            // p_ext patrol 46459 crosses two overlapping roof slopes. The
+            // end of the landing line nearest takeoff is on the lower roof,
+            // behind a raised edge. Approach the same line at the patrol's
+            // next point and put the feet on its upper walkable surface.
+            if (rec.pcrv && plink->plo && plink->plo->oid == sly3::OidFromUsa(63695))
+            {
+                const auto* go = dynamic_cast<const JOBGOTO*>(pparent);
+                const auto* patrol = go ? dynamic_cast<const JOBPATHSTEP*>(go->pparent) : nullptr;
+                if (patrol && patrol->ploPath && patrol->ploPath->oid == 46459)
+                {
+                    glm::vec3 landing = PosGoal(rec, glm::vec3(patrol->pos));
+                    if (FDropOnGround(&landing, 100.0f, -150.0f, false)) o->pos = landing;
+                }
+            }
             o->Enter();
         }
         break;

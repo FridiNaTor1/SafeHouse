@@ -52,11 +52,11 @@ enum PTX : int
     // mouse in each view (the controller's binocucom / turret rows are the game's own options 0x51 / 0x53)
     PTX_InvertControlsPage, PTX_PadInvertCameraX, PTX_PadInvertCameraY, PTX_MouseInvertCameraX, PTX_MouseInvertCameraY,
     PTX_MouseInvertBinocX, PTX_MouseInvertBinocY, PTX_MouseInvertTurretX, PTX_MouseInvertTurretY,
-    PTX_AutoCameraRotation,
+    PTX_AutoCameraRotation, PTX_TunnelStick,
     PTX_AdvancedBindings, PTX_ActionBindings, PTX_ActionKeyboard, PTX_ActionController,
     PTX_ResetAdvancedBindings, PTX_CaptureAction,
     // the Remap page (remappage.h): its entry, title, column heads, last rows, hints and capture lines
-    PTX_RemapPage, PTX_RemapTitle, PTX_RemapAction, PTX_RemapKeyboard, PTX_RemapController, PTX_RemapReset,
+    PTX_Trophies, PTX_RemapPage, PTX_RemapTitle, PTX_RemapAction, PTX_RemapKeyboard, PTX_RemapController, PTX_RemapReset,
     PTX_RemapBack, PTX_RemapChange, PTX_RemapClear, PTX_RemapPressKey, PTX_RemapPressButton, PTX_RemapFixed,
     // (VR, vr.h) the pause menu's VR Settings page (shown with a headset only)
     PTX_VrSettings, PTX_VrMode, PTX_VrImmersive, PTX_VrFlatScreen, PTX_VrVignette, PTX_VrLow, PTX_VrMedium, PTX_VrHigh,
@@ -92,11 +92,24 @@ enum PTX : int
     PTX_UltraQuality, PTX_Quality, PTX_Balanced, PTX_Performance,
     // (display.h hudPlacement) the display options' HUD Placement (4:3 / 16:9 / 16:10 / Match Screen)
     PTX_HudPlacement, PTX_MatchScreen,
+    // (ShadowNet, cloudsave.cpp / speedrun.cpp) the data access pages' Upload to Cloud / Cross-Saves and their card
+    // messages; speedrunner mode's status lines
+    PTX_CloudUpload, PTX_CrossSaves, PTX_CloudWait, PTX_CloudReplace, PTX_CloudUploadAsk, PTX_CloudUploaded, PTX_CloudSave, PTX_CloudNoSave, PTX_CloudDownloadAsk, PTX_CloudSlotsFull, PTX_CloudDownloaded, PTX_CloudSignIn, PTX_CloudVerify, PTX_CloudOfficial, PTX_CloudNetwork, PTX_CloudFailed, PTX_CloudUnreadable, PTX_CloudWriteFailed, PTX_SpeedrunSending, PTX_SpeedrunSent, PTX_SpeedrunBest, PTX_SpeedrunDebug, PTX_SpeedrunMods, PTX_SpeedrunCheats, PTX_SpeedrunNotSent,
     PTX_VehicleEnter, PTX_VehicleExit, PTX_Vehicles, PTX_VehicleSpawn, PTX_VehicleMove, PTX_VehicleRemove,
     PTX_VehicleChoose, PTX_VehicleBack, PTX_VehicleNoParking, PTX_VehicleReturnFirst,
     PTX_ShaderPage, PTX_ShaderEffects, PTX_ShaderSky, PTX_ShaderMoon, PTX_ShaderClouds, PTX_ShaderFog,
     PTX_ShaderGuardLights, PTX_ShaderWater, PTX_ShaderReflections, PTX_ShaderFoam, PTX_ShaderReset,
     PTX_ShaderBloom, PTX_ShaderGrading, PTX_ShaderPathTracing, PTX_ShaderBalance,
+    PTX_GraphicsPreset, PTX_PresetCustom, PTX_PresetLow, PTX_PresetMedium, PTX_PresetHigh,
+    PTX_PresetUltra, PTX_PresetCinematic, PTX_CinematicFallback,
+    // Native pause overlay. Keep the existing IDs used by the wheel stable.
+    PTX_GfxDisplay, PTX_GfxWorld, PTX_GfxTextures, PTX_GfxMaterials, PTX_GfxShaders,
+    PTX_GfxScale, PTX_GfxAniso, PTX_GfxMipFilter, PTX_GfxBias, PTX_GfxMaxMip,
+    PTX_GfxBilinear, PTX_GfxTrilinear, PTX_GfxFull, PTX_GfxBaseOnly,
+    PTX_GfxPom, PTX_GfxPbr, PTX_GfxRange, PTX_GfxFade,
+    PTX_GfxPack, PTX_GfxBounces, PTX_GfxReload, PTX_GfxWatch, PTX_GfxLocal,
+    PTX_GfxInactive, PTX_GfxTrust, PTX_GfxPackError, PTX_GfxSaveError,
+    PTX_GfxCustomHint, PTX_GfxRestart, PTX_GfxFsrHint, PTX_GfxMaterialHint, PTX_GfxRangeHint,
     PTX_Max
 };
 

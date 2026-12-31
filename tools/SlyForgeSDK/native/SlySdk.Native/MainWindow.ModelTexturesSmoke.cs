@@ -23,6 +23,7 @@ public partial class MainWindow
 
         smokeVehicleCache = Path.Combine(output, "Cache");
         var report = new List<string>();
+        Check(installedGames.Any(), "Provide --smoke-game-profile with Sly 3 data for a model texture test.");
         Width = 1280;
         Height = 750;
         foreach (var game in installedGames.DistinctBy(g => g.Region))
@@ -105,6 +106,7 @@ public partial class MainWindow
             var pending = pendingTextureInventory;
             Run("texture-game");
             await pending;
+            await pendingBrowserSelection;
             Check(BrowsingGameTextures && IsGameTexture(textureAsset) && assetMatchTotal > 0, "Stale request replaced the game library.");
             report.Add($"{game.Region} · {wanted} unique images · {original.Parts.Length} parts · {assetMatchTotal} game PNGs · project / assignment / undo / reopen / package / cancellation PASS");
             File.WriteAllLines(Path.Combine(output, "textures.txt"), report);

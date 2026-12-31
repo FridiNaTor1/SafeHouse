@@ -132,6 +132,8 @@ void Attenuate(const glm::vec3& pos, float sStart, float sEnd, float* pg, int* p
         if (ppan) *ppan = 0;
         return;
     }
+    // (co-op, coop.h: each sound heard from the nearest player, with that player's camera's pan)
+    if (g_sndhooks.pfnListenerNear) g_sndhooks.pfnListenerNear(pos, &posEar, &mat);
     const glm::vec3 d = pos - posEar;
     const float len = std::sqrt(glm::dot(d, d));
     const float g = GLimit01((sEnd - len) / (sEnd - sStart));

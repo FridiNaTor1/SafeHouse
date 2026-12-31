@@ -44,6 +44,7 @@ bool FDebugSkipUpdate(const SW* psw, const LO* plo);
 // cm.cpp AsolidCm: the noclip is on (the current world's player flies): the camera ignores the world's solids too, so
 // it follows the flight through walls instead of being pushed out or cut in front of them (debug menu only).
 bool FDebugNoclipCamera();
+bool FDebugFreezeCamera();
 
 // game.cpp, each frame while the F1 free camera is on: its pad controls (the active gamepad, or the scripted presses
 // of a test run: SLY2N_FREECAMAT=frame turns the free camera on at that frame). Left stick moves (forward / back along
@@ -61,6 +62,8 @@ void ApplyDebugFreezeCam(CAMERA& cam);
 bool FDebugTimeFrozen();
 
 // game.cpp: the F1 free camera's flag (the menu's Display page toggles it too) and F7's infinite health.
+// Session only. The existing vec4 fog uniform carries this in its unused fourth lane.
+inline float g_debugWorldBrightness = 1.0f;
 extern bool g_fDebugFreeCam;
 extern bool g_fDebugInfinite;
 

@@ -15,8 +15,10 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <future>
 #include <thread>
 
+#include "../../ape-common/install_pack.h"
 #include "../../platform/install.h"
 #include "hp_engine_files.h"
 #include "hp_formats.h"
@@ -25,12 +27,13 @@
 #include "hp_scene.h"
 #include "hp_source.h"
 #include "hp_zip.h"
+#include "../trophy_pack.h"
 
 namespace hp {
 
 inline constexpr int kAssetVersion = cane::hackpackAssetVersion;  // bump when the install format or a codec changes
 // 2: the mesh codecs (MVTX -> HVTX, MIDX -> HIDX, MEDG -> HEDG); 3: HKX packfiles -> little-endian (codec 6);
-// 4: Havok files the runtime reads -> our native tables (codec 7, hp_hknative.h; Bentley-Release needs it);
+// 4: Havok files the runtime reads -> our native tables (codec 7, ape-common/havok_native.h; Bentley-Release needs it);
 // 5: every cooked level's native scene table (codec 8, HSCN, hp_scene.h; the file record names it; Bentley-Release
 //    reads its render data in the stored forms: notes/FORMATS.md "Native render data"); 6: the scene table keeps the
 //    instances nested in another kind's chunk (a point's splines: System Cracker's moving lasers and fields);
@@ -45,7 +48,7 @@ inline fs::path defaultKeyFile() {
 }
 
 // ---------------------------------------------------------------- codecs (all lossless; XMB and GTF keep the size)
-// 6: Havok packfile -> little-endian (hp_havok.h); 7: Havok file -> native tables + what rebuilds it (hp_hknative.h)
+// 6: Havok packfile -> little-endian (ape-common/hkx.h); 7: Havok file -> native tables + what rebuilds it (ape-common/havok_native.h)
 // 8: a cooked level's native scene table (HSCN, hp_scene.h): derived data, not an original file's part (its "original"
 // is itself; check-install rebuilds the files from their nodes, which never name it)
 enum Codec : uint16_t { CodecRaw = 0, CodecXmb = 1, CodecGtf = 2, CodecVtx = 3, CodecIdx = 4, CodecEdge = 5, CodecHkx = 6, CodecHkn = 7, CodecScene = 8 };
@@ -228,7 +231,9 @@ public:
     Index index;
     Bytes stored(uint32_t blob) const {
         const auto& r = index.blobs.at(blob);
-        return m_packs.at(r.pack)->readRange(r.offset, size_t(r.size));
+        Bytes b = m_packs.at(r.pack)->readRange(r.offset, size_t(r.size));
+        if (r.flags & ape::kBlobLz4) return ape::DecompressBlob(b.data(), b.size());
+        return b;
     }
     Bytes original(uint32_t blob) const { return decode(Codec(index.blobs.at(blob).codec), stored(blob)); }
     // the original archive file, rebuilt from the install
@@ -265,17 +270,33 @@ private:
 
 // ---------------------------------------------------------------- the installer
 struct InstallReport {
-    size_t files = 0, cookedLevels = 0, blobs = 0, sharedBlobs = 0, nodes = 0;
-    uint64_t originalBytes = 0, storedBytes = 0;
+    size_t files = 0, cookedLevels = 0, blobs = 0, sharedBlobs = 0, nodes = 0, compressedBlobs = 0;
+    uint64_t originalBytes = 0, storedBytes = 0, uniqueBytes = 0;   // uniqueBytes: one copy of each blob's original
     std::map<std::string, std::pair<size_t, size_t>> codecs;  // name -> (blobs, bytes)
     std::map<std::string, size_t> fallbacks;                   // leaf tag -> blobs a codec could not convert exactly (kept raw)
     std::map<std::string, size_t> havokKept;                   // leaf tag -> Havok blobs without native tables (nothing the runtime reads)
 };
 
+// What differs between the games that use this format (the defaults are Bentley's Hackpack's, whose install stays
+// byte-identical): Sly 4 compresses its blobs and names its level packs from its own paths.
+struct InstallerOptions {
+    int compressLevel = 0;        // > 0: LZ4HC level for every stored form that shrinks (ape::CompressBlob, flag kBlobLz4)
+    unsigned workers = 4;
+    std::function<bool(const std::string& name)> isCooked;    // default: the extension "san.cooked"
+    std::function<bool(const std::string& ext)> isAudio;      // default: .xvag .at9 .sbnk .mid .bus
+    std::function<std::string(const std::string&)> groupName; // default: Installer::groupName
+};
+
 class Installer {
 public:
     using Progress = std::function<void(const std::string& stage, size_t done, size_t total, const std::string& item)>;
-    Installer(const Psarc& p, const fs::path& out, Progress progress) : m_psarc(p), m_out(out), m_progress(std::move(progress)) {}
+    Installer(const Psarc& p, const fs::path& out, Progress progress, InstallerOptions options = {})
+        : m_psarc(p), m_out(out), m_progress(std::move(progress)), m_options(std::move(options)) {
+        if (!m_options.isCooked) m_options.isCooked = [](const std::string& n) { return extOf(n) == "san.cooked"; };
+        if (!m_options.isAudio)
+            m_options.isAudio = [](const std::string& e) { return e == "xvag" || e == "at9" || e == "sbnk" || e == "mid" || e == "bus"; };
+        if (!m_options.groupName) m_options.groupName = [](const std::string& n) { return groupName(n); };
+    }
 
     InstallReport run() {
         fs::create_directories(m_out / "data" / "levels");
@@ -284,15 +305,9 @@ public:
         if (!m_pool) throw std::runtime_error("Cannot write " + poolPath.string());
         const auto& entries = m_psarc.entries();
         const size_t total = entries.size() - 1;
-        // decompress + convert on worker threads, add to the pool in archive order (deterministic output)
-        const unsigned workers = std::max(1u, std::min(4u, std::thread::hardware_concurrency()));
-        struct Job {
-            size_t index = 0;
-            bool ready = false;
-            std::exception_ptr error;
-            Bytes data;
-            std::optional<Cooked> cooked;
-        };
+        // Workers read, parse, hash and convert (each distinct blob once: the first worker to meet it claims it); the
+        // blobs are added to the pool in archive order, so the output is deterministic.
+        const unsigned workers = std::max(1u, std::min(m_options.workers, std::max(1u, std::thread::hardware_concurrency())));
         std::vector<Job> ring(workers + 2);
         std::mutex m;
         std::condition_variable cv;
@@ -312,8 +327,7 @@ public:
                     Job j;
                     j.index = idx;
                     try {
-                        j.data = m_psarc.read(idx);
-                        if (extOf(entries[idx].name) == "san.cooked") j.cooked = Cooked::parse(std::move(j.data));
+                        prepareJob(j, entries[idx].name, m_psarc.read(idx), stop);
                     } catch (...) {
                         j.error = std::current_exception();
                     }
@@ -334,11 +348,17 @@ public:
                     ++nextCommit;
                     cv.notify_all();
                 }
-                if (j.error) std::rethrow_exception(j.error);
                 const std::string& name = entries[i].name;
+                if (j.error) try {
+                    std::rethrow_exception(j.error);
+                } catch (const std::bad_alloc&) {
+                    throw;
+                } catch (const std::exception& e) {
+                    throw std::runtime_error(name + ": " + e.what());
+                }
                 if (m_progress) m_progress("unpack", i - 1, total, name);
-                if (j.cooked) addCooked(name, *j.cooked);
-                else addLoose(name, j.data);
+                if (j.cooked) addCooked(name, j);
+                else addLoose(name, j);
             }
         } catch (...) {
             {
@@ -361,10 +381,169 @@ public:
     }
 
 private:
-    struct PoolBlob {
-        uint64_t poolOffset = 0, size = 0;
-        std::set<int> groups;  // which cooked levels use it (-1 loose files, -2 audio)
+    // a blob in its stored form, made once per (content, codec context) by the worker that met it first
+    struct Prepared {
+        uint16_t codec = CodecRaw;
+        uint32_t flags = 0;
+        Bytes stored;
+        uint64_t originalSize = 0;
+        bool fellBack = false, havokKept = false;   // (counted under the committing leaf's tag)
     };
+    using PreparedFuture = std::shared_future<std::shared_ptr<const Prepared>>;
+    struct Leaf {
+        std::string sha, claim;   // content hash (the dedupe key) and the claim key (hash + codec context)
+        PreparedFuture prepared;
+    };
+    struct Node {
+        NodeRec rec;
+        uint32_t leaf = 0xFFFFFFFF;   // index into Job::leaves
+        std::string tag;
+    };
+    struct Job {
+        size_t index = 0;
+        bool ready = false, cooked = false;
+        std::exception_ptr error;
+        std::vector<Node> nodes;      // cooked: depth-first; loose: none
+        std::vector<Leaf> leaves;     // loose: one
+        uint64_t originalSize = 0;
+        uint8_t sha1[20]{};
+        std::optional<Bytes> table;   // cooked: its scene table (already checked against the walk)
+        std::string tableWhy;         // ... or why it has none
+        Bytes tableStored;            // the table's stored form, flags
+        uint32_t tableFlags = 0;
+    };
+
+    static void shaBytes(uint8_t out[20], const std::string& hex) {
+        for (int i = 0; i < 20; ++i) out[i] = uint8_t(std::stoul(hex.substr(size_t(2 * i), 2), nullptr, 16));
+    }
+    void compress(Bytes& stored, uint32_t& flags) const {
+        if (m_options.compressLevel <= 0) return;
+        Bytes z = ape::CompressBlob(stored, m_options.compressLevel);
+        if (!z.empty()) stored = std::move(z), flags |= ape::kBlobLz4;
+    }
+    // the codec choice and round trip of the original addBlob (a codec is used only when decoding gives the original)
+    Prepared prepare(const Bytes& original, std::string_view leafTag, const MeshHeader* mhdr) const {
+        Prepared p;
+        p.originalSize = original.size();
+        Codec c = codecFor(original, leafTag, mhdr);
+        Bytes stored;
+        // a Havok file the runtime does not read (scenes, the 2010 packfile) stays a little-endian packfile / as it is
+        if (c == CodecHkn) {
+            try {
+                stored = encode(c, original, mhdr);
+                if (decode(c, stored) != original) throw std::runtime_error("round trip");
+            } catch (const std::bad_alloc&) {
+                throw;
+            } catch (...) {
+                p.havokKept = true;
+                c = hk::isBigEndianPackfile(original.data(), original.size()) ? CodecHkx : CodecRaw;
+                stored.clear();
+            }
+        }
+        if (c != CodecHkn) try {
+            stored = encode(c, original, mhdr);
+            if (decode(c, stored) != original) throw std::runtime_error("round trip");
+        } catch (const std::bad_alloc&) {
+            throw;
+        } catch (...) {
+            p.fellBack = true;
+            c = CodecRaw;  // keep anything a codec cannot convert exactly as it is
+            stored = original;
+        }
+        p.codec = c;
+        compress(stored, p.flags);
+        p.stored = std::move(stored);
+        return p;
+    }
+    // the first worker to claim (content, context) prepares it; the others share its future
+    Leaf claimLeaf(const Bytes& original, std::string_view leafTag, const MeshHeader* mhdr, const uint8_t* mhdrBytes, size_t mhdrSize) {
+        Leaf leaf;
+        leaf.sha = sha1(original);
+        leaf.claim = leaf.sha;
+        // (the codec depends on the tag only for these, and on the MHDR beside the mesh streams)
+        if (leafTag == "TGTF" || leafTag == "MVTX" || leafTag == "MIDX" || leafTag == "MEDG") {
+            leaf.claim += ':';
+            leaf.claim += leafTag;
+            if (mhdr && mhdrBytes) leaf.claim += ':' + cane::sha1Hex(mhdrBytes, mhdrSize);
+        }
+        std::promise<std::shared_ptr<const Prepared>> promise;
+        bool owner = false;
+        {
+            std::lock_guard lock(m_claimLock);
+            auto [it, inserted] = m_claims.try_emplace(leaf.claim);
+            if (inserted) {
+                it->second = promise.get_future().share();
+                owner = true;
+            }
+            leaf.prepared = it->second;
+        }
+        if (owner) {
+            try {
+                promise.set_value(std::make_shared<const Prepared>(prepare(original, leafTag, mhdr)));
+            } catch (...) {
+                promise.set_exception(std::current_exception());
+                throw;
+            }
+        }
+        return leaf;
+    }
+    void releaseClaim(const Leaf& leaf) {
+        std::lock_guard lock(m_claimLock);
+        if (auto it = m_claims.find(leaf.claim); it != m_claims.end()) it->second = PreparedFuture{};   // (the key stays claimed)
+    }
+
+    void prepareJob(Job& j, const std::string& name, Bytes data, const std::atomic<bool>& stop) {
+        if (!m_options.isCooked(name)) {
+            j.originalSize = data.size();
+            j.leaves.push_back(claimLeaf(data, "", nullptr, nullptr, 0));
+            shaBytes(j.sha1, j.leaves.back().sha);
+            return;
+        }
+        const Cooked c = Cooked::parse(std::move(data));
+        j.cooked = true;
+        j.originalSize = c.raw.size();
+        shaBytes(j.sha1, sha1(c.raw));
+        std::function<void(const CookedChunk&, const MeshHeader*, const CookedChunk*)> node = [&](const CookedChunk& ch, const MeshHeader* mhdr,
+                                                                                                const CookedChunk* mhdrChunk) {
+            if (stop) throw std::runtime_error("stopped");
+            Node n;
+            std::memcpy(n.rec.tag, ch.tag, 4);
+            n.rec.size = ch.size;
+            n.tag = std::string(ch.name());
+            const size_t at = j.nodes.size();
+            j.nodes.push_back(std::move(n));
+            if (ch.container) {
+                j.nodes[at].rec.children = uint32_t(ch.children.size());
+                std::optional<MeshHeader> h;  // a sub-mesh (SMSH): its MHDR describes the MVTX / MIDX / MEDG beside it
+                const CookedChunk* hc = nullptr;
+                if (ch.name() == "SMSH")
+                    for (const auto& k : ch.children)
+                        if (k.name() == "MHDR") h = MeshHeader::parse(&c.raw[k.payloadOffset()], k.payloadSize()), hc = &k;
+                for (const auto& k : ch.children) node(k, h ? &*h : nullptr, h ? hc : nullptr);
+            } else {
+                const Bytes payload(c.raw.begin() + ch.payloadOffset(), c.raw.begin() + ch.end());
+                j.nodes[at].leaf = uint32_t(j.leaves.size());
+                j.leaves.push_back(claimLeaf(payload, ch.name(), mhdr, mhdrChunk ? &c.raw[mhdrChunk->payloadOffset()] : nullptr,
+                                             mhdrChunk ? mhdrChunk->payloadSize() : 0));
+            }
+        };
+        for (const auto& r : c.roots) node(r, nullptr, nullptr);
+        // its native scene table, checked against the chunk walk (a level whose table would differ keeps none: the
+        // runtime walks its tree then)
+        try {
+            Bytes table = sceneTableBuild(c);
+            const std::string why = sceneTableCheck(c, table);
+            if (!why.empty()) throw std::runtime_error(why);
+            j.tableStored = table;
+            compress(j.tableStored, j.tableFlags);
+            j.table = std::move(table);
+        } catch (const std::bad_alloc&) {
+            throw;
+        } catch (const std::exception& e) {
+            j.tableWhy = e.what();
+        }
+    }
+
    public:
     static std::string groupName(const std::string& archivePath) {
         // "/Levels/SystemCracker/SystemCrackerA/All_Combined.san.cooked" -> "SystemCracker_SystemCrackerA"
@@ -387,36 +566,49 @@ private:
         return n.empty() ? "level" : n;
     }
    private:
-    uint32_t addBlob(const Bytes& original, std::string_view leafTag, int group, const MeshHeader* mhdr = nullptr) {
-        const std::string key = sha1(original);
+    struct PoolBlob {
+        uint64_t poolOffset = 0, size = 0;
+        std::set<int> groups;  // which cooked levels use it (-1 loose files, -2 audio)
+    };
+    // a leaf of the job being committed: the blob it names (a new one in the pool the first time its content is seen)
+    uint32_t commitLeaf(const Leaf& leaf, std::string_view leafTag, int group) {
+        if (auto it = m_byHash.find(leaf.sha); it != m_byHash.end()) {
+            m_poolBlobs[it->second].groups.insert(group);
+            releaseClaim(leaf);
+            return it->second;
+        }
+        const std::shared_ptr<const Prepared> p = leaf.prepared.get();
+        releaseClaim(leaf);
+        if (p->havokKept) ++m_report.havokKept[std::string(leafTag)];
+        if (p->fellBack) ++m_report.fallbacks[std::string(leafTag)];
+        const uint32_t id = uint32_t(m_index.blobs.size());
+        BlobRec r;
+        r.codec = p->codec, r.flags = p->flags, r.size = p->stored.size(), r.originalSize = p->originalSize;
+        m_index.blobs.push_back(r);
+        PoolBlob pb;
+        pb.poolOffset = m_poolSize, pb.size = p->stored.size();
+        pb.groups.insert(group);
+        m_poolBlobs.push_back(pb);
+        m_pool.write(reinterpret_cast<const char*>(p->stored.data()), std::streamsize(p->stored.size()));
+        if (!m_pool) throw std::runtime_error("Write error (disk full?)");
+        m_poolSize += p->stored.size();
+        m_byHash.emplace(leaf.sha, id);
+        if (p->flags & ape::kBlobLz4) ++m_report.compressedBlobs;
+        m_report.uniqueBytes += p->originalSize;
+        auto& cr = m_report.codecs[codecName(p->codec)];
+        ++cr.first, cr.second += p->originalSize;
+        return id;
+    }
+    // derived data stored beside the originals (a scene table): no codec round trip, no original to rebuild
+    uint32_t addDerivedBlob(const Bytes& data, const Bytes& stored, uint32_t flags, Codec c, int group) {
+        const std::string key = std::string(codecName(c)) + ":" + sha1(data);
         if (auto it = m_byHash.find(key); it != m_byHash.end()) {
             m_poolBlobs[it->second].groups.insert(group);
             return it->second;
         }
-        Codec c = codecFor(original, leafTag, mhdr);
-        Bytes stored;
-        // a Havok file the runtime does not read (scenes, the 2010 packfile) stays a little-endian packfile / as it is
-        if (c == CodecHkn) {
-            try {
-                stored = encode(c, original, mhdr);
-                if (decode(c, stored) != original) throw std::runtime_error("round trip");
-            } catch (...) {
-                ++m_report.havokKept[std::string(leafTag)];
-                c = hk::isBigEndianPackfile(original.data(), original.size()) ? CodecHkx : CodecRaw;
-                stored.clear();
-            }
-        }
-        if (c != CodecHkn) try {
-            stored = encode(c, original, mhdr);
-            if (decode(c, stored) != original) throw std::runtime_error("round trip");
-        } catch (...) {
-            ++m_report.fallbacks[std::string(leafTag)];
-            c = CodecRaw;  // keep anything a codec cannot convert exactly as it is
-            stored = original;
-        }
         const uint32_t id = uint32_t(m_index.blobs.size());
         BlobRec r;
-        r.codec = c, r.size = stored.size(), r.originalSize = original.size();
+        r.codec = c, r.flags = flags, r.size = stored.size(), r.originalSize = data.size();
         m_index.blobs.push_back(r);
         PoolBlob pb;
         pb.poolOffset = m_poolSize, pb.size = stored.size();
@@ -426,92 +618,42 @@ private:
         if (!m_pool) throw std::runtime_error("Write error (disk full?)");
         m_poolSize += stored.size();
         m_byHash.emplace(key, id);
-        auto& cr = m_report.codecs[codecName(c)];
-        ++cr.first, cr.second += original.size();
-        return id;
-    }
-    // derived data stored beside the originals (a scene table): no codec round trip, no original to rebuild
-    uint32_t addDerivedBlob(const Bytes& data, Codec c, int group) {
-        const std::string key = std::string(codecName(c)) + ":" + sha1(data);
-        if (auto it = m_byHash.find(key); it != m_byHash.end()) {
-            m_poolBlobs[it->second].groups.insert(group);
-            return it->second;
-        }
-        const uint32_t id = uint32_t(m_index.blobs.size());
-        BlobRec r;
-        r.codec = c, r.size = data.size(), r.originalSize = data.size();
-        m_index.blobs.push_back(r);
-        PoolBlob pb;
-        pb.poolOffset = m_poolSize, pb.size = data.size();
-        pb.groups.insert(group);
-        m_poolBlobs.push_back(pb);
-        m_pool.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
-        if (!m_pool) throw std::runtime_error("Write error (disk full?)");
-        m_poolSize += data.size();
-        m_byHash.emplace(key, id);
+        if (flags & ape::kBlobLz4) ++m_report.compressedBlobs;
         auto& cr = m_report.codecs[codecName(c)];
         ++cr.first, cr.second += data.size();
         return id;
     }
-    void fileSha(FileRec& f, const Bytes& b) {
-        const std::string h = sha1(b);
-        for (int i = 0; i < 20; ++i) f.sha1[i] = uint8_t(std::stoul(h.substr(2 * i, 2), nullptr, 16));
-    }
-    void addLoose(const std::string& name, const Bytes& data) {
-        const std::string ext = extOf(name);
-        const bool audio = ext == "xvag" || ext == "at9" || ext == "sbnk" || ext == "mid" || ext == "bus";
+    void addLoose(const std::string& name, const Job& j) {
         FileRec f;
         f.path = m_index.addString(name);
         f.kind = 0;
-        f.first = addBlob(data, "", audio ? -2 : -1);
-        f.originalSize = data.size();
-        fileSha(f, data);
+        f.first = commitLeaf(j.leaves.at(0), "", m_options.isAudio(extOf(name)) ? -2 : -1);
+        f.originalSize = j.originalSize;
+        std::memcpy(f.sha1, j.sha1, 20);
         m_index.files.push_back(f);
-        ++m_report.files, m_report.originalBytes += data.size();
+        ++m_report.files, m_report.originalBytes += j.originalSize;
     }
-    void addCooked(const std::string& name, const Cooked& c) {
+    void addCooked(const std::string& name, const Job& j) {
         const int group = int(m_groups.size());
-        m_groups.push_back(groupName(name));
+        m_groups.push_back(m_options.groupName(name));
         for (size_t i = 0; i + 1 < m_groups.size(); ++i)
             if (m_groups[i] == m_groups.back()) m_groups.back() += "_" + std::to_string(group);
         FileRec f;
         f.path = m_index.addString(name);
         f.kind = 1;
         f.first = uint32_t(m_index.nodes.size());
-        std::function<void(const CookedChunk&, const MeshHeader*)> node = [&](const CookedChunk& ch, const MeshHeader* mhdr) {
-            NodeRec n;
-            std::memcpy(n.tag, ch.tag, 4);
-            n.size = ch.size;
-            const size_t at = m_index.nodes.size();
-            m_index.nodes.push_back(n);
-            if (ch.container) {
-                m_index.nodes[at].children = uint32_t(ch.children.size());
-                std::optional<MeshHeader> h;  // a sub-mesh (SMSH): its MHDR describes the MVTX / MIDX / MEDG beside it
-                if (ch.name() == "SMSH")
-                    for (const auto& k : ch.children)
-                        if (k.name() == "MHDR") h = MeshHeader::parse(&c.raw[k.payloadOffset()], k.payloadSize());
-                for (const auto& k : ch.children) node(k, h ? &*h : nullptr);
-            } else {
-                const Bytes payload(c.raw.begin() + ch.payloadOffset(), c.raw.begin() + ch.end());
-                m_index.nodes[at].blob = addBlob(payload, ch.name(), group, mhdr);
-            }
-        };
-        for (const auto& r : c.roots) node(r, nullptr);
-        f.count = uint32_t(m_index.nodes.size() - f.first);
-        // its native scene table, checked against the chunk walk (a level whose table would differ keeps none: the
-        // runtime walks its tree then)
-        try {
-            const Bytes table = sceneTableBuild(c);
-            const std::string why = sceneTableCheck(c, table);
-            if (!why.empty()) throw std::runtime_error(why);
-            f.table = addDerivedBlob(table, CodecScene, group) + 1;
-        } catch (const std::exception& e) {
-            ++m_report.fallbacks[std::string("HSCN: ") + e.what()];
+        for (const Node& n : j.nodes) {
+            NodeRec r = n.rec;
+            if (n.leaf != 0xFFFFFFFF) r.blob = commitLeaf(j.leaves.at(n.leaf), n.tag, group);
+            m_index.nodes.push_back(r);
         }
-        f.originalSize = c.raw.size();
-        fileSha(f, c.raw);
+        f.count = uint32_t(m_index.nodes.size() - f.first);
+        if (j.table) f.table = addDerivedBlob(*j.table, j.tableStored, j.tableFlags, CodecScene, group) + 1;
+        else ++m_report.fallbacks[std::string("HSCN: ") + j.tableWhy];
+        f.originalSize = j.originalSize;
+        std::memcpy(f.sha1, j.sha1, 20);
         m_index.files.push_back(f);
-        ++m_report.files, ++m_report.cookedLevels, m_report.originalBytes += c.raw.size();
+        ++m_report.files, ++m_report.cookedLevels, m_report.originalBytes += j.originalSize;
     }
     void writePacks(const fs::path& poolPath) {
         // pack per blob: shared (2+ levels), its level, files, audio
@@ -565,6 +707,9 @@ private:
     const Psarc& m_psarc;
     fs::path m_out;
     Progress m_progress;
+    InstallerOptions m_options;
+    std::mutex m_claimLock;
+    std::unordered_map<std::string, PreparedFuture> m_claims;
     Index m_index;
     std::ofstream m_pool;
     uint64_t m_poolSize = 0;
@@ -575,28 +720,58 @@ private:
 };
 
 // every original file rebuilt from the install and compared with the archive (or with the recorded SHA-1s)
-inline size_t checkInstall(const fs::path& root, const Psarc* source, const std::function<void(size_t, size_t, const std::string&)>& progress) {
+inline size_t checkInstall(const fs::path& root, const Psarc* source, const std::function<void(size_t, size_t, const std::string&)>& progress,
+                           unsigned workers = 1) {
     Installed in(root);
-    size_t bad = 0, i = 0;
-    for (const auto& f : in.index.files) {
-        const std::string name = in.index.str(f.path);
-        const Bytes b = in.rebuild(f);
-        std::string h = sha1(b), want;
-        for (int k = 0; k < 20; ++k) {
-            char x[3];
-            std::snprintf(x, sizeof x, "%02x", f.sha1[k]);
-            want += x;
+    std::atomic<size_t> bad{0}, next{0}, done{0};
+    std::mutex lock;
+    auto work = [&] {
+        for (size_t i; (i = next++) < in.index.files.size();) {
+            const FileRec& f = in.index.files[i];
+            const std::string name = in.index.str(f.path);
+            bool ok = false;
+            try {
+                const Bytes b = in.rebuild(f);
+                std::string h = sha1(b), want;
+                for (int k = 0; k < 20; ++k) {
+                    char x[3];
+                    std::snprintf(x, sizeof x, "%02x", f.sha1[k]);
+                    want += x;
+                }
+                ok = h == want && b.size() == f.originalSize;
+                if (ok && source) {
+                    const auto idx = source->find(name);
+                    ok = idx && source->read(*idx) == b;
+                }
+            } catch (const std::bad_alloc&) {
+                throw;
+            } catch (const std::exception&) {
+                ok = false;
+            }
+            std::lock_guard l(lock);
+            if (!ok) {
+                ++bad;
+                std::cerr << "MISMATCH " << name << "\n";
+            }
+            if (progress) progress(++done, in.index.files.size(), name);
         }
-        bool ok = h == want && b.size() == f.originalSize;
-        if (ok && source) {
-            const auto idx = source->find(name);
-            ok = idx && source->read(*idx) == b;
-        }
-        if (!ok) {
-            ++bad;
-            std::cerr << "MISMATCH " << name << "\n";
-        }
-        if (progress) progress(++i, in.index.files.size(), name);
+    };
+    if (workers <= 1) work();
+    else {
+        std::vector<std::thread> threads;
+        std::exception_ptr error;
+        for (unsigned w = 0; w < workers; ++w)
+            threads.emplace_back([&] {
+                try {
+                    work();
+                } catch (...) {
+                    std::lock_guard l(lock);
+                    error = std::current_exception();
+                    next = in.index.files.size();
+                }
+            });
+        for (auto& t : threads) t.join();
+        if (error) std::rethrow_exception(error);
     }
     if (source && in.index.files.size() != source->entries().size() - 1) {
         std::cerr << "file count differs: install " << in.index.files.size() << ", archive " << source->entries().size() - 1 << "\n";
@@ -663,6 +838,90 @@ inline void writeShortcutArtwork(const fs::path& out, const Source_& src) {
     }
 }
 
+// The trophy set (NPWR04194_00, docs/TROPHIES.md): the package's or game folder's TROPDIR/<NP>/TROPHY.TRP, else RPCS3's
+// installed copy. Optional: an install without it plays the same (the trophy list then shows the ids only).
+inline constexpr const char* kTrophySet = "NPWR04194_00";
+inline std::optional<cane::trophypack::Pack> hackpackTrophies(const std::shared_ptr<Pkg>& pkg, const fs::path& folder) {
+    const std::string rel = std::string("TROPDIR/") + kTrophySet + "/TROPHY.TRP";
+    try {
+        if (pkg) {
+            if (const auto* item = pkg->find(rel); item && !item->directory()) return cane::trophypack::readTrp(pkg->open(*item)->readAll(), rel);
+        } else if (!folder.empty() && fs::is_regular_file(folder / rel)) {
+            return cane::trophypack::readTrpFile(folder / rel);
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "The trophy set could not be read: " << e.what() << "\n";
+    }
+    return cane::trophypack::findInRpcs3(rpcs3Dev0Candidates(), kTitleId, kTrophySet);
+}
+// into the folder being written (before its manifest): the manifest's "trophies" and the files
+inline void writeHackpackTrophies(const fs::path& out, const Source_& src, cane::json& manifest) {
+    auto pack = hackpackTrophies(src.pkg, src.pkg ? fs::path() : src.path);
+    if (!pack) {
+        std::cout << "No trophy set found (the game plays the same; the trophy list shows the ids only)\n";
+        return;
+    }
+    try {
+        auto [summary, files] = cane::trophypack::writeInto(out, *pack, kTrophySet);
+        cane::trophypack::setManifestFiles(manifest, files);
+        manifest["trophies"] = summary;
+        std::cout << "Trophies: " << summary.value("count", 0) << " (" << pack->origin << ")\n";
+    } catch (const std::exception& e) {
+        std::cerr << "The trophy set could not be installed: " << e.what() << "\n";
+    }
+}
+// cane-extractor --game hackpack --output DIR --add-trophies [--source S]: the trophy set into an existing install
+// (the launcher runs it before Play when an install has none; docs/TROPHIES.md). Only the .pkg needs the PS3 keys
+// (the package's own key: no license, no decryption of the game).
+inline int addHackpackTrophies(const fs::path& out, const fs::path& source, const fs::path& keyFile) {
+    if (!fs::is_regular_file(out / "installation.json") || cane::readJson(out / "installation.json").value("game", std::string{}) != "hackpack")
+        throw std::runtime_error("Not a Bentley's Hackpack installation: " + out.string());
+    std::shared_ptr<Pkg> pkg;
+    fs::path folder;
+    std::error_code ec;
+    fs::path from = source;
+    if (from.empty()) {   // the source the install was made from, when it is still there
+        const auto m = cane::readJson(out / "installation.json");
+        if (m.contains("source") && m["source"].is_object()) from = cane::path(m["source"].value("path", std::string{}));
+    }
+    if (!from.empty() && fs::exists(from, ec)) {
+        std::vector<fs::path> pkgs;
+        if (fs::is_regular_file(from, ec) && startsWithPkgMagic(from)) pkgs.push_back(from);
+        else if (fs::is_directory(from, ec) && !fs::exists(from / "USRDIR", ec))
+            for (const auto& f : listFiles(from))
+                if (lower(f.extension().string()) == ".pkg" && startsWithPkgMagic(f)) pkgs.push_back(f);
+        if (!pkgs.empty()) {
+            KeyFile keys;
+            if (!keyFile.empty() && fs::is_regular_file(keyFile)) {
+                const KeyFile base = KeyFile::builtin();
+                if (const auto p = KeyFile::check(keyFile, &keys, {}, KeyFile::hasBuiltin() ? &base : nullptr)) throw std::runtime_error(p.message());
+            } else if (KeyFile::hasBuiltin()) {
+                keys = KeyFile::builtin();
+            }
+            for (const auto& f : pkgs) {
+                try {
+                    auto p = std::make_shared<Pkg>(std::make_shared<FileSource>(f), keys);
+                    if (p->contentId() == kGameContent) {
+                        pkg = p;
+                        break;
+                    }
+                } catch (const std::exception& e) {
+                    std::cerr << f.string() << ": " << e.what() << "\n";
+                }
+            }
+        } else {
+            folder = from;
+            if (fs::exists(folder / "dev_hdd0", ec)) folder /= "dev_hdd0";
+            if (fs::exists(folder / "game", ec)) folder = folder / "game" / kTitleId;
+        }
+    }
+    const auto pack = hackpackTrophies(pkg, folder);
+    if (!pack) throw std::runtime_error("No trophy set for Bentley's Hackpack was found (choose the .pkg or the RPCS3 game folder with --source)");
+    const auto summary = cane::trophypack::addToInstall(out, *pack, kTrophySet);
+    std::cout << "Added " << summary.value("count", 0) << " trophies to " << out.string() << " (" << pack->origin << ")\n";
+    return 0;
+}
+
 inline bool upgradeHackpack(const fs::path& out, const Source_& src, const InstallOptions& o) {
     cane::json manifest;
     try {
@@ -682,6 +941,7 @@ inline bool upgradeHackpack(const fs::path& out, const Source_& src, const Insta
     writeEngineFiles(out, src.elf);
     writeShortcutArtwork(out, src);
     refreshEngineFileEntries(out, manifest);
+    if (!cane::trophypack::installHasTrophies(out)) writeHackpackTrophies(out, src, manifest);
     manifest["asset_version"] = kAssetVersion;
     manifest["extractor_version"] = kExtractorVersion;
     manifest["upgraded_from"] = from;
@@ -790,6 +1050,7 @@ inline int installHackpack(const InstallOptions& o) {
                                           {"nodes", r.nodes}, {"original_bytes", r.originalBytes}, {"stored_bytes", r.storedBytes}, {"codecs", codecs}, {"codec_fallbacks", fallbacks},
                                           {"havok_not_native", havokKept}}},
                            {"files", files}};
+    writeHackpackTrophies(out, src, manifest);
     cane::writeJson(out / "installation.json", manifest);
     transaction.commit();
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

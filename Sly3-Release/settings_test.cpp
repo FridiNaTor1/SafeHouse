@@ -42,6 +42,26 @@ int SettingsSelfTest()
     Check(st::sly2ToIni(d) != td, "Sly 2's file differs");
     Check(Has(td, "Camera Left/Right = Default") && Has(td, "Harpoon Up/Down = Default"), "the camera options' keys");
     Check(!Has(st::sly2ToIni(d), "Camera Left/Right"), "no camera options in Sly 2's file");
+    Check(Has(td, "Binocucom Left/Right = Default") && Has(td, "Strafe Up/Down = Default"), "new profiles keep the PS2's directions");
+    const auto separate = st::sly3FromIni("[Controller]\nCamera Left/Right = Reversed\nStrafe Left/Right = Default\n"
+                                           "Strafe Up/Down = Camera\nBinocucom Up/Down = Reversed\n");
+    const auto restored = st::sly3FromIni(st::sly3ToIni(separate));
+    Check(restored.game.camReverse[1][0] == 0 && restored.game.camReverse[1][1] == 1 &&
+          restored.game.camReverse[4][0] == 0 && restored.game.camReverse[4][1] == st::kSly3FollowCamera,
+          "the axes stay independent and a missing axis has the PS2's direction");
+    for (int axis : {0, 1})
+        for (bool reverse : {false, true})
+            for (bool invert : {false, true})
+            {
+                auto linked = st::sly3FromIni(td);
+                linked.game.camReverse[0][axis] = reverse;
+                for (int kind : {1, 4}) linked.game.camReverse[kind][axis] = st::kSly3FollowCamera;
+                const auto& prefs = linked.game.camReverse;
+                const bool follow = reverse != invert;
+                Check((st::sly3CameraReversed(prefs, 4, axis, invert) != invert) == follow, "linked strafe orbit");
+                Check((st::sly3CameraReversed(prefs, 1, axis, invert) != (axis == 0)) == follow, "linked Binocucom aim");
+                Check(st::sly3CameraReversed(restored.game.camReverse, 1, axis, invert) == (axis == 1), "explicit Binocucom aim");
+            }
     Check(d.game.mode3d == 0 && Has(td, "3D Mode = Off"), "the 3-D mode off by default");
     Check(!Has(st::sly2ToIni(d), "3D Mode"), "no 3-D mode in Sly 2's file");
 #ifdef _WIN32

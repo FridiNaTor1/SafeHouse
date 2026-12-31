@@ -45,7 +45,7 @@
         </Grid.RowDefinitions>
         <ScrollViewer x:Name="Scroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="Page" Margin="26,24,26,18" MaxWidth="1000">
-                <DockPanel Margin="0,0,0,8">
+                <DockPanel x:Name="Brand" Margin="0,0,0,8">
                     <Image Width="25" Height="21" Source="{StaticResource BrandMark}" Margin="0,0,8,0"/>
                     <TextBlock x:Name="Overline" Foreground="{StaticResource Warning}" FontWeight="SemiBold"
                                VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap"/>
@@ -59,6 +59,7 @@
                         <ColumnDefinition x:Name="RightColumn" Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
@@ -75,17 +76,23 @@
                                 <WrapPanel x:Name="Blanks"/>
                             </StackPanel>
                         </StackPanel>
-                        <DockPanel Margin="0,18,0,5">
-                            <Button x:Name="ChooseFolder" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="9,5"/>
+                        <Grid x:Name="FolderCaption" Margin="0,18,0,5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="ChooseFolder" Grid.Column="1" Style="{StaticResource Quiet}" Padding="12,5"
+                                    Margin="8,0,2,0" HorizontalContentAlignment="Center" MinWidth="100">
+                                <TextBlock x:Name="ChooseFolderLabel" TextWrapping="Wrap" TextAlignment="Center"/>
+                            </Button>
                             <TextBlock x:Name="PathCaption" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                        </DockPanel>
-                        <Border Padding="10,8" Background="{StaticResource Input}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="5">
+                        </Grid>
+                        <Border x:Name="FolderPanel" Padding="10,8" Background="{StaticResource Input}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="5">
                             <TextBlock x:Name="Destination" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
                         </Border>
-                        <TextBlock x:Name="Feedback" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{StaticResource Failure}"
-                                   AutomationProperties.LiveSetting="Polite"/>
-                        <TextBlock x:Name="Requirements" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,6,0,0"/>
                     </StackPanel>
+                    <TextBlock x:Name="Requirements" Grid.Row="1" Grid.ColumnSpan="2" TextWrapping="Wrap"
+                               Foreground="{StaticResource Muted}" Margin="0,6,0,0"/>
                     <Border x:Name="PreviewCard" Grid.Column="1" CornerRadius="10" VerticalAlignment="Top"
                             BorderBrush="{StaticResource Line}" Background="{StaticResource Panel}" BorderThickness="1" Padding="15">
                         <StackPanel>
@@ -100,7 +107,7 @@
                                 <TextBlock x:Name="PreviewNote" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
                             </DockPanel>
                             <Border Height="1" Background="{StaticResource Line}" Margin="0,9,0,11"/>
-                            <TextBlock x:Name="FirstStep" FontWeight="SemiBold" Foreground="{StaticResource Warning}"/>
+                            <TextBlock x:Name="FirstStep" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource Warning}"/>
                             <TextBlock x:Name="Next" Margin="0,4,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
@@ -109,6 +116,8 @@
         </ScrollViewer>
         <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Background="{StaticResource Panel}" Padding="17,12,23,12">
             <DockPanel LastChildFill="True">
+                <TextBlock x:Name="Feedback" DockPanel.Dock="Top" Margin="0,0,0,6" TextWrapping="Wrap"
+                           Foreground="{StaticResource Failure}" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
                 <Button x:Name="Back" DockPanel.Dock="Left" Style="{StaticResource Quiet}" Padding="10,6" Visibility="Collapsed"/>
                 <Button x:Name="Advanced" DockPanel.Dock="Left" Style="{StaticResource Quiet}" Padding="10,6"/>
                 <WrapPanel HorizontalAlignment="Right">

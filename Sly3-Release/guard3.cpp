@@ -25,7 +25,7 @@ namespace
 //   0x155560, class 0x3B's), 68 -> 24 (0x1353F0 / 0x1753D8). Left out (two Sly 3 states claim one Sly 2 state, a
 //   kind entry would overwrite the other's): 12 / 52 -> 32, 43 / 60 -> 43, 44 / 68 -> 24. Sly 3's JOBFOLLOW init
 //   0x1D8BA8 moves with state 14 (+0xB0), as Sly 2's 0x178E98 with 9.
-// Sly 3's indices 15, 16, 22..34, 43, 45, 48, 59, 62, 64..66 and 68 (8..12, 57, 58: below) have no Sly 2 state here (16:
+// Sly 3's indices 15, 16, 22..34, 43, 45, 59, 62, 64..66 and 68 (8..12, 57, 58: below) have no Sly 2 state here (16:
 // Carmelita's chase run sets it next to 14; no Sly 3 code adds it by an immediate).
 // (audit4 AI-17, 2026-11-17: re-derived from the job classes' own Init (vt slot 7) in the decomp, not the fnmap twins:
 // JOBPROX is Sly 3's 0xD7 (its Update 0x163968 is the prox's), whose Init 0x1638C0 adds 55: 55 = Sly 2 37 (JOBPROX's),
@@ -40,12 +40,14 @@ namespace
 // (0xB9's), 0xE2 JOBHOLD (op 5 with +0x10F0 2) 58 = 41 (the hold on a class-0x25 object: 0xCB adds 58 for it, JOBUSE 0x29 = 41 for Sly 2's 0x27), 0xE4 JOBLINK (the go-to's state 3) 61 = 44. And Sly
 // 3's new states 8..12 (job 0xEA, the trigger reaction: 0xC with 8 / 9 / 0xA / 0xB) on Sly 2 indices no native code sets
 // (59..63, in Sly 3's order), so their kind entries load and the guard's +0x1144 flags 0x20..0x100 (guardstart.cpp) hold.
-constexpr std::array<std::pair<int, int>, 60> c_aistate32 = {{
+constexpr std::array<std::pair<int, int>, 61> c_aistate32 = {{
     {0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 4}, {5, 5}, {6, 6}, {7, 7},
     {13, 8}, {14, 9},
     {17, 11}, {18, 12}, {19, 13}, {20, 14}, {21, 15},
     {35, 16}, {36, 17}, {37, 18}, {38, 19}, {39, 20}, {40, 21}, {41, 22}, {42, 23},
-    {46, 26}, {47, 27}, {49, 29}, {51, 31}, {52, 32}, {53, 33}, {54, 36}, {56, 38},
+    // PAL 0x1A4C34 / USA 0x1A4994: pursuit sets the go-to job's +0x38 to 48
+    // (native 28). Carmelita's {48,14} run takes precedence over her {14} walk.
+    {46, 26}, {47, 27}, {48, 28}, {49, 29}, {51, 31}, {52, 32}, {53, 33}, {54, 36}, {56, 38},
     {60, 43}, {61, 44}, {63, 46},
     {50, 30}, {55, 37}, {67, 34}, {44, 24},  // (orig3: the decomp's AddGuardState call sites, above; audit4 AI-17)
     {15, 47}, {22, 48}, {23, 49}, {24, 50}, {25, 51}, {26, 52}, {27, 53}, {28, 54}, {29, 55}, {30, 56}, {66, 57},

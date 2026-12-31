@@ -1,9 +1,17 @@
 #include "actioninput.h"
 #include "activate.h"
+#include "damage.h"
 #include "update.h"
 #include "aihit.h"
+#include "airide3.h"
+#include "binoc.h"
+#include "carry.h"
+#include "pocket.h"
+#include "binoc3.h"
 #include "vtnative.h"
 #include "asega.h"
+#include "game/guru3.h"
+#include "game/scptgame3.h"
 #include "game/scptrun3.h"
 #include "xf.h"
 #include <cmath>
@@ -11,8 +19,12 @@
 #include "clock.h"
 #include "gang.h"
 #include "joy.h"
+#include "jump.h"
+#include "jt.h"
 #include "lo.h"
 #include "menuwheel.h"
+#include "game/task3.h"
+#include "objmethod.h"
 #include "po.h"
 #include "pcinput.h"
 #include "pcrc.h"
@@ -20,13 +32,18 @@
 #include "step.h"
 #include "so.h"
 #include "sly.h"
+#include "sw.h"
+#include "wr.h"
 #include <cfloat>
 #include <fstream>
+#include <memory>
 #include "../platform/controller_family.h"
 #include <cstdio>
 #include <chrono>
 
 extern int g_frameJoy;
+void ResetProjectiles();
+void TakePickupRcCar3(LO*, LO*);   // game/rccar3.cpp
 
 // Runs without a disc, window or controller. Samples physical bindings through the production input path.
 int sly2actions::SelfTest() {
@@ -38,6 +55,24 @@ int sly2actions::SelfTest() {
         ++checks;
         if (!ok) { ++failures; std::printf("FAIL: %s\n", message); }
     };
+    {
+        auto world = std::make_unique<SW>();
+        int removed = 0, active = 0;
+        auto increment = [](void* target, int value) { *static_cast<int*>(target) += value; };
+        PostDeferredCall(&removed, 0x1CA8C0, increment, 1);
+        PostDeferredCall(&removed, 0x1CA8C0, increment, 2);
+        PostDeferredCall(&removed, 0x1CA8C1, increment, 4);
+        PostDeferredCall(&active, 0x1CA8C0, increment, 8);
+        CancelDeferredCalls(&removed, 0x1CA8C0);
+        RunDeferredSpliceEvents(world.get());
+        check(removed == 4 && active == 8, "proxy removal cancels only its own pending attach calls");
+        PostDeferredCall(&removed, 0x1CA8C0, increment, 1);
+        PostDeferredCall(&removed, 0x1CA8C1, increment, 2);
+        CancelDeferredCalls(&removed);
+        PostDeferredCall(&active, 0x1CA8C0, increment, 8);
+        RunDeferredSpliceEvents(world.get());
+        check(removed == 4 && active == 16, "object-wide cancellation still clears all its pending members");
+    }
     {
         sly3::MenuWheel wheel;
         check(wheel.step(-0.25) == 0 && wheel.step(-0.25) == 0 && wheel.step(-0.25) == 0 &&
@@ -201,6 +236,133 @@ int sly2actions::SelfTest() {
               "a dormant guard resumes updates without losing its other flags");
     }
 
+    // At sea, an attached proxy can still be floating when movie 368 forces a reload.
+    // Keep the transforms alive to inspect both controller chains after world teardown.
+    const auto bindFloat = PfnObjectMethod(0x101848);
+    const auto startFloat = PfnObjectMethod(0x101928);
+    const auto stopFloat = PfnObjectMethod(0x1019A0);
+    check(bindFloat && startFloat && stopFloat, "the wave binding, start and stop methods are registered");
+    if (bindFloat && startFloat && stopFloat) {
+        XF position, rotation, root;
+        position.kind = 1;
+        rotation.kind = 6;
+        position.mat[3].z = 17;
+        WR waves;
+        auto world = std::make_unique<SW>();
+        g_psw = world.get();
+        auto boat = std::make_unique<ALO>();
+        ALO* prop = boat.get();
+        world->aploAll.push_back(std::move(boat));
+        prop->apxfRef[0] = &position;
+        prop->apxfRef[1] = &rotation;
+        prop->apxfRef[2] = &root;
+        std::vector<CRef> args(5);
+        args[0].SetBasic(&waves);
+        args[1].SetS32(-1);
+        args[2].SetF32(10);
+        args[3].SetF32(-1);
+        args[4].SetS32(XFM_Snap);
+        CTRL* rest = PctrlNewPos(prop, &position, -1, XFM_Static, 2, glm::vec4(0));
+        bindFloat(prop, args);
+        check(position.pctrlFirst && position.pctrlFirst->pnext == rest && rotation.pctrlFirst,
+              "four-point flotation drives both transforms above the existing controller");
+        position.mat[3].z = 29;
+        stopFloat(prop, {});
+        check(position.mat[3].z == 17 && position.pctrlFirst == rest && !rotation.pctrlFirst,
+              "stopping restores the pose and the underlying controller");
+        startFloat(prop, {});
+        {
+            SW temporary;
+            temporary.aploAll.push_back(std::make_unique<ALO>());
+        }
+        check(position.pctrlFirst && position.pctrlFirst->pnext == rest && rotation.pctrlFirst,
+              "unloading another world preserves resumed flotation");
+        stopFloat(prop, {});
+        ReleaseSwRuntimeTables();
+        startFloat(prop, {});
+        check(position.pctrlFirst == rest && !rotation.pctrlFirst, "a released proxy address cannot resume old waves");
+        DeleteCtrl(&rest);
+        args[2].SetF32(0);
+        bindFloat(prop, args);
+        check(position.pctrlFirst && !rotation.pctrlFirst, "a new one-point binding drives only translation");
+        world.reset();
+        check(!position.pctrlFirst && !rotation.pctrlFirst, "world destruction unlinks active float controllers");
+    }
+
+    // c_oil_drum switches off its PE for the player pass, then reuses that
+    // same charge for the guard pass. Replay the two field writes in each region.
+    const auto effectOid = PfnObjectGetter(437);
+    const auto setAmount = PfnObjectSetter(439);
+    const auto amount = PfnObjectGetter(439);
+    const auto detonate = PfnObjectMethod(0x105AA0);
+    check(effectOid && setAmount && amount && detonate, "projectile blast properties registered");
+    if (effectOid && setAmount && amount && detonate) {
+        const int cid = S3CID(0x4F);
+        g_acls[cid].cid = cid;
+        g_acls[cid].cidLast = cid + 1;
+        ALO charge;
+        charge.pcls = &g_acls[cid];
+        auto pass = [&](int oid, int damage) {
+            CRef effect, hit;
+            effect.SetS32(oid);
+            hit.SetS32(damage);
+            charge.SetField3(0, 0x148, static_cast<uint32_t>(oid));
+            if (const auto setter = PfnObjectSetter(437)) setter(&charge, effect);
+            setAmount(&charge, hit);
+            const CRef value = effectOid(&charge);
+            return value.m_tagk == TAGK_S32 && value.m_n == oid && amount(&charge).m_n == damage;
+        };
+        for (int oid : {78278, 78284}) {
+            check(pass(-1, 20), "the first blast suppresses the effect and retains its player damage");
+            check(pass(oid, 60), "the second blast retrieves the instance effect ID and guard damage");
+        }
+
+        // A target crossed into range since its last bounds update. Drive the
+        // actual detonation method and observe the message before its script.
+        auto world = std::make_unique<SW>();
+        g_psw = world.get();
+        const int base = S3CID(0x30);
+        const auto oldClass = g_acls[base];
+        g_acls[base].cid = base;
+        g_acls[base].cidLast = base + 1;
+        ALO target;
+        target.pcls = &g_acls[base];
+        SOE sphere;
+        sphere.palo = &target;
+        sphere.f49 = true;
+        sphere.sRadius = 10;
+        OXA bounds;
+        bounds.pso = &target;
+        bounds.posCenter.x = 1000;
+        bounds.apsoe.push_back(&sphere);
+        Sort(&target).poxa = &bounds;
+        const bool oldDirty = g_physw.fAaoxDirty;
+        g_physw.apoxa.push_back(&bounds);
+        MarkOxaDirty1(&target);
+        const auto oldEvent = g_pfnLoHitEvent3;
+        static int count, received;
+        count = received = 0;
+        g_pfnLoHitEvent3 = [](CTMSG* hit) { ++count; received = std::abs(hit->nState); };
+        charge.SetField3(0, 0x148, 0xFFFFFFFFu);
+        charge.SetField3(0, 0x1C4, 0);  // no noise bank in the test world
+        detonate(&charge, {});
+        check(count == 1 && received == 60 && !charge.fInWorld, "a moved target receives the scripted blast exactly once");
+        detonate(&charge, {});
+        check(count == 1, "a removed charge cannot repeat the blast");
+        ALO nextCharge;
+        nextCharge.pcls = charge.pcls;
+        nextCharge.SetField3(0, 0x1C4, 0);
+        SetAloContactsOff(&target, true);
+        detonate(&nextCharge, {});
+        check(count == 1, "a nearby target with disabled contacts is excluded");
+        g_pfnLoHitEvent3 = oldEvent;
+        UnmarkAloDirty(&target);
+        g_physw.apoxa.pop_back();
+        g_physw.fAaoxDirty = oldDirty;
+        g_acls[base] = oldClass;
+        ResetProjectiles();
+    }
+
     // PAL Venice guard 56253 has distinct knockout entries for fire and lasers.
     // Drive the actual contact receiver and job stack without loading animation assets.
     const auto takeHit = reinterpret_cast<bool (*)(ALO*, CTMSG*)>(PvNativeFn(0x207468));
@@ -243,8 +405,103 @@ int sly2actions::SelfTest() {
         }
     }
 
+    // A planted bomb is detached before contact dispatch. Its old pocket must
+    // still identify the victim, even with other guards in the blast radius.
+    if (takeHit) {
+        auto world = std::make_unique<SW>();
+        g_psw = world.get();
+        const int carry = S3CID(0x64), bomb = S3CID(0x65);
+        const auto oldAlo = g_acls[S3CID(0x30)];
+        for (int c : {S3CID(0x30), carry, bomb}) {
+            g_acls[c].cid = c;
+            g_acls[c].cidLast = sly3::gen::aclass[c].cidLast;
+        }
+        ALO holder, bystander, pocket, mine, other, proxy;
+        holder.pcls = bystander.pcls = &g_acls[S3CID(0x38)];
+        mine.pcls = other.pcls = &g_acls[bomb];
+        proxy.pcls = pocket.pcls = &g_acls[S3CID(0x30)];
+        holder.fInWorld = bystander.fInWorld = pocket.fInWorld = mine.fInWorld = false;
+        mine.fRemoved = true;
+        auto& socket = *pocket.axf.emplace_back(std::make_unique<XF>());
+        socket.tag = 0x255;
+        socket.kind = 0xD;
+        socket.palo = &pocket;
+        socket.mat[0] = {0, 1, 0, 0};
+        socket.mat[1] = {-1, 0, 0, 0};
+        socket.mat[3] = {400, 250, 85, 1};
+        socket.matWorld = socket.mat;
+        auto& carried = *mine.axf.emplace_back(std::make_unique<XF>());
+        carried.palo = &mine;
+        carried.mat[3] = {125, -80, 20, 1};
+        carried.matWorld = carried.mat;
+        mine.apxfRef[0] = mine.apxfRef[1] = mine.apxfRef[2] = &carried;
+        GUARD* guard = PguardNew(&holder);
+        guard->plo494 = &pocket;
+        guard->n338 = guard->n33C = 30;
+        guard->aakinde[2][8].k = 0;
+        PjobPush(guard, 0x9C);
+        PocketOf(&holder).nMode = 1;
+        check(FPlantPocketBomb(&holder, &mine, &proxy), "a pickable guard accepts the planted bomb");
+        check(carried.pxfRef == &socket && carried.matWorld == socket.matWorld,
+              "placement clears the old hand offset and adopts the pocket's orientation");
+        socket.mat[3].x += 75;
+        socket.matWorld = socket.mat;
+        SetAloParent(&mine, nullptr, nullptr, 1);
+        check(!carried.pxfRef && carried.matWorld[3] == socket.matWorld[3],
+              "the blast detaches at the moving guard's pocket");
+        check(FPlantedBombOn(&holder, &mine) && !FPlantedBombOn(&bystander, &mine) &&
+              !FPlantedBombOn(&holder, &other), "a detached bomb retains only its own victim");
+        CTMSG hit{};
+        hit.ploSender = &mine;
+        hit.ploReceiver = &holder;
+        hit.grfFilter = 0x100;
+        hit.grfAccepted = 0x10;
+        hit.nState = -10;
+        check(takeHit(&holder, &hit) && guard->n33C == 0, "a pocket bomb knocks out its guard even at full health");
+        ClearJobs(guard);
+        ResetPockets();
+        check(!FPlantedBombOn(&holder, &mine), "pocket ownership ends on reset");
+        ResetCarries();
+        ResetGuards();
+        ResetSteps();
+        UnmarkAloDirty(&mine);
+        UnmarkAloDirty(&pocket);
+        g_acls[S3CID(0x30)] = oldAlo;
+    }
+
+    // The charm's amount is optional. Missing and explicitly zero differ.
+    {
+        const auto oldCar = g_acls[0x55], oldCharm = g_acls[0x69];
+        for (int cid : {0x55, 0x69}) {
+            g_acls[cid].cid = cid;
+            g_acls[cid].cidLast = sly3::gen::aclass[cid].cidLast;
+        }
+        ALO car, charm;
+        car.pcls = &g_acls[0x55];
+        charm.pcls = &g_acls[0x69];
+        car.SetField(0, 0x170, 100);
+        SetSoHealth3(&car, 74);
+        TakePickupRcCar3(&car, &charm);
+        check(NSoHealth3(&car) == 84, "an unconfigured RC charm restores ten hit points");
+        charm.SetField3(0, 0x1AC, 0);
+        TakePickupRcCar3(&car, &charm);
+        check(NSoHealth3(&car) == 84, "an explicit zero overrides the charm default");
+        charm.SetField3(0, 0x1AC, 7);
+        TakePickupRcCar3(&car, &charm);
+        check(NSoHealth3(&car) == 91, "RC healing follows the authored amount");
+        charm.SetField3(0, 0x1AC, 25);
+        TakePickupRcCar3(&car, &charm);
+        check(NSoHealth3(&car) == 100, "an RC charm cannot exceed the car's maximum");
+        g_acls[0x55] = oldCar;
+        g_acls[0x69] = oldCharm;
+    }
+
     // Minimal native actors let us check context selection without loading a level.
-    for (int cid : {S3CID(0x35), S3CID(0x36), S3CID(0x37)}) { g_acls[cid].cid = cid; g_acls[cid].cidLast = cid + 1; }   // (Sly 3's numbers)
+    // PactorFromLo checks the whole PLAYER range before looking up the step.
+    for (int cid : {S3CID(0x34), S3CID(0x35), S3CID(0x36), S3CID(0x37)}) {
+        g_acls[cid].cid = cid;
+        g_acls[cid].cidLast = sly3::gen::aclass[cid].cidLast;
+    }
     ALO slyObject, caneObject;
     XF rootPose, tipPose, handPose;
     slyObject.pcls = &g_acls[S3CID(0x35)];
@@ -272,6 +529,54 @@ int sly2actions::SelfTest() {
     auto* murray = dynamic_cast<MURRAY*>(PstepNew(&murrayObject));
     check(murray != nullptr, "native Murray created for ball checks");
     if (murray) {
+        check(PactorFromLo(&murrayObject) == murray, "escort actor resolves through the PLAYER class");
+        InitActorFields(murray);
+        check(GrfAloXpBytes(&murrayObject, 0x100) == 2 && GrfAloXpBytes(&murrayObject, 0x800) == 2 &&
+              GrfAloXpBytes(&murrayObject, 0x4000) == 2 && GrfAloXpBytes(&murrayObject, 1) == 0,
+              "native actor accepts ordinary hits, darts and pits using Sly 3 contact bits");
+        const auto accept = reinterpret_cast<bool (*)(ALO*, CTMSG*)>(PvNativeFn(0x140F50));
+        check(accept != nullptr, "actor contact receiver registered");
+        if (accept) {
+            CTMSG msg{};
+            msg.ploReceiver = &murrayObject;
+            msg.grfFilter = 0x100;
+            msg.nState = -10;
+            check(!accept(&murrayObject, &msg), "escort script can consume cannon damage");
+            msg.grfFilter = 0x200;
+            msg.grfAccepted = 0x10;
+            check(!accept(&murrayObject, &msg), "reaction-only contact does not lower ordinary health");
+        }
+        {
+            // Keep the registered actor alive through ResetSteps, including Bentley's checks.
+            murrayObject.oid = 26;
+            murrayObject.SetField(0, 0x170, 60);
+            JOB3 van;
+            van.oid = 3509;
+            JOB3* prior = g_tasks3.pjobCur;
+            int playerHP = 40;
+            int* previous = DmgCounterOf(murray);
+            SetDmgCounter(murray, &playerHP);
+            g_tasks3.pjobCur = &van;
+            const auto capacity = PfnObjectGetter(937);
+            const auto health = PfnObjectGetter(938);
+            check(capacity && health, "the escort health script properties are bound");
+            if (capacity && health) {
+                SetSoHealth3(&murrayObject, 70);
+                check(capacity(&murrayObject).m_n == 60 && health(&murrayObject).m_n == 60, "the escort starts at its own maximum");
+                SetSoHealth3(&murrayObject, 43);
+                check(health(&murrayObject).m_n == 43, "the escort reads its remaining health after a hit");
+                SetSoHealth3(&murrayObject, -8);
+                check(health(&murrayObject).m_tagk == TAGK_S32 && health(&murrayObject).m_n == 0, "the escort can still lose all health");
+            }
+            SetSoHealth3(&murrayObject, 50);
+            check(*DmgCounterOf(murray) == 50 && playerHP == 40, "escort consumes the hit only once");
+            SetSoHealth3(&murrayObject, 0);
+            check(*DmgCounterOf(murray) == 0 && playerHP == 40, "last hit ends escort without altering player HP");
+            g_tasks3.pjobCur = nullptr;
+            if (capacity) check(capacity(&murrayObject).m_tagk != TAGK_S32, "Murray has no escort objective outside the job");
+            g_tasks3.pjobCur = prior;
+            SetDmgCounter(murray, previous);
+        }
         XF root;
         const glm::vec3 center(300, -550, 170);
         root.matWorld[3] = glm::vec4(center, 1);
@@ -331,6 +636,37 @@ int sly2actions::SelfTest() {
     bentleyObject.pcls = &g_acls[S3CID(0x37)];
     auto* bentley = dynamic_cast<BENTLEY*>(PstepNew(&bentleyObject));
     check(bentley != nullptr, "native Bentley created for context checks");
+    // Both players can be held up by a steep floor probe and a second contact.
+    // Neither surface is landable alone. Exercise the actual contact solver.
+    if (sly && bentley) {
+        for (ACTOR* actor : {static_cast<ACTOR*>(sly), static_cast<ACTOR*>(bentley)}) {
+            ALO* object = actor->palo;
+            OXA contacts{};
+            OX pair{};
+            XP slope{}, side{};
+            object->psort = std::make_shared<SORT>();
+            object->psort->poxa = &contacts;
+            contacts.pox = &pair;
+            pair.pxp = actor->pxpFloor = &slope;
+            slope.xpk = 0xE;
+            slope.axpd[0].paloRoot = side.axpd[1].paloRoot = object;
+            slope.normal = {0.8f, 0, 0.6f};
+            side.normal = {1, 0, 0};
+            const float start = g_clock.t - 2;
+            check(!FActorStuckOnContacts(actor, start, nullptr), "a single sliding slope permits a fall");
+            slope.pxpNext = &side;
+            float stamp = start;
+            check(!FActorStuckOnContacts(actor, g_clock.t - 0.5f, &stamp) && stamp == start,
+                  "brief contact beside a wall does not trigger recovery");
+            check(FActorStuckOnContacts(actor, start, &stamp) && stamp == g_clock.t,
+                  "a steep probe cannot block recovery when a wall stops the slide");
+            check(!FActorStuckOnContacts(actor, start, &stamp), "contact recovery observes its cooldown");
+            slope.normal = {0, 0, 1};
+            check(!FActorStuckOnContacts(actor, start, nullptr), "a landable floor takes priority over recovery");
+            actor->pxpFloor = nullptr;
+            object->psort.reset();
+        }
+    }
     if (bentley) {
         LO vanishedGuard;
         vanishedGuard.fInWorld = false;
@@ -346,6 +682,37 @@ int sly2actions::SelfTest() {
         bentley->plo10DC = nullptr;
         bentley->n10E4 = -1;
         bentley->fish.state = -1;
+        {
+            struct DetachHost : SCPTHOST3 {
+                SCPT3 script;
+                bool bound = false, detachWhenTested = false;
+                int after = 0;
+                void SetActorRun(void*, RUN3* run) override { bound = run != nullptr; }
+                void SetActorInteractObject(void*, void*) override {
+                    if (!detachWhenTested) StopScpt3(&script);
+                }
+                bool FActorCmdDone(int, void*, int) override { StopScpt3(&script); return true; }
+                void ScriptEvent(SCPT3*, int) override { ++after; }
+            } detach;
+            auto* prior = &ScptHost3();
+            SetScptHost3(&detach);
+            SCPT3& script = detach.script;
+            script.acmd = {{0, -1, false, 1, 0, {}}, {0x29, -1, true, 0, 2, {-1}}, {0x15, -1, false, 0, 0, {1}}};
+            StartScpt3(&script, &bentleyObject);
+            check(!script.fRunning && !detach.bound, "a self-detaching actor command cannot bind a retired runner");
+            detach.detachWhenTested = true;
+            StartScpt3(&script, &bentleyObject);
+            check(!script.fRunning && !detach.bound && !detach.after, "a stop inside a done test skips the next command");
+            script.acmd = {{0, -1, false, 1, 0, {}}, {0, -1, false, 2, 0, {}},
+                           {0x0E, -1, true, 0, 3, {7, 0}}, {0x4C, -1, false, 0, 0, {}}};
+            StartScpt3(&script, &bentleyObject);
+            check(script.arun.size() == 1 && !script.arun.front()->prunParent,
+                  "a waiting child releases the link to its retired parent");
+            SetScptAlarm3(&script, 7, true);
+            UpdateScpt3(&script, 0.016f);
+            check(!script.fRunning, "camera lookup after the parent has retired is safe");
+            SetScptHost3(prior);
+        }
         // Feed a real wait command to the script runner, with a controllable clock.
         struct CameraHost : SCPTHOST3 {
             float now = 5.0f;
@@ -389,6 +756,54 @@ int sly2actions::SelfTest() {
         host.reached = true;
         UpdateScpt3(&press, 0.016f);
         check(!press.fRunning, "the script can timestamp the press when the pose settles");
+        struct StopHost : SCPTHOST3 {
+            SCPT3 child, parent;
+            bool restartChild = false, startParent = false, interruptStart = false;
+            void* PloFind(int, int oid, void*) override { return oid == 42 ? &child : nullptr; }
+            bool FDerivedFrom(void*, int cid) override { return cid == 0x87; }
+            SCPT3* PscptFromLo(void* p) override { return p == &child ? &child : nullptr; }
+            void ScriptStarted(SCPT3* ps) override {
+                if (ps == &child && interruptStart) {
+                    interruptStart = false;
+                    StopScpt3(ps);
+                }
+            }
+            void ScriptStopped(SCPT3* ps) override {
+                if (ps != &child) return;
+                if (startParent) {
+                    startParent = false;
+                    StartScpt3(&parent, this);
+                }
+                if (restartChild) {
+                    restartChild = false;
+                    StartScpt3(&child, this);
+                }
+            }
+        } stop;
+        SetScptHost3(&stop);
+        stop.child.acmd = {{0, -1, false, 1, 0, {}}, {0x0E, -1, true, 0, 0, {7, 0}}};
+        stop.parent.acmd = {{0, -1, false, 1, 0, {}}, {0x17, -1, true, 0, 0, {42}}};
+        stop.interruptStart = stop.restartChild = true;
+        StartScpt3(&stop.child, &stop);
+        check(stop.child.fRunning && stop.child.arun.size() == 1, "a stop and restart in message 5 starts only one runner");
+        StopScpt3(&stop.child);
+        StartScpt3(&stop.parent, &stop);
+        stop.startParent = true;
+        StopScpt3(&stop.parent);
+        stop.startParent = false;
+        check(!stop.parent.fRunning && !stop.child.fRunning, "a nested stop cannot restart the owner during cleanup");
+        for (bool cancel : {false, true}) {
+            StartScpt3(&stop.parent, &stop);
+            SetScptAlarm3(&stop.child, 7, true);
+            stop.restartChild = true;
+            StopScpt3(&stop.child);
+            if (cancel) StopScpt3(&stop.parent);
+            else UpdateScpt3(&stop.parent, 0.016f);
+            UpdateScpt3(&stop.child, 0.016f);
+            check(!stop.parent.fRunning && stop.child.fRunning && !FScptAlarm3(&stop.child, 7),
+                  "an old waiter neither waits for nor stops a restarted child, and its old alarm is gone");
+            StopScpt3(&stop.child);
+        }
         SetScptHost3(savedHost);
         bentley->jtthrow.state = 4;
         bentley->jtthrow.transitioning = true;
@@ -628,6 +1043,64 @@ int sly2actions::SelfTest() {
     check(input::load(dir).readOnly && !input::load(dir).enabled,
           "damaged profiles safely fall back without overwriting the file");
     std::filesystem::remove_all(dir);
+    // The China handoff keeps the entire team in the scene. Exercise SCPT
+    // 0x13 through its real controller table, including a repeated selection.
+    {
+        auto world = std::make_unique<SW>();
+        ALO guru, link;
+        for (int cid : {sly3::CID_SO, sly3::CID_PO, sly3::CID_GURU, 0x7A}) {
+            g_acls[cid].cid = cid;
+            g_acls[cid].cidLast = sly3::gen::aclass[cid].cidLast;
+        }
+        guru.pcls = &g_acls[sly3::CID_GURU];
+        guru.oid = 29;
+        slyObject.oid = 24;
+        bentleyObject.oid = 25;
+        SetPlayer0Character3(world.get(), &slyObject);
+        SetPlayer0Character3(world.get(), &bentleyObject);
+        check(NPoEnabled(&slyObject) == 0 && NPoEnabled(&bentleyObject) == 1,
+              "switching to Bentley retires Sly's pad while Sly is still present");
+        PODATA* data = PpodataFromLo(&bentleyObject);
+        PADCTL* old = data ? data->ppadctl : nullptr;
+        if (old) { old->uJoy = 1.0f; old->grfbtn = 8; }
+        SetPlayer0Character3(world.get(), &guru);
+        SetPlayer0Character3(world.get(), &guru);
+        check(old && old->nControl == 0 && old->uJoy == 0 && old->grfbtn == 0 &&
+              NPoEnabled(&slyObject) == 0 && NPoEnabled(&guru) == 1 && PloPoCurrent(world.get()) == &guru,
+              "only the Guru retains input after the script hands over control");
+        SetPlayer0Character3(world.get(), &slyObject);
+        check(NPoEnabled(&slyObject) == 1 && NPoEnabled(&guru) == 0 && NPoEnabled(&bentleyObject) == 0,
+              "handing control back to Sly leaves both companions scriptable");
+        EnablePo(world.get(), &slyObject, 0);
+        ResetPos(world.get());
+
+        link.pcls = &g_acls[0x7A];
+        link.oid = 7832;
+        link.fInWorld = true;
+        link.fRemoved = false;
+        link.paloParent = &slyObject;
+        check(JtlDescFromLo(&link) == JTL_Ride && FSafeTargetReattach(&link),
+              "the scripted leap can attach to Sly's back");
+        SetRideRider3(&link, &guru);
+        check(sly3::PloLinkRider3(&link) == &guru, "a link on a player retains its rider");
+        SetRideRider3(&link, nullptr);
+        link.fRemoved = true;
+        check(!sly3::PloLinkRider3(&link) && !FSafeTargetReattach(&link),
+              "a released and removed link is unavailable for another leap");
+    }
+    if (bentley) {
+        // Holland 3216 [4] issues the script close while using the dart scope.
+        g_acls[sly3::CID_PLAYER].cidLast = sly3::gen::aclass[sly3::CID_PLAYER].cidLast;
+        const auto hooks = g_scpthooks3;
+        InstallBinocCam3();
+        bentley->nF20 = 0;
+        bentley->nF04 = 1;
+        g_scpthooks3.pfnCloseBinoc(&bentleyObject);
+        check(bentley->nF04 == 2, "a script close exits Bentley's active dart view");
+        UpdateBinoc(bentley);
+        check(bentley->nF04 == -1, "the native scope finishes closing before the handoff");
+        g_scpthooks3 = hooks;
+    }
     ResetSteps();
     std::printf("Action input: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

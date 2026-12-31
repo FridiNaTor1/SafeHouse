@@ -130,7 +130,8 @@ internal static class StudioGeometry
         }
     }
 
-    internal static ModelBuilderDocument Read(byte[] packedGlb, string name, byte[]? builder)
+    internal static ModelBuilderDocument Read(byte[] packedGlb, string name, byte[]? builder,
+        string? ambiguousBindingError = null)
     {
         var scene = new Scene(packedGlb);
         ModelBuilderDocument? hint = null;
@@ -157,6 +158,11 @@ internal static class StudioGeometry
         {
             int id = scene.Parts[slot].NodeOrdinal;
             string stem = scene.Name(id);
+            // Auto-generated labels are suitable for display only. When restoring a rig,
+            // the next primitive of Door must not take over a missing Door_2 binding.
+            if (ambiguousBindingError != null &&
+                (scene.Nodes[id]?["name"] == null || string.IsNullOrWhiteSpace(stem) || names.Contains(stem)))
+                throw new InvalidDataException(ambiguousBindingError);
             if (string.IsNullOrWhiteSpace(stem)) stem = $"Object {id + 1}";
             if (stem.Length > 90) throw new InvalidDataException("Shorten GLB object names to 90 characters before editing.");
             string label = stem;

@@ -151,6 +151,8 @@ public final class NativeBridge {
     static native void nativeAttachPipes(int input, int output);
     // A negative context cancels touches immediately, including any unsampled panel tap.
     static native void nativeTouch(boolean active, float[] axes, boolean[] buttons, int context);
+    // The finger on the game's open page (TouchLayout.CONTEXT_PAGE), 0..1 of the view.
+    static native void nativePageFinger(boolean held, float x, float y);
     static native void nativeThermalStatus(int status);
     static native int nativeRunExtractor(String[] arguments);
     static native int nativeRunRuntime(String program, String[] arguments);

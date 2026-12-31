@@ -30,7 +30,7 @@ internal static class GltfAnimationKeyEdit
         }
 
         var times = track.Times;
-        var values = (Vector4[])track.Values.Clone();
+        var values = (Vector4[])track.Stored.Clone();
         bool inserted = false;
         if (insertTime is float time)
         {
@@ -82,7 +82,7 @@ internal static class GltfAnimationKeyEdit
             throw new InvalidDataException("A key must stay between its neighbours.");
         var times = (double[])track.Times.Clone();
         times[key] = time;
-        return WriteTrack(model, clipIndex, track, times, track.Values, true);
+        return WriteTrack(model, clipIndex, track, times, track.Stored, true);
     }
 
     internal static byte[] DeleteKey(byte[] model, int clipIndex, GltfAnimation.Channel track, int key)
@@ -91,10 +91,10 @@ internal static class GltfAnimationKeyEdit
             throw new InvalidDataException("A channel must retain at least one key.");
         return WriteTrack(model, clipIndex, track,
             [.. track.Times[..key], .. track.Times[(key + 1)..]],
-            [.. track.Values[..key], .. track.Values[(key + 1)..]], true);
+            [.. track.Stored[..key], .. track.Stored[(key + 1)..]], true);
     }
 
-    private static byte[] WriteTrack(byte[] model, int clipIndex, GltfAnimation.Channel track,
+    internal static byte[] WriteTrack(byte[] model, int clipIndex, GltfAnimation.Channel track,
         double[] times, Vector4[] values, bool timingChanged)
     {
         var rotation = track.Path == GltfAnimation.ChannelPath.Rotation;

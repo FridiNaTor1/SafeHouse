@@ -101,8 +101,13 @@ class Bindings(unittest.TestCase):
             return {p.relative_to(root) for p in root.rglob("*") if p.is_file()}
 
         paths = files(GUEST / "include")
-        self.assertEqual(paths, files(SDK / "include"))
-        for path in sorted(paths):
+        # The downloadable samples omit exactly the three full-kit voyage headers.
+        # Keep this contract aligned with scripts/slyforge/site/test_export_sdk.py.
+        voyage = {Path("sly/atlas.h"), Path("sly/plot.h"), Path("sly/ship.h")}
+        self.assertTrue(voyage <= paths)
+        copies = files(SDK / "include")
+        self.assertEqual(paths - voyage, copies)
+        for path in sorted(copies):
             self.assertEqual(text(GUEST / "include" / path), text(SDK / "include" / path), str(path))
         for path in ("API-CATALOG.json", "Runtime-API.md"):
             self.assertEqual(text(DOWNLOAD / "guide" / path), text(SDK / path), path)

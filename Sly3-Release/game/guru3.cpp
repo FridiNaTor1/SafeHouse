@@ -276,7 +276,10 @@ void UpdateGuruTransitions(GURU* p)
         case 4: fFall = !(p->n4C8 == 1 || p->n4C8 == 12); break;   // (+0x508: the interaction's kind)
         default: break;
         }
-        if (fFall && 0.1f < g_clock.t - p->tFloor) SetJumpKind(&p->jump, 0, 0, nullptr);   // 0x2503C8, 0x1B7268
+        // PAL 0x1F0890 (Penelope) / 0x22CD90 (Guru) -> 0x250A30:
+        // no floor contact is needed while both axes are locked.
+        if (fFall && 0.1f < g_clock.t - p->tFloor && !FAloStill(p->palo))
+            SetJumpKind(&p->jump, 0, 0, nullptr);
         switch (p->state)
         {
         case 0: case 1: case 2:
@@ -359,7 +362,11 @@ void UpdateGuru(LO* plo)
             }
     if (static const bool s_fPad = std::getenv("SLY3_GURUPRINT") && std::atoi(std::getenv("SLY3_GURUPRINT")) >= 2; s_fPad)
         std::printf("guru3: pad %p busy %d nF04 %d held 0x%X\n", (void*)PpadctlOf(p), FGuruBusy(p) ? 1 : 0, p->nF04, PpadctlOf(p) ? GrfbtnHeld(p) : 0u);
+    // A scripted leap (0x36) can start before this actor has ever held a
+    // controller, e.g. the Guru riding on Sly's back in China. Advance only
+    // the jump in that case, without borrowing Sly's pad.
     if (PpadctlOf(p)) UpdateGuruTransitions(p);   // 0x22C698
+    else if (p->state == 3 && (FIsGuru3(plo) || FIsLoDerivedFrom(plo, CID_PENELOPE))) UpdateJumpTransitions(&p->jump);
     switch (p->state)
     {
     case 0:
@@ -439,7 +446,7 @@ void OnGuruMessage(LO* plo, int msgk, void* pv)
     GURU* p = PguruFromLo(plo);
     if (!p) return;
     HandleActorMessage(p, msgk, pv);   // 0x153738
-    // (event 1 / 3 with the ridden object's key: 0x22D318; the ride (state 6) is not ported, so no object is ridden)
+    if ((msgk == 1 || msgk == 3) && p->ploRide && pv == p->ploRide) GuruJumpOff3(plo);   // 0x22D318
 }
 
 // orig3 0x22CF00 (vt slot 99, Sly 2's 88: the state of the jump's kind n)
@@ -493,7 +500,13 @@ int GuruOverlapKind(ALO* palo, ALO* pOther)
     if (!p) return kind;
     for (LO* plink : {p->ploRide, p->ploRideLast})
     {
-        LO* pg = plink ? PloRideGuard3(plink) : nullptr;
+        if (!FBasicLive(plink)) continue;
+        // Sly owns his own ride link. Do not scan the world's guards on
+        // every contact, even after the 0.1 s dismount interval expires.
+        LO* pg = plink->paloParent;
+        while (pg && pg->Cid() != CID_JT) pg = pg->paloParent;
+        if (pg && plink != p->ploRide && g_clock.t - p->tRideLast >= 0.1f) continue;
+        if (!pg) pg = PloRideGuard3(plink);
         if (!pg) continue;
         for (LO* q = pOther; q; q = q->paloParent)
             if (q == pg) { kind = std::max(kind, 3); break; }
@@ -580,9 +593,15 @@ void SetPkFwState(GURU* p, int n)
     ApplyAsegCur(paseg, p->palo, 0.0f, 1.0f, grfapl, &p->pasegaFw);   // 0x137588
     if (FFwDebug()) std::printf("pk: t %.3f fireworks %d (charges %d / %d, targets %d)\n", g_clock.t, n, p->cCharge, p->cChargeMax, p->ctarget);
     if (n == 0 || n == 1) return;
-    // (-1 / 2 / 3: the markers out of the world (slot 9), the targets and the charges dropped)
+    // 0x1EA6C8..0x1EA730: release the markers immediately. State 2 keeps the
+    // salvo available to the firing clip (options 1681 / 1683) until it ends.
     for (int i = 0; i < p->ctarget; ++i)
-        if (LO* pm = p->atarget[i].ploMarker) RemoveLo(g_psw, pm);
+        if (LO* pm = p->atarget[i].ploMarker)
+        {
+            RemoveLo(g_psw, pm);
+            p->atarget[i].ploMarker = nullptr;
+        }
+    if (n == 2) return;
     p->cCharge = 0;
     p->ctarget = 0;
 }
@@ -593,10 +612,16 @@ LO* PloNewFwMarker(GURU* p)
 {
     LO* pt = p->ploMarkerTmpl;
     if (!pt || !g_psw) return nullptr;
-    LO* pm = PloProxyFreeRow(g_psw, pt, 0);   // 0x1EB058: the proxy's free copy (0x1FBE30), unparented, into the world
+    // 0x1FBE30 actually attaches a row. Its attach event starts the target's
+    // animation. Merely inspecting the free row reused one unlit marker for all locks.
+    LO* pm = PloAcquireProxyObject(g_psw, pt, false);
     if (!pm || !FIsLoDerivedFrom(pm, CID_ALO)) return nullptr;
-    SetAloParent(static_cast<ALO*>(pm), nullptr, nullptr, 0);   // 0x1C7A00(copy, 0, 0)
-    AddLo(g_psw, pm);                                            // (its slot 8)
+    ALO* marker = static_cast<ALO*>(pm);
+    SetAloParent(marker, nullptr, nullptr, 0);   // 0x1C7A00(copy, 0, 0)
+    AddLo(g_psw, marker);
+    SetAloRotation(marker, glm::mat3(1.0f));
+    SetAloVelocityTo(marker, glm::vec3(0.0f));
+    SetAloAngVelocityTo(marker, glm::vec3(0.0f));
     return pm;
 }
 void AddPkFwTarget(GURU* p, LO* ploOwner)
@@ -610,9 +635,11 @@ void AddPkFwTarget(GURU* p, LO* ploOwner)
         SetActorLookTarget(p, 4, ploOwner);   // 0x1552D8
         return;
     }
-    if (!FIsLoDerivedFrom(ploOwner, CID_GUARD)) return;
+    // The target is an interest point. Its activation root (+0x14) is the
+    // guard or breakable whose priority the original compares at 0x1EB204.
+    if (!FIsLoDerivedFrom(PloRoot(ploOwner), CID_GUARD)) return;
     for (int i = 0; i < p->ctarget; ++i)
-        if (!FIsLoDerivedFrom(p->atarget[i].ploOwner, CID_GUARD))
+        if (!FIsLoDerivedFrom(PloRoot(p->atarget[i].ploOwner), CID_GUARD))
         {
             LO* pm = p->atarget[i].ploMarker;
             for (int j = i; j + 1 < p->ctarget; ++j) p->atarget[j] = p->atarget[j + 1];
@@ -711,8 +738,7 @@ void RefreshPkFwTargets(GURU* p)
             if (o.eopid == 250 && !o.aval.empty()) sRadius = o.aval[0].ag[0];
         }
         if (!(grf & 0x200017E) || !FPkFwTargetOk(p, plo)) continue;
-        LO* ploFirst = plo->paloParent ? static_cast<LO*>(plo->paloParent) : plo;   // (+0x14's first: the point's object)
-        if (fGuardNear && FIsLoDerivedFrom(ploFirst, 0x6F)) continue;
+        if (fGuardNear && FIsLoDerivedFrom(PloRoot(plo), 0x6F)) continue;
         bool fFound = false;
         for (int j = 0; j < p->ctarget; ++j) fFound |= p->atarget[j].ploOwner == plo;
         if (fFound) continue;
@@ -1100,6 +1126,13 @@ struct INITGURU
             r.SetS32(p && FIsPandaKing3(plo) ? p->cCharge : 0);
             return r;
         });
+        // The target marker's attach handler scales its animation by this interval.
+        RegisterObjectGetter3(1888, [](LO* plo) {
+            CRef r;
+            GURU* p = PguruFromLo(plo);
+            r.SetF32(p && FIsPandaKing3(plo) ? p->dtTargetKeep : 0.0f);
+            return r;
+        });
         RegisterObjectSetter3(1888, [](LO* plo, const CRef& r) {
             if (GURU* p = PguruFromLo(plo); p && FIsPandaKing3(plo)) p->dtTargetKeep = r.m_tagk == TAGK_F32 ? r.m_g : float(r.RefCoerceS32().m_n);
         });
@@ -1176,32 +1209,17 @@ bool FActorTargetsRideLinks3(const ACTOR* pa) { return pa && FIsGuru3(pa->palo);
 
 const std::vector<LO*>& AploRideLinks3(SW* psw)
 {
-    static std::vector<LO*> s_aplo;
-    s_aplo.clear();
-    if (!psw) return s_aplo;
-    for (LO* plo : psw->mpcidaplo[0x7A])
-        if (plo && plo->fInWorld && FIsLoDerivedFrom(plo, CID_ALO)) s_aplo.push_back(plo);
-    return s_aplo;
+    return AploJtList(psw, JTL_Ride);
 }
 
-LO* PloLinkRider3(LO* plink)
+void ArriveRideLink3(ACTOR* rider, LO* plink)
 {
-    LO* ploGuard = PloRideGuard3(plink);
-    GUARD* pg = ploGuard && ploGuard != plink ? PguardFromLo(ploGuard) : nullptr;
-    return pg ? PloGuardRider3(pg) : nullptr;
-}
-
-void ArriveRideLink3(LO* plink)
-{
-    if (!g_psw || !plink) return;
-    for (LO* plo : g_psw->mpcidaplo[CID_GURU])
-        if (GURU* p = PguruFromLo(plo))
-        {
-            if (std::getenv("SLY3_GURUPRINT")) std::printf("guru3: t %.3f the leap ends on link %d\n", g_clock.t, plink->oid);
-            p->ploRide = plink;
-            SetGuruState3(p, 6);
-            return;
-        }
+    if (!FActorTargetsRideLinks3(rider) || !plink) return;
+    GURU* p = PguruFromLo(rider->palo);
+    if (!p) return;
+    if (FDebug()) std::printf("guru3: t %.3f the leap ends on link %d\n", g_clock.t, plink->oid);
+    p->ploRide = plink;
+    SetGuruState3(p, 6);
 }
 
 // (Penelope 0x39 runs on the Guru's code: FIsGuru3 stays his alone (the ride links, the invisibility))
@@ -1214,27 +1232,28 @@ GURU* PguruFromLo(LO* plo)
 
 STEP* PstepNewGuru3(ALO* palo) { return FIsGuru3(palo) || FIsPenelope3(palo) || FIsPandaKing3(palo) ? new GURU() : nullptr; }
 
-void InitWorldGuru3(SW* psw)
+void InitGuruMember3(LO* plo)
 {
-    for (CID cid : {CID(CID_GURU), CID(CID_PENELOPE)})
-    for (LO* plo : psw->mpcidaplo[cid])
+    StepPhysOf(static_cast<ALO*>(plo));
+    if (GURU* p = PguruFromLo(plo))
     {
-        StepPhysOf(static_cast<ALO*>(plo));
-        if (GURU* p = PguruFromLo(plo))
+        if (plo->Cid() == CID_PANDA_KING)
+        {
+            InitPandaKing(p);
+            PostLoadPandaKing(p);
+        }
+        else
         {
             InitGuru(p);
             PostLoadGuru(p);
         }
     }
-    for (LO* plo : psw->mpcidaplo[CID_PANDA_KING])
-    {
-        StepPhysOf(static_cast<ALO*>(plo));
-        if (GURU* p = PguruFromLo(plo))
-        {
-            InitPandaKing(p);
-            PostLoadPandaKing(p);
-        }
-    }
+}
+
+void InitWorldGuru3(SW* psw)
+{
+    for (CID cid : {CID(CID_GURU), CID(CID_PENELOPE), CID(CID_PANDA_KING)})
+        for (LO* plo : psw->mpcidaplo[cid]) InitGuruMember3(plo);
 }
 
 // orig3 0x22D080 (vt slot 101, Sly 2's 90: the step's second mesh by the state)
@@ -1353,7 +1372,9 @@ void SetGuruState3(GURU* p, int n)
         // (0x130078 mode 5: TODO(sly3), natively the place is kept), +0x180 = 1, the ride's SM +0x15EC
         LO* ploGuard = PloRideGuard3(p->ploRide);
         GUARD* pg = ploGuard ? PguardFromLo(ploGuard) : nullptr;
-        LO* plink = pg ? PloRideLink3(pg) : nullptr;
+        // Scripted links such as Sly's 7832 do not have a JOBRIDE guard.
+        // The link itself still carries the rider in the owner's pose.
+        LO* plink = pg ? PloRideLink3(pg) : p->ploRide;
         SetRideRider3(plink ? plink : p->ploRide, p->palo);
         LO* ploParent = plink && FIsLoDerivedFrom(plink, CID_ALO) ? plink : ploGuard;
         if (p->palo && ploParent && FIsLoDerivedFrom(ploParent, CID_ALO))
