@@ -149,6 +149,7 @@ int ShaderStudioSelfTest(const std::string& path) { return slyforge::packs::self
 #include "savedata.h"
 #include "../platform/platform.h"
 #include "../platform/frame_pacer.h"
+#include "../platform/skip_transition.h"
 #include "vr.h"
 #include "dance.h"
 #include "pcrc.h"
@@ -1352,6 +1353,7 @@ int RunGame(const GAMEOPTS& go)
     auto now = [] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     // the display rates above 60 Hz: 60 Hz steps, the frames drawn between them (frameinterp.h)
     FRAMEACCUM accum;
+    cane::SkipTransition skipTransition;
     std::array<SPLITCAMERASTEPS, split3::kMaxSeats> aSplitCamera;
     auto resetSnapshots = [&]
     {
@@ -2617,7 +2619,9 @@ int RunGame(const GAMEOPTS& go)
 #endif
         }
 #endif
-        // (skipcut.h) a skipped cutscene: the game runs on to its natural end, many steps a frame (up to ~25 ms)
+        // Drive the normal simulation to the scene boundary. Only present the skip
+        // overlay between steps. VR and Wii U own their respective presentation loops.
+        const bool presentSkip = fWindow && !vr::FActive();
         {
             static double s_tPrevSkip = 0.0;
             const double tNowSkip = now();
@@ -2630,20 +2634,19 @@ int RunGame(const GAMEOPTS& go)
             const uint16_t grfSkip = s_fSkipPress ? g_joy.grfbtn : g_grfJoyWindow;
             UpdateSkipCut(dtSkip, grfSkip, uint16_t(grfSkip & ~s_grfSkipPrev));
             s_grfSkipPrev = grfSkip;
-            // (the whole skip within this frame, up to 5 s of real time (a minute's scene takes about 1 s): the last
-            // frame shown stays up meanwhile and the next one is the scene's end, with no blackout; the window's
-            // events are polled meanwhile. Only a longer one (a stuck scene) goes on over more frames, behind
-            // skipcut.cpp's fade. The drawn scene is brought up to date once, after it.)
+            if (presentSkip && FSkipCutFastForward()) skipTransition.begin(tNowSkip);
             const double tEnd = tNowSkip + 5000.0;
             double tPoll = tNowSkip;
             bool fSkipped = false;
 #ifdef __SWITCH__
-            // (the fast-forward draws nothing: the CPU's loading profile while it runs)
+            // Keep the loading CPU profile during the simulation burst.
             const bool fBoostSkip = FSkipCutFastForward();
             if (fBoostSkip) CaneSwitch::BeginLoadingBoost();
 #endif
             while (FSkipCutFastForward() && (go.cframe < 0 || frame + 1 < go.cframe) && (!fWindow || now() < tEnd))
             {
+                // Let the renderer service the capture before advancing its waiting script.
+                if (fDraws && (FAnimatedOverlayNeedsFrame() || FPhotoCapturePending())) break;
                 ++frame;
                 fSkipped = true;
                 const float dtFixedSave = g_dtFixedStep;
@@ -2651,13 +2654,28 @@ int RunGame(const GAMEOPTS& go)
                 stepSim(frame);
                 g_dtFixedStep = dtFixedSave;
                 if (failedPort) return 1;
-                if (fWindow && now() - tPoll > 50.0) { glfwPollEvents(); tPoll = now(); }
                 if (!FSkipCutStep()) break;
+                if (fWindow)
+                {
+                    const double tick = now();
+                    if (tick - tPoll >= 16.0)
+                    {
+                        glfwPollEvents();
+                        tPoll = tick;
+                        if (glfwWindowShouldClose(g_gl.window)) break;
+                    }
+                    if (presentSkip && !FAnimatedOverlayNeedsFrame() && !FPhotoCapturePending() && skipTransition.due(tick))
+                    {
+                        skipTransition.drawCover(tick);
+                        g_gl.Present(false);
+                        cane::gl::SwapBuffers(g_gl.window);
+                    }
+                }
             }
 #ifdef __SWITCH__
             if (fBoostSkip) CaneSwitch::EndLoadingBoost();
 #endif
-            if (fSkipped && std::getenv("SLY2N_SKIPPRINT")) std::printf("skipcut: %.1f ms of fast-forward this frame\n", now() - tNowSkip);
+            if (fSkipped && std::getenv("SLY2N_SKIPPRINT")) std::printf("skipcut: %.1f ms of fast-forward this frame (transition draws %u)\n", now() - tNowSkip, skipTransition.pulseCount());
             if (fSkipped && accum.fActive && !accum.fpsVirtual)
                 accum.tLast = now() / 1000.0;   // (the skip's real time is no gameplay time to catch up)
             if (fSkipped && accum.fActive && fDraws)
@@ -3335,6 +3353,8 @@ int RunGame(const GAMEOPTS& go)
 #endif
             g_gl.BeginNativeUi(false);   // (upscaling: the overlay's own frames at the picture's size too)
             DrawAnimatedOverlayFrame();  // orig: 0x1477D8, capture then clear/draw the exclusive surfaces
+            if (presentSkip && (skipTransition.visible() || FSkipCutFastForward()))
+                skipTransition.finishFrame(FSkipCutFastForward(), now());
             if (!go.screenshot.empty() && frame + 1 == go.cframe)
             {
                 glFinish();
@@ -3352,7 +3372,7 @@ int RunGame(const GAMEOPTS& go)
             if (fWindow)
             {
                 if (FGpuMarks()) GpuMark("present");
-                g_gl.Present();
+                g_gl.Present(!FSkipCutFastForward());
                 if (s_fFpsLog && s_aqGpu[0]) glEndQuery(GL_TIME_ELAPSED), ++s_iqGpu;
 #ifdef __SWITCH__
                 // (SaltyNX's overlays: the scene's render size, which the internal resolution sets)

@@ -2,6 +2,8 @@
 
 #include "skipcut.h"
 #include "binoc3.h"
+#include "overlay.h"
+#include "photo.h"
 #include "codepanel3.h"
 #include "game/dial3.h"
 #include "game/viewer3.h"
@@ -398,7 +400,9 @@ void DrawSkipCut()
 {
     if (s_skip.fFast)
     {
-        g_hud.Fade(glm::vec4(0, 0, 0, 128));   // (a fast-forward longer than game.cpp's 5 s frame: not shown)
+        // The game captures the scene here. The transition is composited afterwards.
+        if (!FAnimatedOverlayNeedsFrame() && !FPhotoCapturePending())
+            g_hud.Fade(glm::vec4(0, 0, 0, 128));
         return;
     }
     DrawHint(s_skip);
