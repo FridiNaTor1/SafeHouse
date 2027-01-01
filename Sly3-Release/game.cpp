@@ -3073,6 +3073,10 @@ int RunGame(const GAMEOPTS& go)
             }
             STEREOVIEW sv;
             const bool fEyes = fVr && FAnimatedOverlayDrawNormal() && !FAnimatedOverlayNeedsFrame() && vr::FEyeViews(cam, &sv);
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            // Split views, menu frames and skipped passes keep the native fades.
+            slyforge::packs::weather::storm = {};
+#endif
             if (FAnimatedOverlayDrawNormal()) {
                 if (fEyes)
                 {

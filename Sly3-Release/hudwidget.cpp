@@ -690,6 +690,7 @@ int CFadesOf(const SW* psw, FADEPH ph, int iview, bool fSkyToo, glm::vec4* argba
             argba[c++] = RgbaFade(plo, dt);
 #if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
             if (phFade == FADEPH_Sky) slyforge::packs::weather::frame.skyFade(plo->oid,argba[c-1].a);
+            else argba[c-1].a = slyforge::packs::weather::storm.alpha(plo->oid,argba[c-1].a);
 #endif
         }
     }

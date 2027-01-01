@@ -82,6 +82,20 @@ struct Lens {
     }
 };
 inline thread_local Frame frame;
+
+// The second lightning fade is composited over the HUD, after post-processing.
+// Replace only that fade, and only if a participating scene pass actually ran.
+struct StormComposite {
+    float mix{};
+    void submitted(const Frame& f, bool handlesLightning) {
+        mix = handlesLightning && f.record == 35 && f.flash > 0.f
+            ? std::clamp(f.strength, 0.f, 1.f) : 0.f;
+    }
+    float alpha(int oid, float original) const {
+        return oid == 32235 ? original * (1.f - mix) : original;
+    }
+};
+inline thread_local StormComposite storm;
 } // namespace slyforge::packs::weather
 
 // Host-owned optics and rain. AIR is defined. WORLD is optional.

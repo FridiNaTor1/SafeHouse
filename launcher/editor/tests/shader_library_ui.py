@@ -72,7 +72,8 @@ def exercise(root, launcher, engine, shots):
     assert {"Shader Engine", "Disabled", "Remove"} <= seeded.keys() and "Shaders" not in seeded, seeded
     assert package.is_dir() and not grant.exists() and read(settings)["selected"] == ""
     looks = mods / "ShaderPacks"
-    assert (looks / "venice-adaptive/post.frag").is_file()
+    for profile in ("venice-adaptive", "laguna-dorata", "laguna-storm"):
+        assert (looks / profile / "post.frag").is_file()
     assert read(looks / "venice-weather/pipeline.json")["version"] == 2
     bundled_remove = click(seeded["Remove"])
     removal = render("remove-sample", bundled_remove)

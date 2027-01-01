@@ -148,6 +148,11 @@ vec2 SfPaletteTile(vec2 uv) {
 float SfReliefZ(vec2 uv) {
     return 1.0-SfSample(SfPaletteTile(uv)+vec2(.5,0.)).a;
 }
+// Ordinary palette pairs carry a conservative lower bound on 1-height.
+// Edge flags occupy the low three bits. Studio detail controls stay below 8.
+float SfMinDepth() {
+    return floor(abs(vSfParams.w)*.125)*(1./255.);
+}
 vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV,float refinement) {
     vec2 shift=viewDir.xy*depthUV/max(.14,viewDir.z);
     // Cap the height ray at oblique angles. Both palette draws share the
@@ -171,7 +176,11 @@ vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV,float refinement) {
     float lo=0., hi=1.;
     // Intersect the actual upper surface. A binary refinement suppresses
     // step bands on deep grout and at an oblique camera angle.
-    for(int i=1;i<=46;i++) {
+    // Skip only points strictly above the highest possible surface. Start
+    // on the original grid and retain the previous tap for binary refinement.
+    int first=max(1,int(SfMinDepth()*steps));
+    lo=float(first-1)/steps;
+    for(int i=first;i<=46;i++) {
         float t=float(i)/steps;
         if(t>=1. || t>=SfReliefZ(uv-t*shift)) {hi=min(t,1.);break;}
         lo=t;
@@ -190,7 +199,7 @@ vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV,float refinement) {
     return uv-shift*hit;
 }
 float SfReliefHorizon(vec2 uv,vec3 dir,vec2 depthUV,float depth) {
-    if(depth<.02 || dir.z<.02 || max(depthUV.x,depthUV.y)<.00015) return 1.;
+    if(depth<SfMinDepth()+.02 || dir.z<.02 || max(depthUV.x,depthUV.y)<.00015) return 1.;
     if (vSfParams.w<0.) {
         // A lamp grazing a facade can be almost parallel to the tile. Limit
         // its shadow taps to nearby relief, with fine steps near the contact.
@@ -200,6 +209,7 @@ float SfReliefHorizon(vec2 uv,vec3 dir,vec2 depthUV,float depth) {
         for(int i=1;i<=9;i++) {
             float t=float(i)*.1;
             float rise=depth*(.026+.95*t*t);
+            if(depth-rise<=SfMinDepth()+.018+.025*t) break;
             float blocker=depth-rise-SfReliefZ(uv+ray*rise);
             shade=max(shade,smoothstep(.018+.025*t,.135+.21*t,blocker)*(1.-.73*t*t));
         }
@@ -209,6 +219,7 @@ float SfReliefHorizon(vec2 uv,vec3 dir,vec2 depthUV,float depth) {
     float cover=0.;
     for(int j=1;j<=9;j++) {
         float rise=depth*float(j)/10.;
+        if(depth-rise<=SfMinDepth()+.03) break;
         float blocker=depth-rise-SfReliefZ(uv+offset*rise);
         cover=max(cover,smoothstep(.03,.16,blocker)*(1.-.45*rise));
     }

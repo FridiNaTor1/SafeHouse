@@ -18,6 +18,24 @@ int main() {
     f.inSky=true;
     f.skyFade(32233,39.f);
     if (f.flash!=1.f) return 3;
+    StormComposite post;
+    if (post.alpha(32235,60.f)!=60.f) return 19;
+    post.submitted(f,false);
+    if (post.alpha(32235,60.f)!=60.f) return 20;
+    post.submitted(f,true);
+    if (post.alpha(32235,60.f)!=0.f || post.alpha(32233,39.f)!=39.f ||
+        post.alpha(32236,60.f)!=60.f) return 21;
+    Frame partial=f;
+    partial.strength=.5f;
+    post.submitted(partial,true);
+    if (post.alpha(32235,60.f)!=30.f) return 22;
+    partial.flash=0.f;
+    post.submitted(partial,true);
+    if (post.alpha(32235,60.f)!=60.f) return 23;
+    partial=f;
+    partial.record=15;
+    post.submitted(partial,true);
+    if (post.alpha(32235,60.f)!=60.f) return 24;
     f.record=15;
     if (f.identify(116025,22872,1)!=Kind::rain ||
         f.identify(39427,22872,1)!=Kind::dry) return 4;

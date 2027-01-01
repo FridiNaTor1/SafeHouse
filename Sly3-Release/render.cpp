@@ -5722,6 +5722,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                                 else if (!localMaterial->layered)
                                     studioTagged=slyforge::packs::studioMaterial::apply(r.spec0,pbr,depth);
                             }
+                            // Palette pairs have no emissive channel. Keep the sign and
+                            // the three wrap flags, and never touch packed Studio controls.
+                            if (addTex && !studioTagged && localMaterial->minDepth)
+                                r.spec1.w += (r.spec1.w<0.f ? -8.f : 8.f)*float(localMaterial->minDepth);
                             localRec=uint32_t(s_arecgpu.size());
                             s_arecgpu.push_back(r);
                             break;
@@ -7011,8 +7015,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         }
         case CMDK_Particles:
 #if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            // Both particle paths expand the same visible quads. Mobile vertex
+            // pulling and single-blend draws exclude the sky replay only.
             slyforge::packs::weather::frame.inParticles = pv.irtgt<0 && !pv.fForeground && !pv.pstereo &&
-                !g_fMultiviewPass && !g_fDrawUniform && !g_fBlend1;
+                !g_fMultiviewPass;
             if (opts.fMeshes && skyCoverage.particles && skyView.sky.stars && skyView.sky.layers && skyView.sky.copied &&
                 g_gl.msaa<=1 && pv.irtgt<0 && !pv.fForeground && !pv.pstereo &&
                 !g_fMultiviewPass && !g_fDrawUniform && !g_fBlend1)
