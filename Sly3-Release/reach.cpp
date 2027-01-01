@@ -487,6 +487,11 @@ void UpdateReach(REACH* p)
         const cmm::SMP smp{s.vBrake.x, s.vBrake.y, s.vBrake.z};
         float dz = wv.z;
         cmm::RadSmooth(h, s.radHeading, 0.0f, &smp, &dz);  // 0x11D2D0
+        // This is an instantaneous speed, applied again on every reach tick.
+        // Near a dial it can cross the target and reverse on every frame.
+        // Bound only the reach yaw, preserving normal turns and hand IK.
+        if (g_clock.dt > 0.0f)
+            dz = cmm::GLimitAbs(dz, std::fabs(cmm::RadNormalize(s.radHeading - h)) / g_clock.dt);
         if (std::getenv("SLY2N_JTPRINT")) std::printf("reach: yaw %.4f heading %.4f w.z %.3f -> %.3f (smp %.1f %.1f %.2f)\n", h, s.radHeading, wv.z, dz, smp.svFast, smp.svSlow, smp.dtFast);
         wv.z = dz;
         SetAloAngVelocityTo(palo, wv);  // vt slot 36
