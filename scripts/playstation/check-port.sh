@@ -41,8 +41,8 @@ check() {
         prefix="${header%/include/c++/v1/cstddef}"
         cc=clang-18
         cxx=clang++-18
-        # OpenOrbis time.h gates nanosleep (used by libc++ atomics) on POSIX.
-        flags=(--target=x86_64-pc-freebsd12-elf -D_POSIX_C_SOURCE=200809L
+        # The OpenOrbis BSD feature set exposes both nanosleep (atomics) and vasprintf (locale).
+        flags=(--target=x86_64-pc-freebsd12-elf -D_BSD_SOURCE=1
                -fPIC --sysroot="$prefix" -isystem "$prefix/include")
     fi
     "$cc" --version
