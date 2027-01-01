@@ -41,7 +41,9 @@ check() {
         prefix="${header%/include/c++/v1/cstddef}"
         cc=clang-18
         cxx=clang++-18
-        flags=(--target=x86_64-pc-freebsd12-elf -fPIC --sysroot="$prefix" -isystem "$prefix/include")
+        # OpenOrbis time.h gates nanosleep (used by libc++ atomics) on POSIX.
+        flags=(--target=x86_64-pc-freebsd12-elf -D_POSIX_C_SOURCE=200809L
+               -fPIC --sysroot="$prefix" -isystem "$prefix/include")
     fi
     "$cc" --version
     "$cc" "${flags[@]}" -std=c11 -O2 -c Libraries/lz4/lz4.c -o "$out/lz4.o"
