@@ -1049,6 +1049,10 @@ int sly2actions::SelfTest() {
                     };
                     check(x(0) == 320 && x(170)-x(95) == 75 && x(-210)-x(-224) == 14,
                           "Bentley reticle, waveform and fastener widths are fixed");
+                    check(x(-240) == 80 && x(240) == 560 &&
+                          std::abs(x(-254) - (66 - extra)) < .001f &&
+                          std::abs(x(254) - (574 + extra)) < .001f,
+                          "Bentley keeps the panel notches intact and moves only the outer lamps");
                     check(std::abs(x(320)-(640 + extra)) < .001f && std::abs(x(-320)+extra) < .001f,
                           "both ends of Bentley's frame cover the viewport");
                     const auto sly = sly3::binocart::Layout::panel(extra, 0, lower, false);

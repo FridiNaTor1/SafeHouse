@@ -17,9 +17,10 @@ struct Layout {
 
     static constexpr Layout panel(float extra, float ink, bool tray, bool bentley)
     {
-        // Bentley's waveform and screw heads occupy both standard cuts.
-        // His plain rails meet just inside the outer indicator lamps.
-        if (bentley) return {extra, ink, 230.f, 246.f};
+        // Bentley's notches meet the frame near x=82 and x=558. Extend
+        // only the straight rails between those corners and the lamps.
+        // The entire centre trim and the waveform keep their native width.
+        if (bentley) return {extra, ink, 244.f, 250.f};
         return {extra, ink, tray ? 186.f : 104.f, tray ? 212.f : 204.f};
     }
 
