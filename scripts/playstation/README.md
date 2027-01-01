@@ -4,6 +4,14 @@ This is a read-only hardware test. It contains no disc data, game launcher, game
 
 Select **PlayStation port checks** in Actions, choose **Run workflow** on main and leave **ps4** and **Link the PS4 display and USB test** selected. The workflow saves the diagnostic ELF, its checksum and a separate build report. Other choices allow object-only checks, including PowerPC compilation for PS3.
 
+When **Export the PS4 package input and manifest** is enabled, the run also saves
+`SafeHouse-PS4-package-input`. This is a verified package-input bundle containing
+the diagnostic ELF, compiler report, manifest and checksums. It is deliberately
+not an installable `.pkg`: the complete SafeHouse runtime is not yet a PS4 CMake
+target and no authorized PS4 package signer is stored in this repository. Do not
+rename the ELF to `eboot.bin`; use the authorized OpenOrbis packaging/signing
+step only after those two prerequisites are available.
+
 ## Expected behaviour on supported hardware
 
 1. VideoOut displays black and teal. The test checks a framebuffer readback of both colours and counts submitted flips.

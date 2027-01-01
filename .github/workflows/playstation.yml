@@ -16,6 +16,10 @@ on:
         description: Require cached PS4 driver for this link test
         type: boolean
         default: false
+      package_input:
+        description: Export the PS4 package input and manifest
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -139,6 +143,17 @@ jobs:
         with:
           name: SafeHouse-PS4-USB-Test
           path: build/usb-diagnostic/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Prepare PS4 package input
+        if: matrix.console == 'ps4' && inputs.videoout && inputs.package_input
+        run: bash scripts/playstation/package-input.sh
+      - name: Save PS4 package input
+        if: matrix.console == 'ps4' && inputs.videoout && inputs.package_input
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SafeHouse-PS4-package-input
+          path: build/ps4-package-input/
           if-no-files-found: error
           retention-days: 7
       - name: Save compiler and architecture report
