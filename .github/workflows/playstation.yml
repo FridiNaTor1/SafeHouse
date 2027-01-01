@@ -13,6 +13,11 @@ on:
         type: boolean
         default: false
 
+      cached_only:
+        description: Require cached PS4 driver for this link test
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -92,6 +97,11 @@ jobs:
         with:
           path: build/ps4-driver/lib
           key: ps4-radv-18-${{ hashFiles('scripts/playstation/build-radv.sh', 'build/ps4-kit/gpu/build-mesa.sh', 'build/ps4-kit/gpu/mesa-patches/*.patch', 'build/ps4-kit/toolchain/**', 'scripts/playstation/check-port.sh') }}
+      - name: Check for cached driver
+        if: matrix.console == 'ps4' && inputs.videoout && inputs.cached_only && steps.radv.outputs.cache-hit != 'true'
+        run: |
+          echo "::error::Requested PS4 driver is not cached."
+          exit 1
       - name: Build PS4 Mesa driver
         if: matrix.console == 'ps4' && inputs.videoout && steps.radv.outputs.cache-hit != 'true'
         run: bash scripts/playstation/build-radv.sh
