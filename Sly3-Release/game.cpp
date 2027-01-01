@@ -1987,6 +1987,7 @@ int RunGame(const GAMEOPTS& go)
         if (static const char* s_szCid = std::getenv("SLY2N_CIDTRACE"); s_szCid && std::strchr(s_szCid, ':') &&
             frame % std::max(1, std::atoi(std::strchr(s_szCid, ':') + 1)) == 0)
             for (const auto& up : psw->aploAll)
+            {
                 if (up->fInWorld && FCidDerivedFrom(up->Cid(), int(std::strtol(s_szCid, nullptr, 16))) && FCidDerivedFrom(up->Cid(), S3CID(0x30)))
                 {
                     const glm::vec3 pos = PosAloCenter(static_cast<ALO*>(up.get()));
@@ -2006,6 +2007,7 @@ int RunGame(const GAMEOPTS& go)
                     std::printf("cidtrace %d %p cid 0x%X t %.3f pos %.1f %.1f %.1f inworld %d\n", up->oid, (void*)up.get(), unsigned(up->Cid()), g_clock.t,
                                 pos.x, pos.y, pos.z, int(up->fInWorld));
                 }
+            }
         // debug: SLY2N_NANOID=oid: the first frame an XF under that object (its own or its parts') has a NaN local or
         // world matrix: each such record (owner, index, kind, mode, state, local translation)
         if (static const char* s_szNan = std::getenv("SLY2N_NANOID"); s_szNan)
@@ -2106,6 +2108,7 @@ int RunGame(const GAMEOPTS& go)
             frame % std::max(1, std::atoi(std::strchr(s_szTrack, ':') + 1)) == 0)
             for (const char* q = s_szTrack; q && *q && *q != ':'; q = std::strchr(q, ',') ? std::strchr(q, ',') + 1 : nullptr)
                 for (const auto& upTrack : psw->aploAll)
+                {
                     if (LO* plo = upTrack.get(); plo->oid == std::atoi(q) && FCidDerivedFrom(plo->Cid(), S3CID(0x03)) && !FCidDerivedFrom(plo->Cid(), S3CID(0x30)))
                     {
                         // (a located object (LOX): its world position, e.g. the RC tank's aim point 72932)
@@ -2153,6 +2156,7 @@ int RunGame(const GAMEOPTS& go)
                                             q->matWorld[2].x, q->matWorld[2].y, q->matWorld[2].z, q->vel.x, q->vel.y, q->vel.z, q->mode, pxf->vel.x, pxf->vel.y, pxf->vel.z, pxf->mode);
                         }
                     }
+                }
         // debug: SLY2N_SLEEPAT=oid@frame (oid 0: all): every in-world guard of that oid gets reaction 8 (asleep, job 0xAF) as from a
         // sleep dart (0x176BE8's 0x80000 path at +0xE88 <= 0)
         if (static const char* s_szSleep = std::getenv("SLY2N_SLEEPAT"); s_szSleep && std::strchr(s_szSleep, '@') &&

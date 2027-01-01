@@ -5052,14 +5052,18 @@ void Present()
                 s_better < 0 ? "even turns" : s_better ? "mostly without" : "mostly with");
             volatile unsigned* const ac = CaneWiiU::g_acHelperBlocks;
             Log("shared work: blocks done by the game thread %u, helper 1 %u, helper 2 %u", ac[0], ac[1], ac[2]);
-            ac[0] = ac[1] = ac[2] = 0;
+            ac[2] = 0;
+            ac[1] = 0;
+            ac[0] = 0;
             Log("lighting beside the drawing: waited for %.2f ms a frame; changes to the empty pixel program: %.1f a frame", CaneWiiU::g_usBesideWait / 1000.0 / 300, g_emptyPixels / 300.0);
             g_emptyPixels = 0;
             CaneWiiU::g_usBesideWait = 0;
             if (const unsigned c = CaneWiiU::g_cStepsAhead)
                 Log("steps beside the drawing: %u, %.1f ms each; the drawing waited %.1f ms for them", c, CaneWiiU::g_usStepAhead / 1000.0 / c,
                     CaneWiiU::g_usStepWait / 1000.0 / c);
-            CaneWiiU::g_cStepsAhead = CaneWiiU::g_usStepAhead = CaneWiiU::g_usStepWait = 0;
+            CaneWiiU::g_usStepWait = 0;
+            CaneWiiU::g_usStepAhead = 0;
+            CaneWiiU::g_cStepsAhead = 0;
             s_us[0] = s_us[1] = s_c[0] = s_c[1] = 0;
         }
         const uint32_t turn = s_frame / 16;
@@ -5085,7 +5089,8 @@ void Present()
         g_multiDraws = g_multiDrawCommands = 0;
         CaneWiiU::RunLog(uint32_t(n));
         if (g_gpuLagCount) Log("the GPU done %.1f ms after a frame's last command (%u frames)", g_gpuLagUs / 1000.0 / g_gpuLagCount, g_gpuLagCount);
-        g_gpuLagUs = g_gpuLagCount = 0;
+        g_gpuLagCount = 0;
+        g_gpuLagUs = 0;
         if (g_gpuBusyCount)
             Log("the GPU worked %.1f ms a frame (%u frames); waiting for the screen %.1f ms a frame", g_gpuBusyUs / 1000.0 / g_gpuBusyCount,
                 g_gpuBusyCount, g_flipWaitUs / n / 1000.0);

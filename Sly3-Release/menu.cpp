@@ -772,7 +772,7 @@ std::string StrNative(int id)
     case NID_ControllerSpeaker: return onOff(PTX_ControllerSpeaker, g_saveopts.fControllerSpeaker);
     case NID_ResetKeys: return StrPort(PTX_ResetKeyboardMapping);
     default:
-        if (id >= NID_KeyFirst && id < NID_KeyFirst + PCA_Max + 4)
+        if (id >= NID_KeyFirst && id < NID_KeyFirst + int(PCA_Max) + 4)
         {
             static const PTX aptx[] = {PTX_MoveForward, PTX_MoveBack, PTX_MoveLeft, PTX_MoveRight, PTX_Square, PTX_Circle,
                                        PTX_Cross, PTX_Triangle, PTX_Start, PTX_Select, PTX_Max, PTX_Max, PTX_Max, PTX_Max,

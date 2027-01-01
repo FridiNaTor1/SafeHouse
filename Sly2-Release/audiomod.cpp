@@ -136,6 +136,11 @@ bool FReadWav(const std::string& path, WAV& wav, std::string& error)
 
 bool FWriteWav(const std::string& path, int rate, const std::vector<std::vector<int16_t>>& ach)
 {
+    // Bound the interleaved payload before narrowing or adding the RIFF header.
+    if (ach.empty() || ach.size() >= 6 || ach[0].size() > (UINT32_MAX - 44u) / (ach.size() * 2u))
+        return false;
+    for (const auto& channel : ach)
+        if (channel.size() != ach[0].size()) return false;
     const uint32_t cch = uint32_t(ach.size()), c = uint32_t(ach[0].size());
     std::vector<uint8_t> ab(44 + std::size_t(c) * cch * 2);
     std::memcpy(ab.data(), "RIFF", 4);

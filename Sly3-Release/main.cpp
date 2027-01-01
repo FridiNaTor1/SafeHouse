@@ -73,6 +73,7 @@ namespace slyforge::packs { void configureMaterials(const std::filesystem::path&
 #include <map>
 #include <string>
 
+int SettingsSelfTest();  // settings_test.cpp
 int CrvCheck(const std::string& pathTrace, const std::string& pathRam, const std::string& world);  // cmcheck.cpp
 int ActorCheck(const std::string& pathTrace, const std::string& ranges, const std::string& pathRam);  // cmcheck.cpp
 int CmCheck(const std::string& pathTrace, const std::string& pathRam, const std::string& ranges, bool fFree, bool fVerbose);  // cmcheck.cpp
@@ -1217,7 +1218,7 @@ int main(int argc, char** argv)
     // (worldparts.h: a world's parts packed into one file: no game data needed)
     if (command && !std::strcmp(command, "world-pack")) return WorldPackCommand(arg, arg2);
     if (command && !std::strcmp(command, "action-input-selftest")) return sly2actions::SelfTest();
-    if (command && !std::strcmp(command, "settings-selftest")) { int SettingsSelfTest(); return SettingsSelfTest(); }   // (settings_test.cpp)
+    if (command && !std::strcmp(command, "settings-selftest")) return SettingsSelfTest();
     // (platform/renderer_choice.h: Auto / Vulkan / OpenGL, the fallback's start marker; no GPU needed)
     if (command && !std::strcmp(command, "renderer-selftest"))
         return cane::renderer::selfTest([](const char* sz) { RENDERER r; return FParseRenderer(sz, &r) ? int(r) : -1; });

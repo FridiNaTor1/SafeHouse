@@ -71,6 +71,11 @@ def encode(data):
     return (json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
 
 
+def shader_source(filename):
+    # Match the LF bytes of the bundled profiles, including GLSL embedded in JSON.
+    return (HERE / filename).read_bytes().replace(b"\r\n", b"\n")
+
+
 def weather_pipeline(template):
     # Keep sky coverage when a level supplies its own atmosphere, including
     # Afterglow Worlds. The low sky blend preserves the level's palette.
@@ -89,7 +94,7 @@ def weather_pipeline(template):
     for key, value in pipeline["params"].items():
         if not bounds[key]["min"] <= value <= bounds[key]["max"]:
             raise ValueError(f"{key} outside supported range")
-    pipeline["libraries"] = {"lib/weather.glsl": (HERE / "venice-weather.glsl").read_bytes().decode()}
+    pipeline["libraries"] = {"lib/weather.glsl": shader_source("venice-weather.glsl").decode("utf-8")}
     result = encode(pipeline)
     if len(result) > 16384:
         raise ValueError("Pipeline exceeds 16 KiB")
@@ -108,7 +113,7 @@ def project(samples, name):
         files["src/post.frag"] = WEATHER_POST.encode()
         description = "Daylight, wet surfaces, snow and lightning. Requires a scene-weather host."
     else:
-        files["src/post.frag"] = (HERE / "venice-adaptive.frag").read_bytes()
+        files["src/post.frag"] = shader_source("venice-adaptive.frag")
         description = "Adaptive daylight and afterglow over the original sky and water."
     mod = json.loads(files["mod.json"])
     mod.update(name=name, description=description + " Select Studio Look in SafeHouse > Shaders.",

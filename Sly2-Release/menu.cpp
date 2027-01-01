@@ -711,7 +711,7 @@ std::string StrNative(int id)
             if (s_iActionCapture == int(index) && s_fActionController == controller) return StrPort(PTX_CaptureAction);
             return StrPortActionName(sly2actions::Action(index)) + StrPort(PTX_Sep) + value;
         }
-        if (id >= NID_KeyFirst && id < NID_KeyFirst + PCA_Max + 6)
+        if (id >= NID_KeyFirst && id < NID_KeyFirst + int(PCA_Max) + 6)
         {
             static const PTX aptx[] = {PTX_MoveForward, PTX_MoveBack, PTX_MoveLeft, PTX_MoveRight, PTX_Square, PTX_Circle,
                                        PTX_Cross, PTX_Triangle, PTX_Start, PTX_Select, PTX_Max, PTX_Max, PTX_Max, PTX_Max,

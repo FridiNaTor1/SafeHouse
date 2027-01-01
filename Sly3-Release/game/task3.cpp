@@ -1712,6 +1712,7 @@ void PrintTasks3(FILE* pf)
         if (g_psw)
             for (const auto& up : g_psw->aploAll)
                 for (const OPT& o : up->aopt)
+                {
                     if (o.eopid == 489 && !o.aval.empty())
                     {
                         const glm::vec3 pos = PosLoWorld(up.get());
@@ -1724,6 +1725,7 @@ void PrintTasks3(FILE* pf)
                         std::fprintf(pf, "prizetask %d cid 0x%X inworld %d parent %d at %.0f %.0f %.0f: task %d\n", up->oid, int(up->Cid()), int(up->fInWorld),
                                      up->paloParent ? up->paloParent->oid : -1, pos.x, pos.y, pos.z, o.aval[0].n);
                     }
+                }
     }
 }
 

@@ -634,7 +634,8 @@ bool MainLoop()
             if (g_stepProfile && g_stepThread) OSCancelAlarm(&g_stepProfileAlarm), g_fStepAlarmDue = true;
             if (g_profile) OSCancelAlarm(&g_profileAlarm);   // (no sampling interrupts while the system has the foreground)
             Rumble(-1, false, 0);   // (no motor left on in the HOME menu)
-            g_fSoundRests = g_fMixerRests = false;
+            g_fMixerRests = false;
+            g_fSoundRests = false;
             g_foreground = false;
             ++g_releases;
             unsigned ms = 0;

@@ -45,8 +45,13 @@ def own_releases(pages):
     """Players get SafeHouse from this repository: its pages link no other repository's launcher packages."""
     for name, text in pages.items():
         for owner, target in re.findall(r"https://github\.com/([\w.-]+)/SafeHouse/releases([^\s)>\"]*)", text):
-            tool = "/sly3-slyforge-" in target and "SafeHouse" not in target
-            require(owner == "FridiNaTor1" or tool, f"{name} links the SafeHouse releases of {owner}{target}")
+            tool = re.fullmatch(r"/(?:tag|download)/sly3-slyforge-[\w.-]+(?:/[\w.-]+)?", target)
+            mod = re.fullmatch(
+                r"/(?:tag/slyforge-carmelita-\d+\.\d+\.\d+|"
+                r"download/slyforge-carmelita-(\d+\.\d+\.\d+)/Carmelita-"
+                r"(?:Khaki-(?:PAL|USA)\.sly3mod|\1-Venice-(?:before|after)\.png))", target)
+            sample = owner == "Mr-Shakos" and ((tool and "safehouse" not in target.lower()) or mod)
+            require(owner == "FridiNaTor1" or sample, f"{name} links the SafeHouse releases of {owner}{target}")
 
 
 def links(new_tag):

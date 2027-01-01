@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dev_entry.h"
 #include "dev_snapshot.h"
 #include <atomic>
 #include <optional>
@@ -75,7 +76,7 @@ public:
                 page.next += page.dropped;
             }
             while (page.next < end && page.size < count) {
-                auto item = std::atomic_load(&entries[page.next % Capacity]);
+                auto item = entries[page.next % Capacity].load();
                 if (!item || item->sequence != page.next + 1) break;
                 page.items[page.size++] = std::move(item);
                 ++page.next;
@@ -92,7 +93,7 @@ private:
     unsigned serial{};
     int record{};
     bool paused{};
-    std::array<Entry, Capacity> entries{};
+    std::array<PublishedEntry<Entry>, Capacity> entries{};
     std::atomic<uint64_t> published{};
 
     void emit(const char* kind, const std::string& id = {}) {
@@ -100,7 +101,7 @@ private:
         const auto previous = published.load();
         if (previous == UINT64_MAX) return;
         Entry event = std::make_shared<Event>(Event{previous + 1, frame, serial, record, kind, id});
-        std::atomic_store(&entries[previous % Capacity], std::move(event));
+        entries[previous % Capacity].store(std::move(event));
         published.store(previous + 1);
     }
 };
