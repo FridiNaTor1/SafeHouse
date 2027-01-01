@@ -304,7 +304,8 @@ const char* request(SW* world, int key)
 void fire(ALO* owner, Weapon weapon, glm::vec3 direction, int count)
 {
     if (!g_psw || !owner || PloPoCurrent(g_psw) != owner || !(glm::length(direction) > .01f)) return;
-    current(g_psw).order = {owner, weapon, glm::normalize(direction), std::clamp(count,1,4)};
+    // Preserve the displacement to a locked target until the shot is placed.
+    current(g_psw).order = {owner, weapon, direction, std::clamp(count,1,4)};
 }
 
 void blast(ALO* source, glm::vec3 center, float radius)
@@ -348,9 +349,15 @@ static void launch(SW* world, Session& state, Order order)
     if (!owner || PloPoCurrent(world) != owner || !owner->fInWorld) return;
     const bool plane = order.kind == Weapon::Plane;
     const bool rocket = order.kind == Weapon::Firework;
-    const int id = sly3::OidFromUsa(plane ? 37428 : rocket ? 35210 : 38587);
-    auto* tmpl = PloKeptFind(plane ? 15 : 23,id,S3CID(0x4F));
+    auto* tmpl = rocket ? sly3::debugprops::pandaRocket(sly3::debugprops::landWorld) :
+        PloKeptFind(plane ? 15 : 23, sly3::OidFromUsa(plane ? 37428 : 38587), S3CID(0x4F));
+    if (rocket && !tmpl) tmpl = sly3::debugprops::pandaRocket(sly3::debugprops::alternateLand);
     if (!tmpl) return;
+    using AimMissile = void (*)(ALO*, LO*, const glm::vec3&);
+    const auto aim = rocket ? PfnVt<AimMissile>(tmpl, 78) : nullptr;
+    if (rocket && !aim) return;
+    constexpr float rocketSpeed = 2600.f, rocketLifetime = 3.f;
+    const auto dir = glm::normalize(order.direction);
     bool created = false;
     for (int i=0; i<order.count; ++i) {
         Shot* slot = nullptr;
@@ -366,7 +373,6 @@ static void launch(SW* world, Session& state, Order order)
             created = true;
         }
         auto* shot = slot->model;
-        auto dir = order.direction;
         auto left = glm::cross(glm::vec3(0,0,1),dir);
         if (glm::length(left) < .001f) left = glm::vec3(0,1,0);
         else left = glm::normalize(left);
@@ -383,11 +389,18 @@ static void launch(SW* world, Session& state, Order order)
         SetAloCnstrAng(shot,0);
         SetAloPos(shot,start);
         SetAloRotation(shot,glm::mat3(dir,left,up));
-        SetAloVelocityTo(shot,dir*(plane ? 30000.f : rocket ? 2600.f : 5000.f));
+        SetAloVelocityTo(shot,dir*(plane ? 30000.f : rocket ? rocketSpeed : 5000.f));
         SetAloAngVelocityTo(shot,glm::vec3(0));
         SetProjectileLauncher(shot,owner);
         SetProjectileFilter(shot,0x40000u);
-        ExpireProjectileIn(shot,rocket ? 3.f : 1.4f);
+        if (aim) {
+            // Same missile slot as the native launcher. A free shot supplies
+            // a unit camera vector, a lock supplies target minus owner.
+            const auto point = glm::length(order.direction) > 1.01f
+                ? PosLoWorld(owner) + order.direction : start + dir * (rocketSpeed * rocketLifetime);
+            aim(shot, nullptr, point);
+        }
+        ExpireProjectileIn(shot,rocket ? rocketLifetime : 1.4f);
         CheckLoRootNow(world,shot);
     }
     if (created) RequestPcSceneRebuild();

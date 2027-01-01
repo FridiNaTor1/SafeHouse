@@ -3,6 +3,7 @@
 #include "debug_cast.h"
 #include "debug_ride.h"
 #include "aicarm3.h"
+#include "airide3.h"
 #include "alo.h"
 #include "game/cond3.h"
 #include "game/guru3.h"
@@ -84,6 +85,8 @@ LO* donor(int record, const Role& r)
 {
     SW* source = PswKeptWorld(record);
     if (!source) return nullptr;
+    // A filtered source may contain the King but lack his projectile group.
+    if (r.cid == sly3::CID_PANDA_KING && !sly3::debugprops::pandaRocket(record)) return nullptr;
     for (LO* p : source->mpcidaplo[r.cid])
         if (p && p->oid == r.oid && !p->paloParent && !p->ploCloneOf && p->iclone == 0)
             return p;
@@ -94,12 +97,12 @@ int recordFor(const Role& r)
 {
     // m_ext contains torso-only entries for several characters. c_ext has
     // all seven complete land actors, including the Panda King's ammunition.
-    const int first = r.cid == diver ? swimmerWorld : 23;
+    const int first = r.cid == diver ? swimmerWorld : sly3::debugprops::landWorld;
     // An earlier tool may already hold a filtered read of the same file.
     // The alternate source is only needed if that read lacks this role.
     const auto status = PckwsKeptWorld(first);
     if (status == PCKWS_Failed || (status == PCKWS_Ready && !donor(first, r)))
-        return r.cid == diver ? 33 : (r.cid == sly3::CID_CARMELITA ? 29 : 25);
+        return r.cid == diver ? 33 : (r.cid == sly3::CID_CARMELITA ? 29 : sly3::debugprops::alternateLand);
     return first;
 }
 
@@ -326,6 +329,14 @@ std::string step(SW* world, bool debugEnabled)
     if (g_transition.fPending || FPcRcActive() || !FCanDebugHandoff3()) return {};
     if (s.guest && s.guest != current)
     {
+        // JOBRIDE3 temporarily gives the pad to the possessed guard. Preserve
+        // the rider and return point only while this exact pair owns the link.
+        if (s.guest->Cid() == sly3::CID_GURU && s.guest->fInWorld &&
+            sly3::PloLinkRider3(PloRideLink3(PguardFromLo(current))) == s.guest)
+        {
+            if (!debugEnabled) sly3::GuruJumpOff3(s.guest);
+            return {};
+        }
         // A mission reclaimed the controller. Never override its choice.
         if (s.guest->fInWorld && NPoEnabled(s.guest) != 1 &&
             std::find(s.copies.begin(), s.copies.end(), s.guest) != s.copies.end())

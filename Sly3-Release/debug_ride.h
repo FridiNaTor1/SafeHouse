@@ -3,6 +3,9 @@
 // The same regional template can be used by a mission, a mod, and the menu
 // simultaneously. Only the exact live copy owned by the menu gets free flight
 // and local damage feedback. The world serial guards against address reuse.
+#include "game/sly3.h"
+#include "pcloader.h"
+#include "regionids.h"
 #include "sw.h"
 #include "cm.h"
 #include "dance.h"
@@ -13,6 +16,14 @@
 
 namespace sly3::debugprops
 {
+inline constexpr int landWorld = 23;      // c_ext
+inline constexpr int alternateLand = 24;  // c_intro
+
+inline LO* pandaRocket(int record)
+{
+    return PloKeptFind(record, OidFromUsa(35210), S3CID(0x52));
+}
+
 // The option sets for the current job may otherwise skip the model group.
 // Only the isolated source reader calls this, never the active level.
 inline bool needsGroup(int world, std::string_view group)
@@ -23,8 +34,9 @@ inline bool needsGroup(int world, std::string_view group)
             || group == "FK$Xrock_throw_ammo" || group == "FK$Xtank_ammo"
             || group == "FK$Xh_tool_chest" || group == "FK$Xh_mug"
             || group == "FK$Xh_lamp_post" || group == "FK$Xcrate_small";
-    return world == 23 && (group == "FK$Xc_rccar" || group == "FK$Xc_rccar_bullet"
-        || group.starts_with("FK$Xpanda_king_ammo_") || group == "FK$Xpanda_king_target"
+    if ((world == landWorld || world == alternateLand) &&
+        (group.starts_with("FK$Xpanda_king_ammo_") || group == "FK$Xpanda_king_target")) return true;
+    return world == landWorld && (group == "FK$Xc_rccar" || group == "FK$Xc_rccar_bullet"
         || group == "FK$Xthrow_rock"
         || group == "FK$Xc_fb_vase" || group == "FK$Xc_lamp_post" || group == "FK$Xc_banner"
         || group == "FK$Xc_powder_keg_cart" || group == "FK$Xc_boat");
