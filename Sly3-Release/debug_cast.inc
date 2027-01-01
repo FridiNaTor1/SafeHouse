@@ -12,6 +12,7 @@
 #include "guard_models.h"
 #include "objmethod.h"
 #include "physworld.h"
+#include "sm.h"
 #include "splitscreen3.h"
 #include <array>
 #include <iterator>
@@ -165,6 +166,24 @@ void importMarkers(SW* world, int record)
     }
 }
 
+// The BRX loader removes animation definitions from the scene as it binds
+// their named slots. PloCloneLo intentionally skips those children, so
+// guard_models::bindCopy can only restore the slots that got real copies.
+// As in InitSlyCopy3, share the missing clips and state machines from the
+// kept template. Their playback instances target the new actor's own XFs.
+// Never share a live model, proxy, mission object or controller.
+void bindCastAnimations(ALO* actor, const ALO* source)
+{
+    for (const auto& [slot, part] : source->apart)
+    {
+        if (!dynamic_cast<ASEG*>(part) && !dynamic_cast<SM*>(part)) continue;
+        auto found = std::find_if(actor->apart.begin(), actor->apart.end(),
+            [&](const auto& entry) { return entry.first == slot; });
+        if (found == actor->apart.end()) actor->apart.emplace_back(slot, part);
+        else if (!found->second) found->second = part;
+    }
+}
+
 LO* importActor(Session& s, int index, LO* source, int record)
 {
     SW* const world = s.world;
@@ -172,6 +191,8 @@ LO* importActor(Session& s, int index, LO* source, int record)
     LO* root = PloPcCloneIntoWorld(world, source, false, nullptr, prepare);
     if (!root || !guard_models::bindCopy(world, first, static_cast<ALO*>(root),
             static_cast<ALO*>(source), prepare)) return nullptr;
+    if (FIsLoDerivedFrom(root, sly3::CID_PLAYER))
+        bindCastAnimations(static_cast<ALO*>(root), static_cast<ALO*>(source));
     const auto end = world->aploAll.size();
     for (size_t i = first; i < end; ++i)
         PostLoadDebugClonePhys(world->aploAll[i].get());
@@ -187,7 +208,14 @@ LO* importActor(Session& s, int index, LO* source, int record)
     case sly3::CID_MURRAY: InitGangMember3(root); break;
     case sly3::CID_GURU:
     case sly3::CID_PENELOPE:
-    case sly3::CID_PANDA_KING: sly3::InitGuruMember3(root); break;
+    case sly3::CID_PANDA_KING:
+        sly3::InitGuruMember3(root);
+        if (std::getenv("SLY2N_DEBUGMENUPRINT"))
+            if (const auto* p = sly3::PguruFromLo(root))
+                std::printf("debug3: cast %d idle %d walk %d run %d charge %d\n", root->oid,
+                    p->psmIdle ? p->psmIdle->oid : -1, int(p->gaitWalk.pbl != nullptr),
+                    int(p->gaitRun.pbl != nullptr), p->apasegFw[0] ? p->apasegFw[0]->oid : -1);
+        break;
     case sly3::CID_CARMELITA: ResetGuard(root, nullptr); break;
     default: break; // StartLoadedLo already initialized the diver.
     }

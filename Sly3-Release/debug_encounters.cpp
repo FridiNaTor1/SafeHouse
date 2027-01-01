@@ -173,7 +173,10 @@ void isolate(LO* part)
     part->psidebag.reset();
     part->pframe.reset();
     part->iframe = -1;
-    part->fRemoveAtStart = false;
+    // Guard effects (KO birds, smoke, muzzle flashes) start hidden. Let
+    // StartLoadedLo honour their removal until an animation shows them.
+    // Keep the existing ammunition and root activation rules.
+    if (!part->paloParent || !FLoGuard(PloRoot(part))) part->fRemoveAtStart = false;
     if (part->oidInstance != -1) {
         const auto old = part->oidInstance;
         part->oidInstance = -1;

@@ -107,7 +107,11 @@ std::string finish(Ride& r)
     if (current == r.body) return "Character unavailable";
     r.body->SetField(0,0x11CC,r.oldMode);
     r.body->SetField(0,0x11D0,r.oldAttack);
-    if (debug_encounters::spawnedGuard(r.body)) RemoveLo(world,r.body);
+    if (debug_encounters::spawnedGuard(r.body))
+    {
+        RemoveLo(world,r.body);
+        ParkDebugGuardPad3(r.body);
+    }
     const Ride old = r;
     r = {};
     if (current != old.guru || old.guru == old.previous) return {};
