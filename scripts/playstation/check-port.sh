@@ -52,7 +52,20 @@ check() {
     fi
     "$cxx" --version
     "$cxx" "${flags[@]}" -std=c++20 -O2 -c Sly3-Release/regionids.cpp -o "$out/regionids.o"
-    for obj in "$out/lz4.o" "$out/regionids.o"; do
+    local -a objects=("$out/lz4.o" "$out/regionids.o")
+    if [[ $target == ps4 ]]; then
+        for unit in vk_loader vk_compat gl_vulkan; do
+            "$cxx" "${flags[@]}" -std=c++20 -DCANE_PS4_VIDEOOUT=1 -I Libraries/include -I platform -O2 \
+                -c "platform/vulkan/$unit.cpp" -o "$out/$unit.o"
+            objects+=("$out/$unit.o")
+        done
+        # A dynamically loaded desktop Vulkan library isn't available on this target.
+        nm -u "$out/vk_loader.o" "$out/gl_vulkan.o" > "$work/imports"
+        grep -w ps4kit_vk_get_instance_proc_addr "$work/imports"
+        if grep -Ew 'dlopen|dlsym|glfw[A-Za-z0-9_]+' "$work/imports"; then return 1; fi
+    fi
+    for obj in "${objects[@]}"; do
+        echo "Checking ${obj##*/}"
         readelf -h "$obj" | tee "$work/header"
         grep -Eq "Machine:.*$arch" "$work/header"
         grep -Eq 'Type:.*REL ' "$work/header"

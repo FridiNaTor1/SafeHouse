@@ -29,8 +29,9 @@
 #include "vk_shaders.h"
 #include "../switch/sly1/deko/texture_decode.h"   // (CaneDeko::DecodeBc: BC1 / BC3 blocks to RGBA8)
 
+#if !defined(CANE_PS4_VIDEOOUT)
 #include <GLFW/glfw3.h>
-
+#endif
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
@@ -6850,7 +6851,12 @@ bool CreateSwapchain(std::string* error)
     VkSurfaceCapabilitiesKHR caps;
     if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_phys, g_surface, &caps) != VK_SUCCESS) { if (error) *error = "surface capabilities"; return false; }
     int fbw = 0, fbh = 0;
+#if defined(CANE_PS4_VIDEOOUT)
+    fbw = int(g_outputWidth);
+    fbh = int(g_outputHeight);
+#else
     glfwGetFramebufferSize(g_window, &fbw, &fbh);
+#endif
     VkExtent2D extent = caps.currentExtent;
     if (extent.width == UINT32_MAX) extent = {uint32_t(std::max(fbw, 1)), uint32_t(std::max(fbh, 1))};
     uint32_t rotation = 0;
@@ -6984,7 +6990,9 @@ void PollSurface()
         VkHeadlessSurfaceCreateInfoEXT hi{VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT};
         if (create) r = create(g_instance, &hi, nullptr, &surface);
     }
+#if !defined(CANE_PS4_VIDEOOUT)
     else r = glfwCreateWindowSurface(g_instance, g_window, nullptr, &surface);
+#endif
     if (r != VK_SUCCESS || !surface)
     {
         std::printf("Vulkan: no surface for the window yet (%d): trying again\n", int(r));
@@ -7008,12 +7016,14 @@ void PollSurface()
 void ResizeWindowImage()
 {
     uint32_t w = g_outputWidth, h = g_outputHeight;
+#if !defined(CANE_PS4_VIDEOOUT)
     if (g_visible && g_window)
     {
         int fbw = 0, fbh = 0;
         glfwGetFramebufferSize(g_window, &fbw, &fbh);
         if (fbw > 0 && fbh > 0) { w = uint32_t(fbw); h = uint32_t(fbh); }
     }
+#endif
     if (g_windowImage && w == g_windowImage->width && h == g_windowImage->height) return;
     if (g_windowImage)
     {
@@ -7378,16 +7388,23 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     if (apiVersion < VK_API_VERSION_1_1 || FForcedFailure("oldloader")) return fail("the Vulkan loader is older than 1.1");
     g_window = window;
     g_visible = options.visible;
+#if defined(CANE_PS4_VIDEOOUT)
+    // VideoOut presents through VK_EXT_headless_surface. Offscreen sessions
+    // still avoid a swapchain, as on other platforms.
+    const bool fHeadlessWsi = g_visible;
+#else
     // (tests: SLY2N_VKHEADLESSWSI=1: the window, a hidden one too, gets its swapchain on VK_EXT_headless_surface, so the acquire /
     // copy / present path runs without anything on the screen)
     const bool fHeadlessWsi = std::getenv("SLY2N_VKHEADLESSWSI") && std::atoi(std::getenv("SLY2N_VKHEADLESSWSI")) != 0;
     if (fHeadlessWsi) g_visible = true;
+#endif
     g_headlessWsi = fHeadlessWsi;
     g_swapInterval = std::clamp(options.swapInterval, 0, 1);
     g_cachePath = options.pipelineCachePath;
     g_onFatal = options.onFatal;
     std::vector<const char*> extensions;
     if (fHeadlessWsi) extensions = {VK_KHR_SURFACE_EXTENSION_NAME, VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME};
+#if !defined(CANE_PS4_VIDEOOUT)
     else if (g_visible)
     {
         uint32_t n = 0;
@@ -7395,6 +7412,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         if (!glfwExtensions) return fail("the window system offers no Vulkan surface");
         extensions.assign(glfwExtensions, glfwExtensions + n);
     }
+#endif
     std::vector<const char*> layers;
     const bool fValidate = std::getenv("SLY2N_VKVALIDATE") && std::atoi(std::getenv("SLY2N_VKVALIDATE")) != 0;
     if (fValidate)
@@ -7441,8 +7459,9 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         VkHeadlessSurfaceCreateInfoEXT hi{VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT};
         if (!create || create(g_instance, &hi, nullptr, &g_surface) != VK_SUCCESS) return fail("no headless surface");
     }
+#if !defined(CANE_PS4_VIDEOOUT)
     else if (g_visible && glfwCreateWindowSurface(g_instance, window, nullptr, &g_surface) != VK_SUCCESS) return fail("no Vulkan surface for the window");
-
+#endif
     // The device: SLY2N_VKDEVICE (an index or part of the name), else the first discrete GPU, integrated, then the rest.
     uint32_t n = 0;
     vkEnumeratePhysicalDevices(g_instance, &n, nullptr);
@@ -8033,8 +8052,22 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     g_packetStates.resize(1);
     {
         int fbw = 0, fbh = 0;
+#if defined(CANE_PS4_VIDEOOUT)
+        // VideoOut uses a fixed native extent and has no GLFW window.
+        if (g_visible)
+        {
+            VkSurfaceCapabilitiesKHR caps{};
+            if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_phys, g_surface, &caps) != VK_SUCCESS ||
+                !caps.currentExtent.width || !caps.currentExtent.height ||
+                caps.currentExtent.width == UINT32_MAX || caps.currentExtent.height == UINT32_MAX)
+                return fail("no fixed VideoOut extent");
+            fbw = int(caps.currentExtent.width);
+            fbh = int(caps.currentExtent.height);
+        }
+#else
         if (window) glfwGetWindowSize(window, &fbw, &fbh);
         if (g_visible && window) glfwGetFramebufferSize(window, &fbw, &fbh);
+#endif
         g_outputWidth = uint32_t(std::max(fbw, 1));
         g_outputHeight = uint32_t(std::max(fbh, 1));
     }

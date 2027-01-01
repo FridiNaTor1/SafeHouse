@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   compile:
-    name: ${{ matrix.console }} / region mapping and compression
+    name: ${{ matrix.console }} / native port checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -28,6 +28,12 @@ jobs:
           sparse-checkout: |
             Sly3-Release
             Libraries/lz4
+            Libraries/include/vulkan
+            Libraries/include/vk_video
+            Libraries/include/glad
+            Libraries/include/KHR
+            platform/switch/sly1/deko
+            platform/vulkan
             scripts/playstation
       - name: Fetch public toolchain and compile SafeHouse sources
         env:

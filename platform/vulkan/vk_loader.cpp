@@ -4,7 +4,11 @@
 
 #include <cstdlib>
 
-#if defined(_WIN32)
+#if defined(CANE_PS4_VIDEOOUT)
+// PS4 Kit's VideoOut WSI wraps the statically linked RADV entry points.
+// Its public C interface returns the resolver as an opaque pointer.
+extern "C" void* ps4kit_vk_get_instance_proc_addr(void);
+#elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -35,12 +39,14 @@ PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
 #undef CANE_VK_DEFINE
 
 namespace {
+#if !defined(CANE_PS4_VIDEOOUT)
 #if defined(_WIN32)
 HMODULE g_library = nullptr;
 void* Symbol(const char* name) { return reinterpret_cast<void*>(GetProcAddress(g_library, name)); }
 #else
 void* g_library = nullptr;
 void* Symbol(const char* name) { return dlsym(g_library, name); }
+#endif
 #endif
 bool g_customDriver = false;   // (Android: a driver package loaded through libadrenotools, android/vulkan_driver.h)
 std::string g_customName;
@@ -127,6 +133,9 @@ void NoteStartFailed(const std::string& why)
 bool LoadLoader(std::string* error)
 {
     if (vkGetInstanceProcAddr) return true;
+#if defined(CANE_PS4_VIDEOOUT)
+    vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(ps4kit_vk_get_instance_proc_addr());
+#else
     // (tests: SLY2N_VKLOADER=<library> loads that library instead of the system's loader; a name that does not exist
     // is a machine without Vulkan)
     const char* szOverride = std::getenv("SLY2N_VKLOADER");
@@ -159,6 +168,7 @@ bool LoadLoader(std::string* error)
         return false;
     }
     vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(Symbol("vkGetInstanceProcAddr"));
+#endif
     if (!vkGetInstanceProcAddr)
     {
         if (error) *error = "the Vulkan loader has no vkGetInstanceProcAddr";
@@ -249,7 +259,9 @@ void UnloadLoader()
 {
     // (the loader stays mapped: GLFW may hold its own reference, and unloading drivers at exit gains nothing)
     vkGetInstanceProcAddr = nullptr;
+#if !defined(CANE_PS4_VIDEOOUT)
     g_library = nullptr;
+#endif
 }
 
 }  // namespace cane::vk
