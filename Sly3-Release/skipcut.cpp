@@ -76,15 +76,15 @@ bool FScptWaitsNow()
     return (director && (director->nMode == 1 || director->nMode == 2)) || g_frameJoy - s_skip.frameWait <= 2;
 }
 
-// (Sly 3: its scripts run in game/scptrun3.cpp, which marks no scenes yet: a binocucom talk (the player's binocucom
-// panel open, binoc3.h) is the skippable scene, one id per opening)
+// Sly uses the same frame for calls and manual recon. Only a call owns
+// a skip gesture. Otherwise touch zoom would become a Circle press.
 uint64_t IdBinocTalk3()
 {
     static uint64_t s_id = 0;
     static bool s_fOpen = false;
     bool fOpen = false;
     for (LO* plo : g_psw->mpcidaplo[S3CID(0x35)])
-        if (NBinocPanelState3(plo) >= 0) fOpen = true;
+        if (FBinocTalkOpen3(plo)) { fOpen = true; break; }
     if (fOpen && !s_fOpen) s_id = NewSkipCutScene();
     s_fOpen = fOpen;
     return fOpen ? s_id : 0;
