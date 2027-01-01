@@ -44,7 +44,8 @@ Ui::Ui()
         ImFontConfig config;
         config.FontDataOwnedByAtlas = false;
         config.OversampleH = 2;
-        io.Fonts->AddFontFromMemoryTTF(font.address, int(font.size), kFontPixels * kAtlasScale, &config);
+        static const ImWchar letters[] = {0x20, 0xFF, 0x2010, 0x2027, 0};   // (Latin, and the dashes, quotes and dots of longer texts)
+        io.Fonts->AddFontFromMemoryTTF(font.address, int(font.size), kFontPixels * kAtlasScale, &config, letters);
     }
     else
     {

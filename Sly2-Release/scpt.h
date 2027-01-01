@@ -30,6 +30,12 @@ void StopScpt(LO* pscpt);
 bool FScptRunning(LO* pscpt);
 // Native skip QoL: the oldest running, paused script whose scene is skippable (SceneSkipKind), or zero.
 uint64_t IdScptCutscene();
+// (co-op, coop.h) a running script's starter (the actor whose interaction started it); null when not running
+LO* PloScptStarter(const LO* pscpt);
+// (co-op) the starter of the running script that holds the scene id (IdScptCutscene); null when none does
+LO* PloScptSceneStarter(uint64_t id);
+// (co-op) the starter of a running script that holds the game paused (its scene's letterbox); null when none
+LO* PloScptPauseStarter();
 // (PC: a mod's cutscene rule) a script made never skippable (or started by one) is running: no skip now
 bool FScptNeverSkipRunning();
 // (native QoL, skipcut.h) a pausing script's scene class: SKIPK_*

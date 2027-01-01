@@ -37,7 +37,8 @@ def _psv(name, data):
     return bytes(header) + data
 
 
-def _card(name, data):
+def _card(name, data, damaged=False):
+    # damaged: a first save with a broken chain, which the good one stands behind.
     # Standard 8 MiB geometry. FAT links are relative to the allocation area.
     card = bytearray(8192 * 1024)
     pack_into("<28s12s4H6I", card, 0, b"Sony PS2 Memory Card Format ", b"1.2.0.0",
@@ -58,10 +59,15 @@ def _card(name, data):
     # Cross a FAT page boundary and ensure a linear read misses the footer.
     count = (len(data) + 1023) // 1024
     slots = [4, *range(300, 300 + count - 1)]
-    chain([0, 1], _entry(".", 3) + _entry("..") + _entry(name, 3, 2))
+    chain([0, 1], _entry(".", 3) + _entry("..") + _entry(name, 4 if damaged else 3, 2))
+    first = [*range(600, 600 + count)]
     chain([2, 3], _entry(".", parent_index=2) + _entry("..") +
-          _entry("save1", len(data), slots[0], file=True))
+          (_entry("save1", len(data), first[0], file=True) if damaged else b"") +
+          _entry("save2" if damaged else "save1", len(data), slots[0], file=True))
     chain(slots, data)
+    if damaged:
+        chain(first, data)
+        pack_into("<I", card, 9 * 1024 + 4 * first[2], 0x80000000 | slots[3])
     return card
 
 
@@ -83,7 +89,7 @@ def generate(directory, game=2) -> dict[str, Path]:
         "ps2": root / "Mcd001.ps2", "ps2_no_spare": root / "bare.ps2",
         "card": root / "VMC0.card", "zip": root / "exports.zip",
         "cycle": root / "cycle.ps2", "bad_fat": root / "bad-fat.ps2",
-        "traversal": root / "traversal.zip", "bad_crc": root / "bad-crc.zip",
+        "beside": root / "beside.ps2", "traversal": root / "traversal.zip", "bad_crc": root / "bad-crc.zip",
     }
     paths["raw"].write_bytes(data)
     paths["psu"].write_bytes(_psu(name, data))
@@ -91,6 +97,7 @@ def generate(directory, game=2) -> dict[str, Path]:
     card = _card(name, data)
     paths["ps2_no_spare"].write_bytes(card)
     paths["card"].write_bytes(card)
+    paths["beside"].write_bytes(_card(name, data, damaged=True))
     (folder / "_pcsx2_superblock").write_bytes(card[:512])
     with paths["ps2"].open("xb") as image:
         for i in range(0, len(card), 512):

@@ -33,6 +33,8 @@ extern bool g_fSkipCutFast;
 
 // a cutscene now (the game's own state; nothing of the skip's)
 bool FCutsceneActive();
+// The running scene's id (0: none; FCutsceneActive), for co-op's scene owner (coop.cpp)
+uint64_t IdCutsceneNow();
 // a script waited for a button within the last steps (the scene needs the pad: pcinput.cpp's touch layout)
 bool FSkipCutWaitsForButton();
 // Native QoL identity for each new authored scene. Never reused across world loads.

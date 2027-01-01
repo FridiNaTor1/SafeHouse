@@ -6,6 +6,7 @@
   "script": "latin"
  },
  "strings": {
+  "Code": "Kode",
   "Review mod permissions in SlyForge.": "Se gjennom moddens tillatelser i SlyForge.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "Modden, tillatelsene og tidligere versjoner fjernes for alle regioner. Lagrede spill og innstillinger beholdes.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "Modden flyttes til Mods/Removed for alle regioner. Lagrede spill og innstillinger beholdes.",
@@ -150,7 +151,6 @@
   "Choose a language": "Velg et språk",
   "Choose a language above, or make a new one.": "Velg et språk ovenfor, eller lag et nytt.",
   "Choose a string in the list. Ctrl+Up / Ctrl+Down move through the list, Ctrl+S saves.": "Velg en streng i listen. Ctrl+Up / Ctrl+Down flytter gjennom listen, Ctrl+S lagrer.",
-  "Code": "Kode",
   "Codes": "Koder",
   "Copy the reference": "Kopier referansen",
   "Differs from the languages folder's: saved as a change.": "Avviker fra språkmappens: lagret som en endring.",
@@ -223,7 +223,6 @@
   "Name": "Navn",
   "New language": "Nytt språk",
   "New language...": "Nytt språk...",
-  "Next": "Neste",
   "No problems found.": "Fant ingen problemer.",
   "Not in any level of this installation.": "Ikke i noe brett i denne installasjonen.",
   "Open the language's folder": "Åpne språkets mappe",

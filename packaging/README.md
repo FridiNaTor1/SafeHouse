@@ -108,4 +108,7 @@ beside this file.
 Turn on **Save logs** in **Settings > Advanced**, reproduce the problem, then open **Log folder** there and attach
 `launcher.log` to your report.
 
+If the launcher's window stays empty, attach `startup.log` from the same folder; it is always written. On Windows the
+folder is `%LOCALAPPDATA%\SafeHouse\logs`, or `data\logs` in a portable copy.
+
 Licences of the included libraries are in `THIRD_PARTY_NOTICES.md` and the `licenses` folder.

@@ -41,7 +41,6 @@ struct JOBRIDE3 : AIJOB
     float tSt = 0;                // +0x34
     LO* ploRider = nullptr;       // +0x38 the rider (a PO: its +0x130 the player index)
     uint32_t u164 = 0;            // +0x3C the guard's +0x164 at the start
-    int waypointTask = -1;        // last leg announced since mounting
     // (native) the feet / heading the update wants after the move's steering (SteerRide3)
     bool fSteer = false;
     bool fHeading = false;

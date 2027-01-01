@@ -1,6 +1,7 @@
 #include <cstring>
 #include "envonce.h"
 #include "worldglobals.h"
+#include "coop.h"
 #include "update.h"
 #include "debugmenu.h"
 #include "debugvis.h"
@@ -873,7 +874,13 @@ void UpdateSw(SW* psw)
             const UPDENT& e = psw->aupd[psw->iupdCur];
             if (!(e.grf & GRFUPD_Update) || !e.plo) continue;
             if (FDebugSkipUpdate(psw, e.plo)) continue;   // (debugmenu.h: the noclip's player, placed by the menu)
-            if (PFNUPDATE pfn = PfnUpdateForClass(e.plo->pcls)) pfn(e.plo);  // vt slot 16
+            if (PFNUPDATE pfn = PfnUpdateForClass(e.plo->pcls))   // vt slot 16
+            {
+                // (co-op, coop.h: an extra player's object in its player's context: its pad, camera, current player)
+                // (a guard after another player: in that player's context, so it chases, aims at and faces that one)
+                if (const int iplayer = coop::FOn() ? coop::IPlayerOfUpdate(e.plo) : 0; iplayer > 0) { coop::Scope scope(iplayer); pfn(e.plo); }
+                else pfn(e.plo);
+            }
             else if (s_fUpdMiss)
             {
                 // (debug: the classes whose update (vt slot 16) is not native, once each)

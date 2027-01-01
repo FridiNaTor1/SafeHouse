@@ -5,6 +5,7 @@
 #include "sw.h"
 #include "transition.h"
 #include "task.h"
+#include "trophies.h"
 
 #include <algorithm>
 #include <cctype>
@@ -164,7 +165,13 @@ bool FSetEntry(const PENT* pe, int n, const CRef& ref)
     const std::size_t ib = pe->ib;
     switch (pe->kind)
     {
-    case 0: case 1: case 2: case 9: case 10: Wr<int32_t>(ib + 4u * n, ref.RefCoerceS32().m_n); return true;
+    case 0: case 1: case 2: case 9: case 10:
+    {
+        const int32_t nNew = ref.RefCoerceS32().m_n;
+        if (Rd<int32_t>(ib + 4u * n) != nNew) TrophiesChanged();
+        Wr<int32_t>(ib + 4u * n, nNew);
+        return true;
+    }
     case 3: Wr<float>(ib + 4u * n, ref.m_tagk == TAGK_F32 ? ref.m_g : static_cast<float>(ref.m_n)); return true;
     case 4:
     {
@@ -172,10 +179,15 @@ bool FSetEntry(const PENT* pe, int n, const CRef& ref)
         if (pe->fIndexed)
         {
             uint8_t b = Rd<uint8_t>(ib + n / 8);
+            if (((b >> (n % 8)) & 1) != int(f)) TrophiesChanged();
             b = f ? (b | (1u << (n % 8))) : (b & ~(1u << (n % 8)));
             Wr<uint8_t>(ib + n / 8, b);
         }
-        else Wr<uint8_t>(ib, f ? 1 : 0);
+        else
+        {
+            if ((Rd<uint8_t>(ib) != 0) != f) TrophiesChanged();
+            Wr<uint8_t>(ib, f ? 1 : 0);
+        }
         return true;
     }
     case 5:
@@ -232,6 +244,15 @@ bool FSetProgress(const std::vector<std::string>& apath, const CRef& ref)
     int n = 0;
     if (!FFindEntry(apath, &pe, &n) || pe->kind == -1) return false;
     return FSetEntry(pe, n, ref);
+}
+
+int CProgressBits(const std::vector<int16_t>& akey, int cbit)
+{
+    const PENT* pe = nullptr;
+    int n = 0, c = 0;
+    if (!FFindEntryKey(AkeyFromS16(akey), &pe, &n) || pe->kind != 4 || !pe->fIndexed) return 0;
+    for (int i = 0; i < cbit; ++i) c += (Rd<uint8_t>(pe->ib + static_cast<std::size_t>(i / 8)) >> (i % 8)) & 1;
+    return c;
 }
 
 bool FSetProgressKey(const std::vector<int16_t>& akey, const CRef& ref)

@@ -65,6 +65,7 @@ struct Sly2GameOptions {
     // (Sly 3 only, sly3_settings.h) the original's Camera Options per camera kind (the save's flags joyLeft
     // mpcamprefkfReverseHorizontal / Vertical [kind]): [kind][0] Left/Right, [kind][1] Up/Down reversed
     int camReverse[8][2] = {};
+    int tunnelStick = 0;   // (Sly 3 only) the dive tunnel at Kaine Island: the left stick swims, the right one aims
     // (Sly 3 only, sly3_settings.h [Graphics] 3D Mode) the original's red / cyan 3-D (anaglyph) mode offered: on, the 3-D
     // question is asked and the job chooser offers its "... in 3-D" start (Sly3-Release gauge3.h FAsk3d3); off (the
     // default), never asked (answered No) and not offered
@@ -137,6 +138,10 @@ struct Sly1Options {
     // kSly1RhythmPads' order; kKeyUnknown: none)
     std::array<int, kSly1RhythmKeyCount> rhythmKeys{ kSly1DefaultRhythmKeys[0], kSly1DefaultRhythmKeys[1],
                                                      kSly1DefaultRhythmKeys[2], kSly1DefaultRhythmKeys[3] };
+    // [Keyboard] / [Controller] Skip Cutscene: the cutscene / conversation skip's own key (or mouse button) and controller
+    // button (system_settings.h kSly1DefaultSkipKey / kSly1DefaultSkipPad; kKeyUnknown: none)
+    int skipKey = kSly1DefaultSkipKey;
+    int skipPad = kSly1DefaultSkipPad;
     std::string audioDeviceId;        // the old [Audio] Output Device ID (Windows: an endpoint's id) until the game turns
                                       // it into Output Device (game.outputDevice, by name; sly1_settings.h sly1Upgrade)
 };
@@ -149,6 +154,7 @@ struct Sly2Settings {
     Sly2UpscaleOptions upscale;
     int outlineThickness = 100;   // [Graphics] Outline Thickness (%)
     int hudPlacement = HudPlacement_4_3;   // [Display] HUD Placement (Sly2HudPlacement)
+    int trophyMessages = 1;                // [Display] Trophy Messages (Sly 1, 2 and 3: ape-common/trophies/sly_trophies.h)
     // the save-kept options still to be taken from the newest save (migration; the schema's key names)
     std::vector<std::string> pendingSaveOptions;
     // keys and sections this build does not know, written back as they are
@@ -393,6 +399,9 @@ inline const std::vector<Sly2Key>& sly2Schema() {
                           if (f == "match" || f == "screen" || f == "fit" || f == "fittoscreen") return s.hudPlacement = HudPlacement_Match, true;
                           return false;
                       } });
+        k.push_back({ "Display", "Trophy Messages", "On or Off: a small message on the screen when a trophy is earned (it has no sound)",
+                      [](const Sly2Settings& s) { return std::string(s.trophyMessages ? "On" : "Off"); },
+                      [](Sly2Settings& s, const std::string& v) { return names::parseBool(v, s.trophyMessages); } });
         // [Display] Upscaling (Sly2UpscaleOptions)
         k.push_back({ "Display", "Upscaling", "On or Off: the 3D scene drawn smaller and scaled up to the window (FSR 1)",
                       [](const Sly2Settings& s) { return std::string(s.upscale.enabled ? "On" : "Off"); },

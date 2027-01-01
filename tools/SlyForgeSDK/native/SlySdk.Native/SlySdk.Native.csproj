@@ -20,7 +20,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.26.0" />
     <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
     <PackageReference Include="HelixToolkit.Wpf" Version="3.1.2" />
     <PackageReference Include="MoonSharp" Version="2.0.0" />
@@ -62,7 +61,7 @@
     <Content Include="../../docs/SlyForge-Design-Kit/assets/textures/*.png" Link="Assets/Textures/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" Condition="'$(IncludeSlyForgeAuthoringSamples)' != 'false'" />
     <Content Include="../../src/help/*.md" Link="Assets/Help/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <!-- The assistant reads only the build's manuals. Keep both languages in the main assembly. -->
+    <!-- A connected app (MCP) reads only the build's manuals. Keep both languages in the main assembly. -->
     <EmbeddedResource Include="../../src/help/*.md" WithCulture="false" LogicalName="SlyForge.Knowledge.help.%(Filename).md" />
     <EmbeddedResource Include="../../../../downloads/slyforge-sdk/guide/*.md;../../docs/*.md" WithCulture="false" LogicalName="SlyForge.Knowledge.sdk.%(Filename).md" />
     <Content Include="../../../../downloads/slyforge-sdk/samples/sdk/Levels.md" Link="Samples/sdk/Levels.md"

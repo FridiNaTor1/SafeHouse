@@ -66,7 +66,7 @@ enum PTX : int
     PTX_AdvancedBindings, PTX_ActionBindings, PTX_ActionKeyboard, PTX_ActionController,
     PTX_ResetAdvancedBindings, PTX_CaptureAction,
     // the Remap page (remappage.h): its entry, title, column heads, last rows, hints and capture lines
-    PTX_RemapPage, PTX_RemapTitle, PTX_RemapAction, PTX_RemapKeyboard, PTX_RemapController, PTX_RemapReset,
+    PTX_Trophies, PTX_RemapPage, PTX_RemapTitle, PTX_RemapAction, PTX_RemapKeyboard, PTX_RemapController, PTX_RemapReset,
     PTX_RemapBack, PTX_RemapChange, PTX_RemapClear, PTX_RemapPressKey, PTX_RemapPressButton, PTX_RemapFixed,
     // (VR, vr.h) the pause menu's VR Settings page (shown with a headset only)
     PTX_VrSettings, PTX_VrMode, PTX_VrImmersive, PTX_VrFlatScreen, PTX_VrFirstPerson, PTX_VrVignette, PTX_VrLow, PTX_VrMedium, PTX_VrHigh,
@@ -101,6 +101,9 @@ enum PTX : int
     PTX_LangReloadQuestion, PTX_LangReloadNow, PTX_LangReloadLater,
     // (display.h hudPlacement) the display options' HUD Placement (4:3 / 16:9 / 16:10 / Match Screen)
     PTX_HudPlacement, PTX_MatchScreen,
+    // (ShadowNet, cloudsave.cpp / speedrun.cpp) the data access pages' Upload to Cloud / Cross-Saves and their card
+    // messages; speedrunner mode's status lines
+    PTX_CloudUpload, PTX_CrossSaves, PTX_CloudWait, PTX_CloudReplace, PTX_CloudUploadAsk, PTX_CloudUploaded, PTX_CloudSave, PTX_CloudNoSave, PTX_CloudDownloadAsk, PTX_CloudSlotsFull, PTX_CloudDownloaded, PTX_CloudSignIn, PTX_CloudVerify, PTX_CloudOfficial, PTX_CloudNetwork, PTX_CloudFailed, PTX_CloudUnreadable, PTX_CloudWriteFailed, PTX_SpeedrunSending, PTX_SpeedrunSent, PTX_SpeedrunBest, PTX_SpeedrunDebug, PTX_SpeedrunMods, PTX_SpeedrunCheats, PTX_SpeedrunNotSent,
     PTX_Max
 };
 

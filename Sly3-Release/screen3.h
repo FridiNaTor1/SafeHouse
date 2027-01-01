@@ -58,6 +58,10 @@ void SetScriptString3(int id, std::function<std::string()> fn);
 // The Sly 3 strings of StrScreenScript (screenrt.cpp): *pf true when id is one of Sly 3's table (its string, "" when
 // not ported yet), false for an id the table does not have.
 std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf);
+// The text id (the disc's) behind one of them, for the buttons it names (promptglyph.h PROMPTTEXTGLYPHS): the argument
+// i, the dialog's line, the prompt, the Job Failed line, the item of the gadget page / ThiefNet, the Job Help's texts;
+// -1: a string put together otherwise.
+int IdScreenScriptText3(int id, const int* aarg);
 // A world's text by id (UTF-8)
 std::string StrText3(const SW* psw, int id);
 

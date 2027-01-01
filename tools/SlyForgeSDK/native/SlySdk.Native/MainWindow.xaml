@@ -206,7 +206,7 @@
                 <MenuItem x:Name="LevelPanelsMenu" Click="ToggleLevelPanels" Visibility="Collapsed"/>
             </MenuItem>
             <MenuItem Header="_Tools">
-                <MenuItem x:Name="AssistantMenu" Header="AI-assistent…" Click="OpenAssistant"/>
+                <MenuItem x:Name="AssistantMenu" Header="AI koppelen (MCP)…" Click="OpenAssistant"/>
                 <MenuItem x:Name="FindToolsMenu" Tag="commands" Click="Command" InputGestureText="Ctrl+K"/>
                 <MenuItem Header="Game API…" Click="OpenGameApi"/>
                 <Separator/>

@@ -39,7 +39,7 @@ shot game-sly2-vr-steamvr xbox --game sly2 --installed-fixture --sly2-installed-
 # Quit (the rail's last entry on the desktops) while a game runs: the confirmation
 shot quit-confirm xbox --game sly1 --installed-fixture --screen quit-confirm
 shot game-sly2-installing xbox --game sly2 --screen progress-page
-for g in sly3 sly4 hackpack; do
+for g in sly3 hackpack; do
     shot "game-$g" xbox --game "$g" --installed-fixture
 done
 # Install pages and progress.
@@ -48,6 +48,10 @@ shot install-sly1-installed xbox --game sly1 --screen install --installed-fixtur
 shot install-sly2 xbox --game sly2 --screen install --installed-fixture
 shot install-progress-sly1 xbox --game sly1 --screen install-progress
 shot install-progress-sly2 xbox --game sly2 --screen install-progress --installed-fixture
+# ShadowNet (ui/shadownet_page.h fixtures: fake account, saves and boards; no network).
+for s in signin register account password delete saves upload download boards boards-offline trophies trophies-sly3 trophies-local; do
+    shot "shadownet-$s" xbox --screen "shadownet:$s"
+done
 # Settings and About.
 for c in display graphics audio controls interface launcher advanced; do
     shot "settings-$c" xbox --screen "settings:$c" --installed-fixture

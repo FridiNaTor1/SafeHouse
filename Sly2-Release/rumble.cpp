@@ -51,6 +51,8 @@ std::vector<std::pair<int, std::pair<int, int>>>* s_pawrite = nullptr;
 
 // the platform side
 int s_jid = -1;
+int s_instance = -1;   // (co-op: the very pad among same-model ones, SDL's instance id; -1 the first with s_jid's GUID)
+int s_instanceP1 = -1; // (co-op: player 1's, SetRumblePadInstance)
 bool s_fWindow = false;
 #ifdef CANE_SDL_RUMBLE
 cane::rumble::SdlRumble s_sdl;
@@ -93,7 +95,8 @@ void SendMotors(uint8_t bSmall, uint8_t bBig)
 #endif
     if (!s_sdl.ready()) return;   // (started by SetRumblePad at the first windowed frame)
     if (!g_fControllerVibration) bSmall = bBig = 0;
-    s_sdl.set(glfwGetJoystickGUID(s_jid), cane::rumble::MotorsFromDualShock(bSmall, bBig), glfwGetTime());
+    s_sdl.set(glfwGetJoystickGUID(s_jid), cane::rumble::MotorsFromDualShock(bSmall, bBig), glfwGetTime(), cane::rumble::kHoldMs,
+              s_instance >= 0 ? s_instance : s_instanceP1);
 #else
     (void)bSmall;
     (void)bBig;
@@ -381,4 +384,30 @@ int RumbleSelfTestCommand()
     g_frameJoy = frameSaved;
     std::printf("rumble selftest: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
+}
+
+// (co-op, coop.h) another player's rumble on its own pad: its scheduler's step with the motors written to that pad
+void UpdateRumbleOnPad(RUMBLE* prumble, int jid, int instance)
+{
+    const int jidKeep = s_jid, instanceKeep = s_instance;
+    s_jid = jid;
+    s_instance = instance;
+    UpdateRumble(prumble);
+    s_jid = jidKeep;
+    s_instance = instanceKeep;
+}
+
+void SetRumblePadInstance(int instance) { s_instanceP1 = instance; }
+
+int RumblePadInstanceIfShared(int jid)
+{
+#if defined(CANE_SDL_RUMBLE) && !defined(__SWITCH__)
+    if (jid < 0 || !s_sdl.ready()) return -1;
+    const char* guid = glfwGetJoystickGUID(jid);
+    if (!guid) return -1;
+    return s_sdl.pressedInstance(guid, glfwGetTime());
+#else
+    (void)jid;
+    return -1;
+#endif
 }

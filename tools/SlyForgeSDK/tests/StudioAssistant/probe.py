@@ -1,5 +1,5 @@
 """Offline assertions for the actual WinExe and/or standalone .NET test fixture.
-Python 3.11+. Does not build anything or interact with Claude/Codex.
+Python 3.11+. Does not build anything or start an AI app.
 """
 import argparse
 import json
@@ -14,7 +14,7 @@ LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 VERSION = "2026-07-28"
 MOCK = "Offline-Client\n\u202eunknown"
 DEAD = "2147483647-" + "0" * 32
-NAMES = ["get_context", "plan_changes", "proposal_status", "search_sdk", "read_sdk", "list_editors", "list_controls", "get_logic", "get_level_budget", "get_rig", "validate_plan", "propose_steps", "get_activity"]
+NAMES = ["get_context", "plan_changes", "proposal_status", "search_sdk", "read_sdk", "search_assets", "list_editors", "list_controls", "get_logic", "get_level_budget", "get_rig", "validate_plan", "propose_steps", "get_activity"]
 
 
 def meta(version=VERSION):
@@ -176,6 +176,7 @@ def config(cfg, exe):
     server = json.loads(cfg["DesktopJson"])["mcpServers"]["slyforge"]
     assert server == tomllib.loads(cfg["CodexToml"])["mcp_servers"]["slyforge"]
     assert Path(server["command"]).samefile(exe) and server["args"] == ["--studio-mcp", endpoint]
+    assert cfg["CommandLine"] == f'"{server["command"]}" --studio-mcp {endpoint}'
     def unquote(key, prefix):
         command = cfg[key]
         assert command.startswith(prefix + "'") and command.endswith("'")

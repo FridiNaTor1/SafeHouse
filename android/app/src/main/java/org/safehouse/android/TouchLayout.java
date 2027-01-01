@@ -16,12 +16,16 @@ final class TouchLayout {
         // The game draws and reads its own touch controls (Bentley's Hackpack, Bentley-Release/game/touch.cpp): this
         // overlay shows nothing and lets every touch through to the game's surface.
         CONTEXT_NATIVE = 3,
-        CONTEXT_CODE_PANEL = 4, CONTEXT_SAFE_DIAL = 5;
+        CONTEXT_CODE_PANEL = 4, CONTEXT_SAFE_DIAL = 5,
+        // A full page (the Trophies page): the menus' buttons; a finger that lands on none of them is the page's own.
+        CONTEXT_PAGE = 6;
     // Elements. FACE and DPAD are four-button clusters.
     static final int STICK = 0, CAMERA = 1, FACE = 2, DPAD = 3, L1 = 4, L2 = 5, R1 = 6, R2 = 7,
         SELECT = 8, START_KEY = 9, CHAT = 10, EDIT = 11, L3 = 12, R3 = 13,
         // The whole screen during a scene: holding it holds the skip button (circle).
-        HOLD = 14, ELEMENTS = 15;
+        HOLD = 14,
+        // The finger on the page (CONTEXT_PAGE).
+        PAGE = 15, ELEMENTS = 16;
     // Groups the player can move. The D-pad shares the stick's place: menus
     // show the D-pad, gameplay the stick.
     static final int G_STICK = 0, G_FACE = 1, G_LEFT = 2, G_RIGHT = 3, G_CENTER = 4, GROUPS = 5;
@@ -67,7 +71,7 @@ final class TouchLayout {
     int context() { return context; }
     /** Changes the visible set; fingers on elements that disappear are released. */
     void setContext(int value) {
-        if (value < CONTEXT_GAMEPLAY || value > CONTEXT_SAFE_DIAL) value = CONTEXT_GAMEPLAY;
+        if (value < CONTEXT_GAMEPLAY || value > CONTEXT_PAGE) value = CONTEXT_GAMEPLAY;
         if (value == context) return;
         // Never carry a held skip, pan, turn or confirm into the next control surface.
         if (isLock() || value == CONTEXT_CODE_PANEL || value == CONTEXT_SAFE_DIAL) cancelAll();
@@ -77,12 +81,13 @@ final class TouchLayout {
     }
     boolean visible(int element) {
         // SafeHouse is single-player: ThiefRush's chat key (CHAT) is never shown or pressed.
-        if (element == CHAT || element == HOLD) return false;
+        if (element == CHAT || element == HOLD || element == PAGE) return false;
         switch (context) {
         case CONTEXT_CODE_PANEL:
         case CONTEXT_SAFE_DIAL:
             return element == DPAD || element == FACE || element == START_KEY;
         case CONTEXT_MENU:
+        case CONTEXT_PAGE:
             return element != STICK && element != CAMERA && element != L3 && element != R3;
         case CONTEXT_CINEMATIC:
             return false; // a scene: nothing covers the picture
@@ -97,7 +102,9 @@ final class TouchLayout {
     // The stick also works invisibly around the menu D-pad for analog menus.
     private boolean usable(int element) {
         if (element == HOLD) return context == CONTEXT_CINEMATIC;
-        if (element == STICK) return !isLock() && context != CONTEXT_CINEMATIC && context != CONTEXT_NATIVE;
+        if (element == PAGE) return context == CONTEXT_PAGE;
+        if (element == STICK)
+            return !isLock() && context != CONTEXT_CINEMATIC && context != CONTEXT_NATIVE && context != CONTEXT_PAGE;
         return visible(element);
     }
 
@@ -285,6 +292,7 @@ final class TouchLayout {
         if (usable(DPAD) && insideCircle(px, py, x[DPAD], y[DPAD], (dpadArm + dpadHalf) * SLOP)) return DPAD;
         for (int element = L1; element <= EDIT; ++element)
             if (usable(element) && insidePill(element, px, py)) return element;
+        if (usable(PAGE)) return held(PAGE) ? NO_TARGET : PAGE;   // (one finger moves it)
         // Everything else: left half steers, right half turns the camera.
         if (px < width * .5f) return usable(STICK) ? STICK : NO_TARGET;
         return usable(CAMERA) ? CAMERA : NO_TARGET;

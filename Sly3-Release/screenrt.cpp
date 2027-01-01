@@ -973,8 +973,31 @@ void DrawAlternateControllerGuide(const CScreenPlayer& player, const FONTBRX* ic
 }
 }  // namespace
 
+namespace
+{
+bool s_fKeepBoxes = false;
+std::vector<std::pair<glm::vec2, glm::vec2>> s_abox;   // (KeepHudBoxes)
+void KeepBox(const CHud::MARK& mark)
+{
+    glm::vec2 lo, hi;
+    if (s_fKeepBoxes && g_hud.FBoundsSince(mark, lo, hi)) s_abox.emplace_back(lo, hi);
+}
+}  // namespace
+void KeepHudBoxes(bool fKeep)
+{
+    s_fKeepBoxes = fKeep;
+    if (!fKeep) s_abox.clear();
+}
+bool FHudBoxIn(glm::vec2 lo, glm::vec2 hi)
+{
+    return std::any_of(s_abox.begin(), s_abox.end(), [&](const auto& b) {
+        return b.first.x < hi.x && b.second.x > lo.x && b.first.y < hi.y && b.second.y > lo.y;
+    });
+}
+
 void DrawScreenObjs(SW* psw)
 {
+    s_abox.clear();
     if (!psw) return;
     std::vector<std::shared_ptr<SCREENOBJ>> aso;
     for (LO* plo : AploOfClass(psw, S3CID(0x7E)))
@@ -1117,6 +1140,7 @@ void DrawScreenObjs(SW* psw)
                 g_hud.ShiftSince(mark, delta);
             }
         }
+        KeepBox(mark);
         if (plo == lastRim && owner)
         {
             if (s_fDbg)
@@ -1238,6 +1262,8 @@ bool FCounterText3(const LO* plo, int i, std::string* pstr)
     *pstr = it->second[size_t(i)];
     return true;
 }
+
+int IdScreenScriptText(int id) { return IdScreenScriptText3(id, s_psrtDrawing ? s_psrtDrawing->aarg : nullptr); }
 
 std::string StrScreenScript(int id)
 {

@@ -6,6 +6,7 @@
   "script": "latin"
  },
  "strings": {
+  "Code": "Code",
   "Review mod permissions in SlyForge.": "Vérifiez les autorisations du mod dans SlyForge.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "Le mod, ses autorisations et ses versions précédentes seront retirés pour toutes les régions. Les sauvegardes et réglages seront conservés.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "Le mod sera déplacé dans Mods/Removed pour toutes les régions. Les sauvegardes et réglages seront conservés.",
@@ -150,7 +151,6 @@
   "Choose a language": "Choisissez une langue",
   "Choose a language above, or make a new one.": "Choisissez une langue ci-dessus, ou créez-en une nouvelle.",
   "Choose a string in the list. Ctrl+Up / Ctrl+Down move through the list, Ctrl+S saves.": "Choisissez un texte dans la liste. Ctrl+Up / Ctrl+Down parcourent la liste, Ctrl+S enregistre.",
-  "Code": "Code",
   "Codes": "Codes",
   "Copy the reference": "Copier la référence",
   "Differs from the languages folder's: saved as a change.": "Diffère de celui du dossier des langues : enregistré comme modification.",
@@ -223,7 +223,6 @@
   "Name": "Nom",
   "New language": "Nouvelle langue",
   "New language...": "Nouvelle langue...",
-  "Next": "Suivant",
   "No problems found.": "Aucun problème trouvé.",
   "Not in any level of this installation.": "Dans aucun niveau de cette installation.",
   "Open the language's folder": "Ouvrir le dossier de la langue",

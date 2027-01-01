@@ -15,6 +15,19 @@
 
 namespace cane::ui {
 
+// A lifted finger is nowhere: without this the pointer stays where the last tap was, and the tooltip and the hover
+// colour of what lies there come up and stay. After the backend's NewFrame, before ImGui::NewFrame (the backend gives
+// the last position again every frame).
+inline void liftFinger() {
+    ImGuiContext& g = *GImGui;
+    if (g.IO.MouseSource != ImGuiMouseSource_TouchScreen) return;
+    bool down = g.IO.MouseDown[0];
+    for (const ImGuiInputEvent& e : g.InputEventsQueue)
+        if (e.Type == ImGuiInputEventType_MouseButton && e.MouseButton.Button == 0) down = down || e.MouseButton.Down;
+    // (a press or its release still to be handled belongs to its place)
+    if (!down) g.IO.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+}
+
 class TouchScroll {
 public:
     // Once per frame, after the windows are submitted and before ImGui::Render().

@@ -96,9 +96,9 @@ inline std::string strTimeIndicator(float r, bool fFrozen) {
 struct Note {
     std::string text;
     float t = 0.0f;
-    void show(const std::string& s, const char* prefix = "debug keys") {
+    void show(const std::string& s, const char* prefix = "debug keys", float seconds = 1.3f) {
         text = s;
-        t = 1.3f;
+        t = seconds;
         std::printf("%s: %s\n", prefix, s.c_str());
         std::fflush(stdout);
     }

@@ -418,6 +418,7 @@ bool FBentleyCanDo(BENTLEY* p, int n)
 void FireBentleyDart(BENTLEY* p, uint32_t grf)
 {
     ALO* palo = p->palo;
+    if (FOutfitWorn3(palo)) return;   // (orig3 0x13EB84: none while his +0x1108 has an outfit on, 0x173428; the press is spent)
     const glm::vec3 a = ConvertCmScreenToWorld(&g_cm, glm::vec3(0.0f, 0.0f, 10.0f));      // D_002BC970
     const glm::vec3 b = ConvertCmScreenToWorld(&g_cm, glm::vec3(0.0f, 0.0f, 40000.0f));   // D_002BC980
     // +0x16D8 the dart kind: EOPID 774 (a field, grf 0x92) that the jobs' scripts set, e.g. 1 for Ep3's red noise darts

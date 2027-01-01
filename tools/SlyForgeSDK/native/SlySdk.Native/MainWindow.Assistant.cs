@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 namespace SlySdk.Native;
 
-// Only instructions + payload are sent when the creator explicitly asks. The plan
+// Only instructions + payload are given, and only to an app the creator approved. The plan
 // keeps its local checkpoint and draft outside the wire protocol.
 internal sealed record StudioAiRequest(string Revision, string Instructions, string Context,
     Func<string, StudioAiPlan> Preview, string? Walkthrough, string ExamplePrompt, Action CheckCurrent, StudioControlMap? Controls=null);
@@ -43,7 +43,6 @@ public partial class MainWindow
         {
             if (assistant.WindowState == WindowState.Minimized) assistant.WindowState = WindowState.Normal;
             assistant.Activate();
-            assistant.FocusComposer();
         }
     }
 

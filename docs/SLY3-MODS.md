@@ -1,6 +1,6 @@
 # Install Sly 3 mods
 
-Get [SafeHouse for Windows x64 with SlyForge support](../downloads/slyforge-sdk/README.md#downloads) or check the [upstream builds for other platforms](https://github.com/FridiNaTor1/SafeHouse/releases/latest). Open **SafeHouse** and install Sly 3 from your own disc image. On Windows the installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
+Get SafeHouse from the [Releases page](https://github.com/FridiNaTor1/SafeHouse/releases/latest). Open **SafeHouse** and install Sly 3 from your own disc image. On Windows the installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
 
 | Kind of mod | Runs on |
 | --- | --- |

@@ -4,6 +4,7 @@
 // scene, material loads, animation steps or temporary edits to the live actor.
 #include "alo.h"
 #include "bone.h"
+#include "game/sly3.h"
 #include "glob.h"
 #include "hud.h"
 #include "worldaccess.h"
@@ -19,6 +20,7 @@ class Preview {
     const LO* key = nullptr;
     glm::vec3 centre{};
     float radius = 0.0f;
+    bool body = false;   // a character: only its solid groups (rp 4), without glows, shadows and shields
     static constexpr size_t limit = 3 * 14000;
 
     static bool valid(const glm::vec3& p) {
@@ -34,7 +36,7 @@ class Preview {
             std::vector<Point> vertices;
             for (size_t i = 0; i < groups.size() && points.size() < limit; ++i) {
                 const auto& g = groups[i];
-                if (!FAloGlobShown(a, g.n0, !(g.grfGroup & 0x800))) continue;
+                if (!FAloGlobShown(a, g.n0, !(g.grfGroup & 0x800)) || (body && g.rp != 4)) continue;
                 const size_t j = g.iglobTemplate < 0 ? i : size_t(g.iglobTemplate);
                 if (j >= groups.size()) continue;
                 const auto& shape = groups[j];
@@ -74,7 +76,10 @@ class Preview {
         }
         for (auto* child : a->aploChild) {
             if (budget <= 0 || points.size() >= limit) break;
-            if (child && child->paloParent == a) collect(dynamic_cast<ALO*>(child), local, depth+1, budget);
+            // (a part the world has taken out: the effects, map markers and spare
+            // equipment every character owns and shows only at their moment)
+            if (child && child->paloParent == a && !child->fRemoved && !child->fRemoveAtStart)
+                collect(dynamic_cast<ALO*>(child), local, depth+1, budget);
         }
     }
 
@@ -85,6 +90,8 @@ class Preview {
         key = actor;
         const auto frame = MatWorldOfAlo(actor);
         if (!(std::abs(glm::determinant(frame)) > 1e-8f)) return;
+        body = FIsLoDerivedFrom(actor, sly3::CID_PLAYER) || FIsLoDerivedFrom(actor, sly3::CID_GUARD) ||
+               actor->Cid() == 0x57;   // (Dimitri diving)
         int budget = 32;
         collect(actor, glm::inverse(frame), 0, budget);
         if (points.empty()) return;

@@ -43,6 +43,8 @@ int32_t* PnProgressSlot(const std::vector<std::string>& apath);
 CRef RefGetProgressKey(const std::vector<int16_t>& akey);
 int NSymProgress(const std::string& name);
 std::string StrProgressKey(const std::vector<int16_t>& akey);   // (debug) the path's names  // orig 0x1D8720: a path element's symbol
+// how many of the first cbit bits of an indexed bool are set (the clue bottles' "afClue"; 0: another kind or no such path)
+int CProgressBits(const std::vector<int16_t>& akey, int cbit);
 bool FSetProgressKey(const std::vector<int16_t>& akey, const CRef& ref);
 
 // orig 0x1D82B8: a save's game percent (the episodes' percent_complete weighted 0x2C2DC0, and 26 for each vault:

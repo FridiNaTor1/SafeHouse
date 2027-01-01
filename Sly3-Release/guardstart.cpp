@@ -1370,6 +1370,8 @@ void ResetGuardsAtStart(SW* psw)
 // (s3-plane) The planes (class 0x52) need it out of the world too: the reference configures all three copies of
 // h_dogfight's player plane 95691 by their event 17 (the option 2150 procedures with the pilot +1823: the body, guns,
 // hit points), two of which are out of the world.
+// A PROXY gets none: its slot 29 (0x1FC8D0) runs slot 31 alone, and its 17 comes only with an attached object. Ep2's
+// dart proxy 686 keeps the first dart's speed there: a 17 without a dart left it empty, and every dart stood still.
 // SLY3_NOSTARTEV=1: the guards only (as before).
 void SendStartEvents3(SW* psw, bool restart)
 {
@@ -1381,7 +1383,7 @@ void SendStartEvents3(SW* psw, bool restart)
         if (static const int s_oid = std::getenv("SLY3_STARTEVOID") ? std::atoi(std::getenv("SLY3_STARTEVOID")) : -2; plo->oid == s_oid)
             std::printf("start event: %d cid 0x%X inworld %d removed %d spare %d frame %d bound17 %d\n", plo->oid, plo->Cid(), plo->fInWorld, plo->fRemoved, plo->fSpareNs,
                         plo->pframe != nullptr, plo->pframe && plo->pframe->PrefFindBinding(SPLICEEV3_ATTACH, 1) != nullptr);
-        if (!plo->fSpareNs && !PguardFromLo(plo.get())) aplo.push_back(plo.get());
+        if (!plo->fSpareNs && !PguardFromLo(plo.get()) && !FCidDerivedFrom(plo->Cid(), sly3::CID_PROXY)) aplo.push_back(plo.get());
     }
     CRef refNone(TAGK_Basic);
     void StartHackSo3(LO* plo, bool restart);   // hack3.cpp, slot 31 before event 17

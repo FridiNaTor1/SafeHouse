@@ -4,20 +4,6 @@ using SlySdk.Native;
 
 // Standalone fixture only. No project, WPF, editor files or credentials.
 if (args.Length != 0 && args[0] == "--studio-mcp") return StudioMcpStdio.Run(args);
-if (args is ["--responses"])
-{
-    await ChatGptPlanClient.VerifyResponsesAsync();
-    Console.WriteLine("PASS simulated assistant response transport");
-    return 0;
-}
-if (args is ["auth",var clean])
-{
-    if (!Path.IsPathFullyQualified(clean) || Directory.Exists(clean) || File.Exists(clean)) return 3;
-    Directory.CreateDirectory(clean);
-    await ChatGptPlanOfflineTests.RunAsync(clean);
-    Console.WriteLine("PASS simulated account and model responses");
-    return 0;
-}
 if (args.Length != 1 || args[0] != "--mock-studio") return 2;
 Console.OutputEncoding = new UTF8Encoding(false);
 var grants = new System.Collections.Concurrent.ConcurrentQueue<TaskCompletionSource<bool>>();
@@ -45,7 +31,7 @@ using var session = new StudioMcpSession(async (peer, token) =>
         _ => throw new InvalidOperationException()
     });
 });
-Emit(new { session.Endpoint, session.DesktopJson, session.CodexToml,
+Emit(new { session.Endpoint, session.DesktopJson, session.CommandLine, session.CodexToml,
     session.ClaudePowerShell, session.CodexPowerShell });
 while (Console.ReadLine() is { } line)
 {

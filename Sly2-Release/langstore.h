@@ -56,6 +56,8 @@ int LangStoreTextFallback(int lang);
 bool FStoreTextShown();
 int LangStoreTextLanguage();
 bool FStoreTextWide();
+// The text's language as a code ("en", "fr", "nb", "ja", a custom language's own): the names of the trophies.
+std::string StrIsoLanguageText();
 // (porttext.h) The port's own strings of the text shown, from a Text.json's "port" object (UTF-8, by row name:
 // "HoldToSkip", "Action.jump", "ActionGroup.Movement"): the text's store language's, or Mods/Languages/<the disc's
 // language>/Text.json over a disc language. nullptr: none. (The map stays valid while the store does.)

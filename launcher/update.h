@@ -888,8 +888,9 @@ inline void updateUninstallEntry(const Plan& plan, const LogFunction& log) {
 #endif
 // Swaps the files. Throws with a message for the player; the previous version stays in place on failure.
 inline void apply(const Plan& plan, const LogFunction& log, int attempts = 40) {
-    // The Windows helper runs separately and may see an obsolete update plan.
-    if (!isUpgrade(plan.version, plan.fromVersion) || !isUpgrade(plan.version, current().version))
+    // The Windows helper runs separately and may see an obsolete update plan. It is a copy of the new program
+    // (launchHelper), also when an older version started it: its own version is the plan's then.
+    if (!isUpgrade(plan.version, plan.fromVersion) || isUpgrade(current().version, plan.version))
         throw std::runtime_error(tr("Invalid update plan"));
 #if defined(__ANDROID__)
     // (Android: the system installs the APK over this app after the player confirms; the app's data stays)

@@ -1,5 +1,6 @@
 // pickup.cpp: the pickups (pickup.h). Ported from the decomp's src/hand func_001C4E50 / 001C6508 / 001C60B8 /
 // 001C65F8 / 001C5E48 / 001C6588 / 001C5D18 / 001C6BD0 and the asm (0x1C5148, 0x1C55E0).
+#include "coop.h"
 #include "../platform/switch/xf_links.h"
 #include "pickup.h"
 #include "envonce.h"
@@ -87,9 +88,9 @@ void SetCoins(int n)
     FSetProgress({"loot", "ccoin"}, r);
     ShowCoinCounter();
 }
-// orig: 0x001C67A0 (a coin counted). (The reference with the 100% card stays at 9999 after a coin: the progress value's
-// limit, not in 0x1C67A0 / 0x1617E0 themselves; natively kept here.)
-void AddCoin() { SetCoins(std::min(CCoins() + 1, 9999)); }
+// orig: 0x001C67A0 (a coin counted: the balance + 1 through 0x1617E0 -> 0x258200 -> 0x1D80C8, a plain 32-bit store;
+// none of them, the shop's sale 0x1DBAB0 or the counter's text 0x210ED8 has a limit)
+void AddCoin() { SetCoins(CCoins() + 1); }
 
 // D_002C0DA0: the coin's flight to the counter (the top right of the screen at depth 100)
 // D_002C0E10: the charm's flight to the health meter (top left)
@@ -722,7 +723,10 @@ void TestPickupCollect(LO* plo, PICKUP& p)
         return;
     }
     // the players (0x1C4BD8: the current one; the other players of the gang in the world: TODO), then 0x1C5B20
-    if (FPickupTouched(plo, p, PloPoCurrent(g_psw))) SetPickupState(plo, 1);
+    // (co-op, coop.h: any player's touch)
+    bool fTouched = false;
+    coop::ForEachPlayer([&](int, LO* pplayer) { fTouched = fTouched || FPickupTouched(plo, p, pplayer); });
+    if (fTouched) SetPickupState(plo, 1);
 }
 
 // orig: 0x001C6308 (the glint: the pickup's (1, 1, 0) in its frame (0x1A6FC0) against the camera's left (CM +0x70);
@@ -1336,3 +1340,6 @@ int IlootIndexOfPickup(LO* plo)
     const PICKUP* p = plo ? Ppickup(plo) : nullptr;
     return p && p->iloot >= 0 && p->iloot < static_cast<int>(p->aloot.size()) ? p->aloot[p->iloot].index : -1;
 }
+
+// (co-op, coop.h: a free spot near player 1) the pickups' solids in a box
+std::vector<SOE*> AsoeSolidsInBox(const glm::vec3& a, const glm::vec3& b) { return AsoeSolidsIn(a, b); }

@@ -6,6 +6,7 @@
   "script": "latin"
  },
  "strings": {
+  "Code": "Code",
   "Review mod permissions in SlyForge.": "Controleer de machtigingen van de mod in SlyForge.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "Je verwijdert de mod, de machtigingen en eerdere versies voor alle regio’s. Je voortgang en instellingen blijven bewaard.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "De mod verhuist voor alle regio’s naar Mods/Removed. Je voortgang en instellingen blijven bewaard.",
@@ -150,7 +151,6 @@
   "Choose a language": "Kies een taal",
   "Choose a language above, or make a new one.": "Kies hierboven een taal of maak een nieuwe.",
   "Choose a string in the list. Ctrl+Up / Ctrl+Down move through the list, Ctrl+S saves.": "Kies een string in de lijst. Ctrl+Up / Ctrl+Down lopen door de lijst, Ctrl+S slaat op.",
-  "Code": "Code",
   "Codes": "Codes",
   "Copy the reference": "Referentie kopiëren",
   "Differs from the languages folder's: saved as a change.": "Wijkt af van die in de talenmap: opgeslagen als wijziging.",
@@ -223,7 +223,6 @@
   "Name": "Naam",
   "New language": "Nieuwe taal",
   "New language...": "Nieuwe taal...",
-  "Next": "Volgende",
   "No problems found.": "Geen problemen gevonden.",
   "Not in any level of this installation.": "In geen enkel level van deze installatie.",
   "Open the language's folder": "Map van de taal openen",

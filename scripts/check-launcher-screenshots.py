@@ -19,7 +19,7 @@ FOCUS = (0x5E, 0xC0, 0xFF)
 LOGO_GOLD = (0xF0, 0xC8, 0x20)  # the cane of the SafeHouse logo (the emblem)
 SIZES = ["1280x800", "960x600", "1920x1080", "2560x1440"]
 SINGLE = ["game-sly1-notinstalled", "game-sly2-notinstalled", "game-sly2-installed", "game-sly2-ready",
-          "game-sly2-installing", "game-sly3", "game-sly3-pal", "game-sly3-usa", "game-sly4", "game-hackpack", "install-sly1-notinstalled",
+          "game-sly2-installing", "game-sly3", "game-sly3-pal", "game-sly3-usa", "game-hackpack", "install-sly1-notinstalled",
           "install-sly1-installed", "install-sly2", "install-progress-sly1", "install-progress-sly2", "about",
           "nav-rail", "nav-rail-down", "nav-enter-page", "nav-open-install", "nav-install-back", "nav-rb",
           "nav-nintendo-enter", "nav-keyboard-down", "nav-settings-row", "install-path", "binding-capture",
@@ -63,7 +63,6 @@ LABELS = {
     "game-sly2-vr-steamvr": ({"Play", "Play in VR"}, {"Install"}),
     "quit-confirm": ({"Cancel", "Quit"}, set()),
     "game-sly3": ({"Install"}, {"Play"}), "game-sly3-pal": ({"Play"}, {"Install"}), "game-sly3-usa": ({"Play"}, {"Install"}),
-    "game-sly4": (set(), {"Play", "Install"}),
     "game-hackpack": ({"Install"}, {"Play"}),
     "install-path": ({"Search"}, set()),
     # (the developers and the full credits of launcher/credits.h; scripts/test-collection-launcher.py checks every one)

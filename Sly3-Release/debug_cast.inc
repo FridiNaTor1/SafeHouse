@@ -1,6 +1,7 @@
 // Included from debugmenu.cpp. The menu owns rendering and input. This module
 // owns only the temporary single-player handoff and its world-local actors.
 #include "debug_cast.h"
+#include "debug_ride.h"
 #include "aicarm3.h"
 #include "alo.h"
 #include "game/cond3.h"
@@ -56,7 +57,7 @@ bool canSwitch(SW* world, LO* current)
 {
     if (!world || !current || !current->fInWorld || current->fRemoved || current->fSpareNs ||
         !FCanDebugHandoff3() || g_transition.wipes != WIPES_Idle || FSkipCutFastForward() ||
-        split3::FActive() || FPcRcActive()) return false;
+        split3::FActive() || FPcRcActive() || sly3::debugprops::sceneRunning()) return false;
     // Keep ownership of the safe house, hacking boards, cutscenes and other
     // scripted interfaces intact. A parked vehicle can be resumed where it was.
     const bool vehicle = current->Cid() >= 0x53 && current->Cid() <= 0x58;

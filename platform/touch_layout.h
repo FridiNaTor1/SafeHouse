@@ -18,12 +18,17 @@ class Layout {
 public:
     static constexpr int A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, BACK = 6, START = 7, L3_BUTTON = 9, R3_BUTTON = 10,
                          UP = 11, RIGHT = 12, DOWN = 13, LEFT = 14, BUTTONS = 15, AXES = 6;
-    static constexpr int CONTEXT_GAMEPLAY = 0, CONTEXT_MENU = 1, CONTEXT_CINEMATIC = 2;
+    static constexpr int CONTEXT_GAMEPLAY = 0, CONTEXT_MENU = 1, CONTEXT_CINEMATIC = 2,
+                         // A full page (the Trophies page): the menus' buttons; a finger that lands on none of them
+                         // is the page's own (touch_page.h). (3..5: the Android app's only)
+                         CONTEXT_PAGE = 6;
     // Elements. FACE and DPAD are four-button clusters.
     static constexpr int STICK = 0, CAMERA = 1, FACE = 2, DPAD = 3, L1 = 4, L2 = 5, R1 = 6, R2 = 7, SELECT = 8,
                          START_KEY = 9, CHAT = 10, EDIT = 11, L3 = 12, R3 = 13,
                          // The whole screen during a scene: holding it holds the skip button (circle).
-                         HOLD = 14, ELEMENTS = 15;
+                         HOLD = 14,
+                         // The finger on the page (CONTEXT_PAGE).
+                         PAGE = 15, ELEMENTS = 16;
     // Groups the player can move. The D-pad shares the stick's place.
     static constexpr int G_STICK = 0, G_FACE = 1, G_LEFT = 2, G_RIGHT = 3, G_CENTER = 4, GROUPS = 5;
     static constexpr float MIN_SCALE = .75f, MAX_SCALE = 1.35f, MIN_OPACITY = .25f, MAX_OPACITY = 1.f;
@@ -54,7 +59,7 @@ public:
     int context() const { return context_; }
     // Changes the visible set; fingers on elements that disappear are released.
     void setContext(int value) {
-        if (value < CONTEXT_GAMEPLAY || value > CONTEXT_CINEMATIC) value = CONTEXT_GAMEPLAY;
+        if ((value < CONTEXT_GAMEPLAY || value > CONTEXT_CINEMATIC) && value != CONTEXT_PAGE) value = CONTEXT_GAMEPLAY;
         if (value == context_) return;
         context_ = value;
         for (int i = 0; i < MAX_POINTERS; ++i)
@@ -62,9 +67,10 @@ public:
     }
     bool visible(int element) const {
         // SafeHouse is single-player: the chat key is never shown or pressed.
-        if (element == CHAT || element == HOLD) return false;
+        if (element == CHAT || element == HOLD || element == PAGE) return false;
         switch (context_) {
-        case CONTEXT_MENU: return element != STICK && element != CAMERA && element != L3 && element != R3;
+        case CONTEXT_MENU:
+        case CONTEXT_PAGE: return element != STICK && element != CAMERA && element != L3 && element != R3;
         case CONTEXT_CINEMATIC: return false;  // a scene: nothing covers the picture
         default: return element != DPAD && element != EDIT;
         }
@@ -162,6 +168,7 @@ public:
         if (usable(DPAD) && insideCircle(px, py, x[DPAD], y[DPAD], (dpadArm + dpadHalf) * SLOP)) return DPAD;
         for (int element = L1; element <= EDIT; ++element)
             if (usable(element) && insidePill(element, px, py)) return element;
+        if (usable(PAGE)) return held(PAGE) ? NO_TARGET : PAGE;  // (one finger moves it)
         // Everything else: left half steers, right half turns the camera.
         if (px < width * .5f) return usable(STICK) ? STICK : NO_TARGET;
         return usable(CAMERA) ? CAMERA : NO_TARGET;
@@ -259,7 +266,8 @@ private:
     // The stick also works invisibly around the menu D-pad for analog menus.
     bool usable(int element) const {
         if (element == HOLD) return context_ == CONTEXT_CINEMATIC;
-        if (element == STICK) return context_ != CONTEXT_CINEMATIC;
+        if (element == PAGE) return context_ == CONTEXT_PAGE;
+        if (element == STICK) return context_ != CONTEXT_CINEMATIC && context_ != CONTEXT_PAGE;
         return visible(element);
     }
     void setExtent(int group, float l, float t, float r, float b) { groupExtent[group] = {l, t, r, b}; }

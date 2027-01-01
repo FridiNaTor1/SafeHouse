@@ -164,9 +164,9 @@ void UpdateAutoplay(SW* psw, int frame)
         std::vector<OID> aoid;
         const int oidCur = OidSafeHouseShown(ppo, &aoid);
         int oidWant = -1;
-        if (fWantItem() != -1) for (OID o : aoid) if (o == 10) oidWant = 10;   // (ThiefNet first)
-        for (OID o : aoid) if (oidWant == -1 && o == 7) oidWant = 7;
-        for (OID o : aoid) if (oidWant == -1 && o >= 7 && o <= 9) oidWant = o;
+        if (fWantItem() != -1) for (OID o : aoid) if (o == 27) oidWant = 27;   // (ThiefNet first)
+        for (OID o : aoid) if (oidWant == -1 && o == 24) oidWant = 24;
+        for (OID o : aoid) if (oidWant == -1 && o >= 24 && o <= 26) oidWant = o;
         if (frame - s_frameAct > 60 && oidCur != -1)
         {
             s_frameAct = frame;

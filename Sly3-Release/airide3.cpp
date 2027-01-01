@@ -242,7 +242,6 @@ void JOBRIDE3::Init()
     AIJOB::Init();
     st = -1;
     ploRider = nullptr;
-    waypointTask = -1;
     if (!pguard) return;
     AddGuardState(pguard, IstateGuard2FromIstate3(0x41));
     u164 = pguard->palo->U32Field3(0, 0x164, 0);
@@ -279,7 +278,6 @@ void JOBRIDE3::Exit()
 void JOBRIDE3::GiveRiderPad()
 {
     if (!pguard || !ploRider || !g_psw) return;
-    waypointTask = -1;
     ALO* palo = pguard->palo;
     palo->SetField3(0, 0x130, ploRider->U32Field3(0, 0x130, 0));
     if (PloPoCurrent(g_psw) == ploRider) SetPoCurrent(g_psw, palo);
@@ -384,25 +382,7 @@ void JOBRIDE3::Update()
     if (ploRider && ppc && ppc->nControl == 1 && g_psw && PloPoCurrent(g_psw) == pg->palo)
     {
         // USA 0x1F5D90: the mount owns the pad, but L3 belongs to its rider.
-        // Kaine's m_macro 58 swaps the outgoing and returning waypoints on a
-        // task change. Give one quiet cue for the new leg, even after remount.
-        // ptaskActive can still be the introductory camera task. The return
-        // trip does not always claim it. Read the same eight legs as module 58.
-        int leg = -1;
-        if (pg->palo->oid == 15763 && NMode(pg) == 3 && ploRider->oid == 29 &&
-            g_tasks3.pjobCur && g_tasks3.pjobCur->oid == 4369)
-        {
-            for (int id : {4377, 4379, 4383, 4384, 4387, 4388, 4391, 4392})
-                if (const TASK3* t = PtaskFind3(id); t && t->pjob == g_tasks3.pjobCur && t->nState == 1)
-                {
-                    leg = id;
-                    break;
-                }
-        }
-        const bool cue = leg != -1 && leg != waypointTask;
-        if (cue) waypointTask = leg;
         if (GrfPadctlTakePressed(ppc, BTN3_L3, 0.0f)) ShowWorldStats(ploRider);
-        else if (cue) RevealWorldMarkers(ploRider);
     }
     int old;
     int cguard = 0;

@@ -381,10 +381,15 @@ void OnLoUnregisterPhys(LO* plo)
 
 void PostLoadSwPhys(SW* psw)
 {
-    for (const auto& plo : psw->aploAll)
+    for (const auto& plo : psw->aploAll) PostLoadLoPhys(plo.get());
+}
+
+// PostLoadSwPhys's part for one object (co-op, coop.h: the players copied into the running world)
+void PostLoadLoPhys(LO* plo)
+{
     {
-        if (!FAloStep(plo.get())) continue;
-        ALO* palo = static_cast<ALO*>(plo.get());
+        if (!FAloStep(plo)) return;
+        ALO* palo = static_cast<ALO*>(plo);
         LoadStepPhysBase(palo);      // 0x2039C0 (slot 14)
         const bool fNewRegent = !Pregent(palo);
         PregentEnsure(palo);         // 0x2039C0's 0x1F8300

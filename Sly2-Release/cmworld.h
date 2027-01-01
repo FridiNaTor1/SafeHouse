@@ -20,6 +20,9 @@ void CmOnWorldStart();
 // orig: 0x001C3FF0 (the object becomes / stops being the camera's focus: through its zone (+0x16C) when it has one,
 // else the follow camera at priority 1)
 void SetCmFocusObject(LO* plo, bool fOn);
+// (co-op, coop.h) an extra player's zone states swapped in / out with its context; made for the world
+void SwapCmZones(int iplayer);
+void BuildCmZonesFor(int iplayer, SW* psw);
 
 // orig: 0x0012E6A0 / 0x0012E6E8: a camera object (cid 0x2C) enabled / disabled (the scripts' cutscene and briefing
 // views): its view at priority 10. TODO(world/splice): call it from the objects' enable / disable (0x1A5800 /

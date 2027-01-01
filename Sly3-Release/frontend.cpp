@@ -11,6 +11,10 @@
 #include "rumble.h"
 #include "game/sly3.h"
 #include "frontend.h"
+#include "speedrun.h"
+#include "trophies.h"
+#include "shadownet/saves.h"
+#include <ctime>
 #include "booty.h"
 #include "game/scptgame3.h"
 #include "challenge3.h"
@@ -773,6 +777,29 @@ void RechooseSaveSlots()
     ChooseNewestSlot();
 }
 
+void ReloadSaveSlot(int islot)
+{
+    if (islot < 0 || islot >= kSlotMax) return;
+    SAVESLOT& s = g_aslot[islot];
+    if (s.path.empty()) s.path = cane::utf8(cane::userDirectory() / "Saves" / ("save" + std::to_string(islot + 1)));
+    s.save = GAMESAVE{};
+    s.fFile = false;
+    s.tWrite = 0;
+    std::ifstream in(cane::path(s.path), std::ios::binary);
+    if (in)
+    {
+        in.read(reinterpret_cast<char*>(s.save.ab), CB_GAMESAVE);
+        if (in.gcount() == CB_GAMESAVE)
+        {
+            std::error_code ec;
+            s.fFile = true;
+            s.tWrite = std::filesystem::last_write_time(cane::path(s.path), ec).time_since_epoch().count();
+        }
+        else s.save = GAMESAVE{};
+    }
+    RechooseSaveSlots();
+}
+
 CRef RefProgressOfSlot(int islot, const std::vector<std::string>& apath)
 {
     if (islot < 0 || islot >= kSlotMax || !g_aslot[islot].fFile) return CRef{};
@@ -782,8 +809,9 @@ CRef RefProgressOfSlot(int islot, const std::vector<std::string>& apath)
 bool FWriteSaveSlot(int islot)
 {
     if (islot < 0 || islot >= kSlotMax) return false;
-    // Checkpoint cheat replays use scratch task state even during a job's autosave.
-    if (FCheatReplay3()) return false;
+    // orig3 0x1CFD80 / 0x1CFDF8: nothing is written while a game of the chooser's lists runs (0x283BB0 sets the card's
+    // flag, 0x283F70 clears it): the record is the game's own then, every task's progress cleared
+    if (FChallengeRunning3()) return false;
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (slyforge::voyage::active()) return slyforge::voyage::save();
 #endif
@@ -805,6 +833,12 @@ bool FWriteSaveSlot(int islot)
     std::string err;
     if (!FWriteGameSaveBlock(s.path, gs, err)) { std::printf("save: %s\n", err.c_str()); return false; }
     WriteModSave(s.path);   // (mod packages' custom tasks: the side file, modsave.h; nothing without them)
+    {
+        // (ShadowNet, shadownet/saves.h: the launcher's Cross-Saves describe the slot from this side file)
+        const int pct = NGamePercent3(gs);
+        shadownet::saves::writeSide(cane::path(s.path), std::to_string(pct) + "%", {{"percent", pct}},
+                                    static_cast<int64_t>(std::time(nullptr)));
+    }
     s.save = gs;
     s.fFile = true;
     s.tWrite = std::filesystem::last_write_time(cane::path(s.path), ec).time_since_epoch().count();
@@ -911,6 +945,8 @@ static void ResetOrRestoreRecord(int grfReq)
     {
         ResetGameSave3(g_gamesave, false);   // orig3 0x184968 -> 0x21D010(block, 0): cleared, the language set
         ClearModSave();   // (mod packages' custom tasks, modsave.h)
+        ResetEpMenuReturn3();        // (0x185638)
+        ResetChallengeForTitle3();   // (0x284568: a game of the chooser's lists left by Quit Game)
         g_islotChosen = -1;
     }
     else if ((grfReq & 0x40) && s_fPending)
@@ -922,6 +958,7 @@ static void ResetOrRestoreRecord(int grfReq)
         ApplyPendingModSave();   // (mod packages' custom tasks, modsave.h)
         ApplyVibrationSetting();
         ApplyGameSettings(g_gamesave);
+        TrophiesSaveLoaded();
     }
     s_fPending = false;
 }
@@ -1019,7 +1056,9 @@ std::string StrTitleLanguageHelp3() { return StrLanguageHelpLabel(g_clock.t - s_
 void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
 {
     ResetBootyTransport3();
+    AbortChallenge3();   // (orig3 0x18AB50 -> 0x284568: a save loaded during a game of the chooser's lists)
     const float dt = GRef(RefProgressOfSave(*pgs, {"dt"}));
+    if (dt == 0.0f) SpeedrunNewGame();   // (speedrun.h: the timer starts with a new game)
     std::printf("game: start from a save (dt %g, slot %d)\n", dt, g_islotChosen + 1);
     if (s_fTitle && dt == 0.0f)
     {

@@ -236,6 +236,7 @@ inline std::string stageLabel(const std::string& stage) {
         {"music", N_("Preparing music")},           {"sound-banks", N_("Preparing sound effects")},
         {"commentary", N_("Preparing commentary")}, {"dialogue", N_("Preparing dialogue")},
         {"ambient", N_("Preparing ambient audio")}, {"cutscenes", N_("Preparing movies")},
+        {"copy-assets", "Copying game files"}, {"assets-installed", N_("Game files installed")},
         {"copy", N_("Copying the disc image")},     {"extract", N_("Extracting system files")},
         {"convert", N_("Converting the game files")}, {"inventory", N_("Listing installed files")},
         {"textures", N_("Exporting textures")},

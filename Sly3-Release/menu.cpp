@@ -21,11 +21,13 @@
 #include "game/task3.h"
 #include "game/scptgame3.h"
 #include "remappage.h"
+#include "trophies.h"
 #include "audio.h"
 #include "../platform/sly3_settings.h"
 #include "../platform/audio_devices.h"
 #include "epmenu3.h"
 #include "card3.h"
+#include "cloudsave.h"
 #include "pcinput.h"
 #include "porttext.h"
 #include "region.h"
@@ -163,7 +165,7 @@ enum NATIVEID : int
     // binocucom / turrets (NID_InvertX / NID_InvertY: the mouse's camera)
     NID_Pc2 = NID_Base + 0x100,
     NID_LongShadows = NID_Pc2, NID_InvertPage, NID_PadInvertX, NID_PadInvertY, NID_BinocInvertX, NID_BinocInvertY,
-    NID_TurretInvertX, NID_TurretInvertY, NID_AutoCameraRotation,
+    NID_TurretInvertX, NID_TurretInvertY, NID_AutoCameraRotation, NID_TunnelStick,
     NID_RemapPage,   // Remap Controls...: the Remap page (remappage.h)
     NID_AudioPage, NID_AudioOutput, NID_AudioInput, NID_AudioHeadsetOutput, NID_ControllerSpeaker,
     // (settings v22, display.h monitor; platform/monitor_select.h) Monitor: after the window mode (desktop only)
@@ -185,6 +187,7 @@ enum NATIVEID : int
     NID_GraphicsPage = NID_Base + 0x3010, NID_RenderScale, NID_Aniso, NID_MipFilter, NID_MipBias, NID_MaxMip,
     NID_Pom, NID_Pbr, NID_PomRange, NID_PomFade,
     NID_Packs, NID_PackChoice, NID_Bounces, NID_ReloadPack, NID_WatchPack,
+    NID_Trophies = NID_Base + 0x0800,        // the Trophies page (trophies.h)
     NID_LanguageFirst = NID_Base + 0x4000,  // custom languages
 };
 constexpr uint32_t PFN_NativeDisplay = 0xFFFF0001;   // (a native select function)
@@ -204,6 +207,7 @@ constexpr uint32_t PFN_NativeKey = 0xFFFF0007;           // (a key row: the next
 constexpr uint32_t PFN_NativeLanguage = 0xFFFF0008;
 constexpr uint32_t PFN_NativeInvertPage = 0xFFFF0009;    // (Invert Controls...)
 constexpr uint32_t VA_NativeInvertPage = 0xFFFF0109;
+constexpr uint32_t PFN_Trophies = 0xFFFF0015;            // (the Trophies page over the menu)
 constexpr uint32_t PFN_RemapPage = 0xFFFF0014;           // (the Remap page over the menu)
 constexpr uint32_t PFN_NativeAudioPage = 0xFFFF0022, PFN_NativeAudio = 0xFFFF0023;   // (Audio Devices: its page, its rows)     // (the invert page's identity: its rows show the controller's icons)
 
@@ -757,7 +761,9 @@ std::string StrNative(int id)
     case NID_HackMouse: return onOff(PTX_MouseAimInHacking, g_pcinput.fHackMouseAim);
     case NID_KeyboardPage: return StrPort(PTX_KeyboardMapping);
     case NID_AutoCameraRotation: return onOff(PTX_AutoCameraRotation, g_pcinput.fAutoCameraRotation);
+    case NID_TunnelStick: return onOff(PTX_TunnelStick, g_saveopts.fTunnelStick);
     case NID_RemapPage: return StrPort(PTX_RemapPage);
+    case NID_Trophies: return StrPort(PTX_Trophies);
     case NID_AudioPage: return StrPort(PTX_AudioDevicesPage);
     case NID_AudioOutput: return StrPortValue(PTX_OutputDevice, StrAudioDevice(g_saveopts.outputDevice, false, PTX_SystemDefault, PTX_OutputDevice));
     case NID_AudioInput: return StrPortValue(PTX_InputDevice, StrAudioDevice(g_saveopts.inputDevice, true, PTX_SystemDefault, PTX_InputDevice));
@@ -821,6 +827,7 @@ void CycleControls(MENUENT& e)
     case NID_MouseMenus: o.fMouseMenus = !o.fMouseMenus; break;
     case NID_HackMouse: o.fHackMouseAim = !o.fHackMouseAim; break;
     case NID_AutoCameraRotation: o.fAutoCameraRotation = !o.fAutoCameraRotation; break;
+    case NID_TunnelStick: g_saveopts.fTunnelStick = !g_saveopts.fTunnelStick; break;
     case NID_ResetKeys:
     {
         const PCINPUTOPT d = PcInputDefaults();
@@ -1286,6 +1293,12 @@ int IdControlHelpText(LO* player, int k)
 void ExitToGameMenu()
 {
     SetEpMenuReturn3(IepisodeCur());   // (back on this episode's page: epmenu3.h)
+    // (0x187040, the current job's end: a game of the chooser's lists ends by 0x283F70 instead)
+    if (FChallengeRunning3())
+    {
+        EndChallenge3(s_psw);
+        return;
+    }
     RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
     if (FScripts3Active()) AbandonJob3(s_psw, g_tasks3.pjobCur);
     else if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
@@ -1344,6 +1357,8 @@ std::vector<MENUENT> AentPause()
     if (slyforge::live::available() && slyforge::live::count(0) > 0)
         a.push_back({NID_ShaderStudio, PFN_ShaderStudio});
 #endif
+    // Two steps up from Keep Playing: the Trophies page (trophies.h)
+    if (FTrophiesOn()) a.push_back({NID_Trophies, PFN_Trophies});
     // One step up from Keep Playing. Preserve all original downward routes.
     a.push_back({NID_GraphicsPage, PFN_GraphicsPage});
     if (std::getenv("SLY3_MENULOG"))
@@ -1890,7 +1905,7 @@ std::vector<MENUENT> AentOptions()
     {
         bool f = true;
         if (e.id == m3::TX_NEW) f = fTitle;          // New Game... only at the title
-        else if (e.id == m3::TX_SAVE) f = !fTitle;   // Save Game... only in a game (0x1CFDF8: the card usable)
+        else if (e.id == m3::TX_SAVE) f = !fTitle && !FChallengeRunning3();   // Save Game... only in the story (0x1CFDF8)
         else if (e.id == m3::TX_TWOPLAYER) f = false;   // (0xAA at the title: the two-player game is not ported)
         else if (e.id == m3::TX_CENTER) f = false;      // Center Screen... (the PS2's video position): HUD Placement instead (display options)
         if (f) a.push_back(e);
@@ -1907,6 +1922,12 @@ std::vector<MENUENT> AentOptions()
     {
         e.id = NID_AudioPage;
         e.pfnSelect = PFN_NativeAudioPage;
+        a.push_back(e);
+    }
+    if (fTitle && FTrophiesOn())   // (in a game the pause menu has it)
+    {
+        e.id = NID_Trophies;
+        e.pfnSelect = PFN_Trophies;
         a.push_back(e);
     }
     return a;
@@ -1972,10 +1993,14 @@ std::vector<MENUENT> AentControls()
         a.push_back(e);
         if (id == NID_InstantSkip)
         {
-            MENUENT cam;   // (the follow camera's automatic rotation, pcinput.h)
-            cam.id = NID_AutoCameraRotation;
-            cam.pfnSelect = PFN_NativeControls;
-            a.push_back(cam);
+            // (the follow camera's automatic rotation, pcinput.h; the dive tunnel's sticks, display.h fTunnelStick)
+            for (int idMore : {int(NID_AutoCameraRotation), int(NID_TunnelStick)})
+            {
+                MENUENT more;
+                more.id = idMore;
+                more.pfnSelect = PFN_NativeControls;
+                a.push_back(more);
+            }
         }
     }
     return a;
@@ -2092,7 +2117,7 @@ void SelectEntry(MENUENT& e)
             BroadcastMenuEvent(m3::EV_QUIT1);
             BroadcastMenuEvent(m3::EV_QUIT2);
         }
-        if (g_islotChosen >= 0)
+        if (g_islotChosen >= 0 && !FChallengeRunning3())
         {
             if (!NRef(RefSetting("fAutosaveWarned"))) ShowCard(m3::MSG_AUTOSAVE, 1);
             else
@@ -2204,6 +2229,10 @@ void SelectEntry(MENUENT& e)
         else if (PAGE* pg = PpageCur()) pausegraphics::Open(pg->graphics);
         e.grf |= 2;
         break;
+    case PFN_Trophies:
+        OpenTrophyPage();
+        e.grf |= 2;
+        break;
     case PFN_RemapPage:
         OpenRemapPage();
         e.grf |= 2;
@@ -2293,14 +2322,14 @@ void DrainMenu3() { DrainMenuStack(); }   // orig3 0x1D2C90 (menu.h)
 #if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
 void DrawShaderStudioOverlay(int width, int height)
 {
-    if (!s_menu.fShown || FCardMessageShown3() || FRemapPageOpen() || s_menu.state == 8) return;
+    if (!s_menu.fShown || FCardMessageShown3() || FRemapPageOpen() || FTrophyPageOpen() || s_menu.state == 8) return;
     if (PAGE* pg = PpageCur(); pg && pg->studio.open()) pg->studio.draw(width, height);
 }
 #endif
 
 void DrawGraphicsPause(int width, int height)
 {
-    if (!s_menu.fShown || s_menu.state != 7 || FCardMessageShown3() || FRemapPageOpen()) return;
+    if (!s_menu.fShown || s_menu.state != 7 || FCardMessageShown3() || FRemapPageOpen() || FTrophyPageOpen()) return;
     if (PAGE* pg = PpageCur(); pg && pg->graphics.open) pausegraphics::Draw(pg->graphics, width, height);
 }
 
@@ -2452,7 +2481,7 @@ void UpdateMenu(SW* psw)
 {
     s_psw = psw;
     if (FCardMessageShown3()) UpdateMenuCard3(IdCardMessage3(), DtCardMessageShown3());
-    if (!s_menu.fShown || FCardMessageShown3()) { s_ikeyCapture = -1; CloseRemapPage(); return; }
+    if (!s_menu.fShown || FCardMessageShown3()) { s_ikeyCapture = -1; CloseRemapPage(); CloseTrophyPage(); return; }
     PAGE* pe = PpageCur();
     if (!pe) return;
     // (tests) SLY2N_REMAPPAGE=1: the Remap page opens with the menu
@@ -2461,6 +2490,13 @@ void UpdateMenu(SW* psw)
         s_fTestRemap = false;
         OpenRemapPage();
     }
+    // (tests) SLY2N_TROPHYPAGE=1: the Trophies page
+    if (static bool s_fTestTrophies = std::getenv("SLY2N_TROPHYPAGE") != nullptr; s_fTestTrophies && s_menu.state == 7)
+    {
+        s_fTestTrophies = false;
+        OpenTrophyPage();
+    }
+    if (FTrophyPageOpen()) { UpdateTrophyPage(); return; }
     // the Remap page over the menu takes the input while it is open
     if (FRemapPageOpen()) { UpdateRemapPage(); return; }
     if (pe->graphics.open && s_menu.state == 7) { pausegraphics::Update(pe->graphics); return; }
@@ -2482,8 +2518,8 @@ void UpdateMenu(SW* psw)
         if (e.pfnUpdate == m3::FN_UPD_SLOT) UpdateSlotEntry(*pe, e);
         else if (e.pfnUpdate == m3::FN_UPD_QUIT)
         {
-            // orig3 0x001D5320: Save and Quit with a slot (and the card usable), else Quit Game
-            const bool fSlot = g_islotChosen >= 0;
+            // orig3 0x001D5320: Save and Quit with a slot and no game of the chooser's lists running, else Quit Game
+            const bool fSlot = g_islotChosen >= 0 && !FChallengeRunning3();
             e.id = fSlot ? m3::TX_SAVEQUIT : m3::TX_QUIT;
             e.vaTab = fSlot ? m3::VA_SAVEQUIT : m3::VA_QUIT;
             e.n = 2;
@@ -2575,7 +2611,8 @@ void UpdateMenu(SW* psw)
             return;
         }
 #endif
-        const uint32_t grf = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | BtnMenuErase() | (FDataAccess() ? 0xC : 0));
+        const uint32_t grf = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | BtnMenuErase() |
+                                               (FDataAccess() ? 0xC | 0x100 | cloudsave::BtnUpload() : 0));
         if (grf & 0x800) { CloseMenu(); return; }
         if (grf & BtnMenuBack()) { confirm(); return; }
         if (pe->aent.empty() && grf != 0) { confirm(); return; }
@@ -2601,6 +2638,17 @@ void UpdateMenu(SW* psw)
             if (DtSlot(IslotOfRow(pe->isel)) == 0.0f) return;
             s_islotTarget = IslotOfRow(pe->isel);
             ShowCard(m3::MSG_ERASE);
+            return;
+        }
+        if (FDataAccess() && (grf & (cloudsave::BtnUpload() | 0x100)))
+        {
+            // (ShadowNet, cloudsave.h) Select: Cross-Saves (the cloud save into an empty slot, or the selected slot's game
+            // to the cloud); Square: straight to Upload to Cloud
+            const int islotSel = IslotOfRow(pe->isel);
+            if (grf & 0x100) cloudsave::Start(-1, DtSlot(islotSel) != 0.0f ? islotSel : -1);
+            else if (DtSlot(IslotOfRow(pe->isel)) == 0.0f) return;
+            else cloudsave::Start(IslotOfRow(pe->isel));
+            ShowCard(kMsgCloud);
             return;
         }
         if (FDataAccess() && (grf & (0x4 | 0x8)))
@@ -2673,6 +2721,17 @@ std::string StrMenuScript(int id)
     return "";
 }
 
+bool FMenuLogoSmall3()
+{
+    const PAGE* pe = PpageCur();
+    if (!pe) return false;
+    if (pe->aent.size() > 3) return true;   // an entry behind the logo is seen nowhere else
+    // the PC's own pages (Audio Devices...): no picture of the disc to match
+    for (const MENUENT& e : pe->aent)
+        if (e.id >= NID_Base) return true;
+    return false;
+}
+
 // The menu's script strings (screen3.cpp): 815..824 the wheel (0x25F440), 917..929 Control Help (0x1F58E8),
 // 1692..1698 the data access pages (0x1D1B98 / 0x1D1BF0 / 0x1D1CC8 / 0x1D1E60 / 0x1D1EF8)
 bool FStrMenuScript3(int id, std::string* pstr)
@@ -2724,11 +2783,14 @@ bool FStrMenuScript3(int id, std::string* pstr)
         const PAGE* pe = PpageCur();
         if (!pe || !FDataAccess()) { *pstr = ""; return true; }
         const float g = DtSlot(IslotOfRow(pe->isel));
+        // (ShadowNet, cloudsave.h) Cross-Saves on the help's second line, as the save page's Erase (which keeps the
+        // line when the slot has a game: the button works there too)
+        const std::string strHint = "\n" + cloudsave::StrHint();
         switch (KindDataAccess())
         {
-        case m3::KIND_NEW: *pstr = text(g == 0.0f ? 0x33 : 0x32); break;
-        case m3::KIND_LOAD: *pstr = text(g == 0.0f ? 0x33 : 0x34); break;
-        case m3::KIND_SAVE: *pstr = text(0x36) + (g != 0.0f ? "\n" + text(0x32) : ""); break;
+        case m3::KIND_NEW: *pstr = text(g == 0.0f ? 0x33 : 0x32) + strHint; break;
+        case m3::KIND_LOAD: *pstr = text(g == 0.0f ? 0x33 : 0x34) + strHint; break;
+        case m3::KIND_SAVE: *pstr = text(0x36) + (g != 0.0f ? "\n" + text(0x32) : strHint); break;
         default: *pstr = ""; break;
         }
         return true;

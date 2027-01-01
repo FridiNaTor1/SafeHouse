@@ -5,6 +5,8 @@
 //   Sly2-Release [--world W] [--frames N] [--headless] [--fixed-dt] [--press BTN@frame+n,...]
 //               [--frame-dump file] [--screenshot file]
 
+#include "speedrun.h"
+#include "trophies.h"
 #include "texmod.h"
 #include "renderer.h"
 #include "fastpaths.h"
@@ -929,12 +931,13 @@ void DebugUnlockAll(SW* psw)   // (also the debug menu's Player page, debugmenu.
     refTrue.SetBool(1);
     for (int i = 0; i < 64; ++i)
         if (FSetProgress({"powerUps", "mppukfAcquired", std::to_string(i)}, refTrue)) ++c;
+    const CRef refHad = RefGetProgress({"loot", "ccoin"});
     CRef refCoins;
-    refCoins.SetS32(9999);
+    refCoins.SetS32(std::max(refHad.m_tagk == TAGK_S32 ? refHad.m_n : 0, 9999));   // (never fewer than the player had)
     FSetProgress({"loot", "ccoin"}, refCoins);
     const int csh = UnlockSafeHouseCharacters(psw);
     NotifyPlayersPowerups(psw);
-    std::printf("F6: %d powerups acquired, 9999 coins, Sly / Bentley / Murray selectable at the safe house "
+    std::printf("F6: %d powerups acquired, at least 9999 coins, Sly / Bentley / Murray selectable at the safe house "
                 "(%d safe house%s here updated; others as they load)\n", c, csh, csh == 1 ? "" : "s");
 }
 void ReportSlyHarness();
@@ -1011,6 +1014,7 @@ int RunGame(const GAMEOPTS& go)
         {
             std::printf("save: %s\n", path.c_str());
             ReadModSave(path);   // (mod packages' custom tasks, modsave.h)
+            TrophiesSaveLoaded();
         }
         else std::printf("save: none (%s)\n", error.c_str());
     }
@@ -3312,11 +3316,14 @@ int RunGame(const GAMEOPTS& go)
                 galleon3::DrawMenu(g_gl.renderWidth, g_gl.renderHeight);   // (galleon3.h: the Galleon Duel's players row)
                 hackmp3::DrawMenu(g_gl.renderWidth, g_gl.renderHeight);   // (hackmp3.h: the Hackathon's players row)
                 DrawRemapOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (remappage.h: the Remap page over the pause menu)
+                DrawTrophyPage(g_gl.renderWidth, g_gl.renderHeight);     // (trophies.h: the Trophies page over the pause menu)
                 DrawGraphicsPause(g_gl.renderWidth, g_gl.renderHeight);
 #if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
                 DrawShaderStudioOverlay(g_gl.renderWidth, g_gl.renderHeight);
 #endif
                 DrawDebugOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (debugmenu.h: the debug menu over all; Debug keys only)
+                DrawSpeedrun(g_gl.renderWidth, g_gl.renderHeight);       // (speedrun.h: speedrunner mode's timer)
+                DrawTrophyMessage(psw.get(), g_gl.renderWidth, g_gl.renderHeight);   // (trophies.h: a new trophy's line)
                 g_fHudAlphaLayer = false;
                 if (FGpuMarks()) GpuMark("overlay capture");
                 // The shutter frame already contains the photo border. Preserve it until the review captures it.

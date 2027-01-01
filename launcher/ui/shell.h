@@ -20,7 +20,7 @@
 namespace cane::ui {
 // Editor: the map editor (launcher/editor/editor_page.h), Localisation: the translation tool (launcher/editor/loc_page.h);
 // desktop builds with CANE_LAUNCHER_EDITOR only
-enum class View { Game, Install, Settings, About, Editor, Localisation, Mods };
+enum class View { Game, Install, Settings, About, Editor, Localisation, Mods, ShadowNet };
 // The rail's Quit entry: the desktops (Linux incl. the Steam Deck's Game Mode and the Steam Frame, Windows, macOS), where
 // the launcher may run full screen from Steam Big Picture with no window buttons. Not on iOS (Apple's guidelines: apps do
 // not quit themselves) or Android / the Meta Quest (the system's Back / Home).
@@ -29,7 +29,14 @@ inline constexpr bool kQuitEntry = false;
 #else
 inline constexpr bool kQuitEntry = true;
 #endif
-inline float footerHeight() { return px(44); }
+// (touch screens: no bar while it would be empty; footer() decides it for the next frame)
+#if defined(CANE_ANDROID) || defined(CANE_IOS)
+inline constexpr bool kTouchDevice = true;
+#else
+inline constexpr bool kTouchDevice = false;
+#endif
+inline bool& footerEmpty() { static bool empty = kTouchDevice; return empty; }
+inline float footerHeight() { return footerEmpty() ? 0.0f : px(44); }
 // Opens a community link (brand.h) in the system browser; false when that failed.
 inline bool openLink(const char* url) {
     try {
@@ -74,7 +81,10 @@ public:
     }
     // LB/RB: previous/next game.
     void cycleGame(int direction) {
-        selectGame(static_cast<GameId>((static_cast<int>(game) + direction + kGameCount) % kGameCount));
+        int next = static_cast<int>(game);
+        do next = (next + direction + kGameCount) % kGameCount;
+        while (!listed(static_cast<GameId>(next)));
+        selectGame(static_cast<GameId>(next));
         m_chosen = game;
         m_focusRail = true;
     }
@@ -115,17 +125,21 @@ public:
         const bool quit = kQuitEntry && onQuit;
         const float linkH = px(compact ? 24 : 30), tileGap = px(compact ? 4 : 6);
         const auto footerRowsHeight = [&](float rowH) {
-            return rowH * (quit ? 3 : 2) + px(quit ? 12 : 8) + px(12) + linkH + px(10);
+            return rowH * (quit ? 4 : 3) + px(quit ? 16 : 12) + px(12) + linkH + px(10);
         };
+        // Sly 4 (platform/games.h): a line under the games says that it is in development, without its switch.
+        const float noteH = listed(GameId::Sly4) ? 0.0f : fonts().caption->FontSize + px(compact ? 2 : 6);
+        const int tiles = kGameCount - (listed(GameId::Sly4) ? 0 : 1);
         const auto tilesFor = [&](float rowH) {
-            return std::floor((bottom - footerRowsHeight(rowH) - px(12) - y - tileGap * (kGameCount - 1)) / kGameCount);
+            return std::floor((bottom - footerRowsHeight(rowH) - px(12) - y - noteH - tileGap * (tiles - 1)) / tiles);
         };
         // (a short window, e.g. the smallest 960 x 600, with Quit's third row: the rows a little lower, the tiles smaller)
         const float rowH = compact ? px(28) : quit && tilesFor(px(44)) < px(48) ? px(38) : px(44);
         const float rowsH = footerRowsHeight(rowH);
         const float tileH = std::clamp(tilesFor(rowH), 1.0f, px(86));
         for (const auto& g : games()) {
-            item(g.key, { o.x + pad * 0.5f, y }, { o.x + w - pad * 0.5f, y + tileH }, view != View::Settings && view != View::About && game == g.id,
+            if (!listed(g.id)) continue;
+            item(g.key, { o.x + pad * 0.5f, y }, { o.x + w - pad * 0.5f, y + tileH }, view != View::Settings && view != View::About && view != View::ShadowNet && game == g.id,
                  [&](ImDrawList* d, const ImRect& bb, bool selected, bool hovered) {
                      const Image& logo = images().games[static_cast<int>(g.id)];
                      if (!logo.texture) return;
@@ -138,6 +152,14 @@ public:
                  },
                  [&, id = g.id] { selectGame(id); }, g.title);
             y += tileH + tileGap;
+        }
+        if (!listed(GameId::Sly4)) {
+            const std::string note = std::string(cane::game(GameId::Sly4).shortName) + ": " + (sly4Asked() ? tr("Not in this version") : tr("In development"));
+            ImFont* f = fonts().caption;
+            const ImVec2 size = f->CalcTextSizeA(f->FontSize, w - pad * 2, 0, note.c_str());
+            const ImVec2 at{ std::round(o.x + (w - size.x) * 0.5f), y };
+            dl->AddText(f, f->FontSize, at, u32(color::muted), note.c_str());
+            recordLayout(note.c_str(), ImRect(at, { at.x + size.x, at.y + size.y }));
         }
         float ry = bottom - rowsH + px(4);
         dl->AddLine({ o.x + pad, ry }, { o.x + w - pad, ry }, u32(color::divider), px(1));
@@ -158,6 +180,8 @@ public:
                  }, nullptr);
             ry += rowH + px(4);
         };
+        // ShadowNet (ui/shadownet_page.h): the account, Cross-Saves and leaderboards
+        row("rail-shadownet", "ShadowNet", Icon::Dish, View::ShadowNet);
         row("rail-settings", tr("Settings"), Icon::Cog, View::Settings);
         row("rail-about", tr("About"), Icon::Info, View::About);
         // Quit: like the rows above, but only A / Enter / a click acts (moving the focus onto it does nothing).
@@ -187,9 +211,12 @@ public:
         m_navKey = navKeyDown();
     }
     void footer(ImVec2 size, std::span<const launcher::Hint> hints, input::Family family, const std::string& activity, float progress) {
+        const float h = footerHeight();
+        const bool touch = kTouchDevice || input::tracker().idle() || (input::tracker().lastWasMouse() && ImGui::GetIO().MouseSource == ImGuiMouseSource_TouchScreen);
+        footerEmpty() = touch && activity.empty() && progress < 0 && launcher::measurePromptHints(px(24), hints, family) <= 0;
+        if (h <= 0) return;
         auto* dl = ImGui::GetWindowDrawList();
         const ImVec2 origin = ImGui::GetWindowPos();
-        const float h = footerHeight();
         const ImVec2 a{ origin.x, origin.y + size.y - h };
         dl->AddRectFilled(a, { origin.x + size.x, origin.y + size.y }, u32(color::surface));
         dl->AddLine(a, { origin.x + size.x, a.y }, u32(color::divider), px(1));

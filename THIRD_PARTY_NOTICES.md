@@ -10,6 +10,8 @@ SlyForge (`tools/SlyForgeSDK`, `downloads/slyforge-sdk`), the Sly 3 mod tools, i
 
 The source/build uses GLFW 3.4 (zlib/libpng), FAudio 25.02 (zlib), SDL2 (zlib), Dear ImGui and ImGuiFileDialog (MIT), GLAD (MIT/public domain components), GLM (MIT), stb (MIT/public domain), nlohmann/json (MIT), PicoSHA2 1.0.1 (MIT), miniz 3.1.2 (MIT; `Libraries/miniz`, the PS3 HD import reads zipped disc images with it, licence in `licenses/miniz.txt`), LZ4 1.10.0 (BSD 2-Clause; `Libraries/lz4`, the `lib/lz4*.c` / `lz4*.h` files of https://github.com/lz4/lz4 at v1.10.0, which compress Sly 2's texture cache; licence in `licenses/lz4.txt`), FFmpeg, and Atkinson Hyperlegible (SIL Open Font License).
 
+ShadowNet's connection is sealed with Monocypher 4.0.2 (2-clause BSD or CC0, Copyright (c) 2017-2023 Loup Vaillant, Michael Savage and Fabio Scotoni; https://monocypher.org), in `Libraries/monocypher`; licence in `licenses/monocypher.txt`.
+
 CHD disc images are read with libchdr (BSD-3-Clause; `Libraries/libchdr`, the sources of https://github.com/rtissera/libchdr at 47d7941 with its LZMA SDK (public domain), zstd (BSD), miniz (MIT) and dr_flac (public domain or MIT-0) decoders); its licence is shipped in `licenses/libchdr/`.
 
 The vendored headers retain their copyright/license notices. Downloaded GLFW and FAudio releases retain their license files. The font's OFL is in `launcher/assets/OFL.txt`; PicoSHA2's license is in `platform/picosha2.h`. Windows cross builds use Microsoft.XAudio2.Redist 1.2.13 under its included Microsoft license.
@@ -30,7 +32,7 @@ Custom Vulkan drivers on Android (arm64 only; Settings > Display > Vulkan driver
 
 Upscaling (Sly 2's FSR 1 option, `Sly2-Release/fsr.h`): AMD FidelityFX Super Resolution 1.0 by Advanced Micro Devices, Inc. (MIT). Its shader headers `ffx_a.h` and `ffx_fsr1.h` (https://github.com/GPUOpen-Effects/FidelityFX-FSR, commit a21ffb8f6c13233ba336352bdff293894c706575) are kept unmodified in `Libraries/fidelityfx-fsr1/`; `Sly2-Release/fsreasu.frag` and `fsrrcas.frag` are GLSL versions of their EASU and RCAS passes. The licence text is in `licenses/fidelityfx-fsr.txt`. FidelityFX is a trademark of Advanced Micro Devices, Inc.
 
-No original Sly Cooper game data is included in release packages.
+No original Sly Cooper game data is included in release packages, except for the trophies' names, texts and pictures named below.
 
 Sly 2 (`Sly2-Release/`, the native port; called Sly2-Native before 2026-10-28) contains no PS2 emulation code. Its sound engine (`Sly2-Release/snd989.cpp`) follows the 989snd rules of OpenGOAL's reimplementation of 989snd (ISC). The emulated Sly 2 reference used during development, with its vendored rac1-native-game (MIT) and OpenGOAL 989snd (ISC) code, is no longer part of this repository or of the packages.
 
@@ -41,6 +43,8 @@ Sly Cooper and the Thievius Raccoonus port: SafeHouse grew out of ProjectCane by
 SafeHouse logo and app icon: the SafeHouse logo (the mask and cane emblem, `launcher/assets/safehouse-logo.png`) and the application icon (the cane, `launcher/assets/safehouse-icon.png`, `safehouse.ico`) are artwork by HoshiYumeHime (DeviantArt).
 
 Game logos: the launcher's game list shows the logos of Sly Cooper and the Thievius Raccoonus, Sly 2: Band of Thieves, Sly 3: Honor Among Thieves, Sly Cooper: Thieves in Time and Bentley's Hackpack (`launcher/assets/games/`, converted from images supplied by the project owner); the desktop shortcuts the launcher makes use the same logos as their icons (`launcher/assets/shortcut/`). These logos and names are trademarks of Sony Interactive Entertainment; the games were developed by Sucker Punch Productions (Sly 1-3) and Sanzaru Games (Thieves in Time, Bentley's Hackpack). They are used only to identify the games. SafeHouse (formerly ProjectCane) is not affiliated with or endorsed by these companies.
+
+Trophies of Sly 1, 2 and 3 (`assets/trophies/`): names, texts and pictures are those of The Sly Collection (PlayStation 3). They are not free and not under this project's licence: they belong to the owners of the Sly Cooper games (Sony Interactive Entertainment; Sucker Punch Productions, Sanzaru Games) and are included at the wish of the project's owner. The Polish and Russian ones are SafeHouse's own. The message's letters are subsets of Noto Sans and Noto Sans CJK (The Noto Project Authors / Adobe, SIL Open Font License 1.1, `assets/trophies/OFL.txt`).
 
 Developers' pictures: the pictures of FridiNaTor, Mr Shakos, theclub654, menaman123, thematuu, NaGaa95, cooperbooperscooper, fyrnas, maxigasparini, razziedazzel, eliasm4r, ridwanc12, borjavelez, Xarishark, LittleSixfie and hchalin on the Collection Style Launcher's developers page and the launcher's About page (`launcher/assets/developers/`) are courtesy of their owners (those of the last six are their GitHub profile pictures); the silhouettes beside them are made from them by `tools/make-developer-pictures.py`.
 

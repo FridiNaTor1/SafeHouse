@@ -6,6 +6,7 @@
   "script": "latin"
  },
  "strings": {
+  "Code": "Koodi",
   "Review mod permissions in SlyForge.": "Tarkista modin käyttöoikeudet SlyForgessa.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "Modi, käyttöoikeudet ja aiemmat versiot poistetaan kaikilta alueilta. Tallennukset ja asetukset säilyvät.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "Modi siirretään kaikkien alueiden osalta kansioon Mods/Removed. Tallennukset ja asetukset säilyvät.",
@@ -150,7 +151,6 @@
   "Choose a language": "Valitse kieli",
   "Choose a language above, or make a new one.": "Valitse kieli yltä tai luo uusi.",
   "Choose a string in the list. Ctrl+Up / Ctrl+Down move through the list, Ctrl+S saves.": "Valitse merkkijono luettelosta. Ctrl+Up / Ctrl+Down liikkuvat luettelossa, Ctrl+S tallentaa.",
-  "Code": "Koodi",
   "Codes": "Koodit",
   "Copy the reference": "Kopioi vertailuteksti",
   "Differs from the languages folder's: saved as a change.": "Eroaa kielikansion versiosta: tallennettu muutoksena.",
@@ -223,7 +223,6 @@
   "Name": "Nimi",
   "New language": "Uusi kieli",
   "New language...": "Uusi kieli...",
-  "Next": "Seuraava",
   "No problems found.": "Ongelmia ei löytynyt.",
   "Not in any level of this installation.": "Ei missään tämän asennuksen kentässä.",
   "Open the language's folder": "Avaa kielen kansio",

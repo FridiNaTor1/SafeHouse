@@ -63,6 +63,8 @@ void UpdateAllPadctls();
 
 // the current player object and the enable (the world code's interface)
 LO* PloPoCurrent(SW* psw);                   // orig 0x001C4840 (0x1C4A48 with the override)
+LO* SwapPoCurrentRaw(LO* plo);               // (co-op, coop.h: a player's context; no side effects)
+void EnablePoCoop(SW* psw, LO* plo, bool fOn);   // (co-op: an extra player's controller state on / off)
 void SetPoCurrent(SW* psw, LO* plo);         // orig 0x001C4940
 void SetPoForced(SW* psw, LO* plo);          // orig 0x001C4A60 (SW +0x3F00; TODO(splice): the world's EOPIDs 927 / 928)
 void EnablePo(SW* psw, LO* plo, int n);      // vt slot 79 (0x1C3ED8; players 0x1406E8; the safe house 0x1D7418)

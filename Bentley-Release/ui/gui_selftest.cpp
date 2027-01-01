@@ -5,7 +5,8 @@
 #include <cstring>
 #include <vector>
 
-#include "gui_widget.h"
+#include "ui/gui_widget.h"
+#include "../../ape-common/gui/string_table.h"
 
 namespace gui {
 
@@ -32,10 +33,38 @@ std::vector<uint8_t> glyphMap(int w, int h, const std::vector<std::vector<uint8_
     }
     return b;
 }
+
+void testStringTable() {
+    std::vector<uint8_t> bytes(80, 0);
+    std::memcpy(bytes.data(), "SSTRPS3 ", 8);
+    const auto put32 = [&](size_t offset, uint32_t word) {
+        for (int i = 0; i < 4; ++i) bytes[offset + i] = uint8_t(word >> (24 - 8 * i));
+    };
+    put32(0x14, 2);
+    put32(0x18, 48);
+    put32(0x1c, 64);
+    put32(0x20, 72);
+    put32(48, 10);
+    put32(52, 1);
+    put32(56, 20);
+    put32(68, 4);
+    std::memcpy(bytes.data() + 72, "One\0Two", 8);
+
+    StringTable table;
+    check(table.Load(bytes), "SSTR table parsed");
+    check(table.Find(10) && std::strcmp(table.Find(10), "Two") == 0 &&
+          table.Find(20) && std::strcmp(table.Find(20), "One") == 0, "SSTR indirection");
+    bytes.pop_back();
+    check(!table.Load(bytes) && table.Find(10), "SSTR rejects an unterminated string and retains the loaded table");
+    bytes.push_back(0);
+    put32(60, 0x40000000);
+    check(!table.Load(bytes), "SSTR rejects an overflowing string index");
+}
 } // namespace
 
 int GuiSelftest() {
     g_fail = 0;
+    testStringTable();
     // a 12x8 map: two cells (3x3 at (1,1), 4x4 at (6,0)), the baseline on row 5
     std::vector<std::vector<uint8_t>> rows(8, std::vector<uint8_t>(12, 2));
     auto rect = [&](int x, int y, int w, int h) {

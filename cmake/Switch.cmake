@@ -115,7 +115,7 @@ file(GLOB deko_shader_sources CONFIGURE_DEPENDS "${root}/platform/switch/deko/sh
   "${root}/Sly2-Release/*.vert" "${root}/Sly2-Release/*.frag" "${root}/Sly2-Release/*.geom"
   "${root}/Sly3-Release/*.vert" "${root}/Sly3-Release/*.frag" "${root}/Sly3-Release/*.geom")
 if(CANE_BUILD_BENTLEY)
-  file(GLOB hackpack_shader_sources CONFIGURE_DEPENDS "${root}/Bentley-Release/shaders/*.vert" "${root}/Bentley-Release/shaders/*.frag")
+  file(GLOB hackpack_shader_sources CONFIGURE_DEPENDS "${root}/ape-common/agl/shaders/*.vert" "${root}/ape-common/agl/shaders/*.frag")
   list(APPEND deko_shader_sources ${hackpack_shader_sources} "${root}/cmake/vulkan_shaders.py")
   set(hackpack_shaders --bentley)
 endif()
@@ -136,6 +136,7 @@ endif()
 # ---- the Switch layer, shared by the launcher and the games
 add_library(cane_switch STATIC
   "${root}/platform/switch/runtime.cpp"
+  "${root}/platform/switch/network.cpp"
   "${root}/platform/switch/glfw_switch.cpp"
   "${root}/platform/switch/audio_switch.cpp"
   "${root}/platform/switch/audio_audren.cpp"
@@ -208,6 +209,9 @@ file(GLOB sly2_sources CONFIGURE_DEPENDS "${root}/Sly2-Release/*.cpp" "${root}/S
 list(APPEND sly2_sources "${root}/platform/render/fsr.cpp" "${root}/platform/render/texmod.cpp" "${root}/platform/render/gl_vertex_storage.cpp")   # (shared with Sly 3)
 add_library(sly2_game STATIC ${sly2_sources} "${root}/Libraries/miniz/miniz.c" "${root}/Libraries/lz4/lz4.c" "${root}/Libraries/lz4/lz4hc.c" "${root}/assets/prompts/prompt_data.cpp")
 cane_switch_game(sly2_game sly2)
+target_link_libraries(sly2_game PRIVATE cane_shadownet)   # (its headers; the connection itself joins the program below)
+include("${root}/cmake/trophies.cmake")
+cane_trophies(sly2_game sly2)
 target_include_directories(sly2_game PRIVATE "${root}/Sly2-Release" "${root}/platform" "${root}/platform/render" "${root}/Libraries/miniz" "${root}/Libraries/lz4"
   "${root}/assets/prompts" "${gen}/prompts" "${gen}/sly2")
 target_compile_definitions(sly2_game PRIVATE "SLY2N_DEV_ROOT=\"sdmc:/switch/SafeHouse\"" CANE_HAVE_PROMPT_ATLAS=1 CANE_HAVE_GAMECONTROLLERDB=1)
@@ -288,6 +292,8 @@ if(SLY_RUNTIME)
   endif()
 endif()
 cane_switch_game(sly3_game sly3 ${sly3_archives})
+target_link_libraries(sly3_game PRIVATE cane_shadownet)
+cane_trophies(sly3_game sly3)
 target_include_directories(sly3_game PRIVATE "${root}/Sly3-Release" "${root}/platform" "${root}/platform/render" "${root}/Libraries/miniz" "${root}/Libraries/lz4"
   "${root}/assets/prompts" "${gen}/prompts" "${gen}/sly3")
 target_compile_definitions(sly3_game PRIVATE "SLY2N_DEV_ROOT=\"sdmc:/switch/SafeHouse\"" "CANE_TEXMOD_CACHE_GAME=\"sly3\"" CANE_HAVE_PROMPT_ATLAS=1 CANE_HAVE_GAMECONTROLLERDB=1)
@@ -358,16 +364,20 @@ if(CANE_BUILD_BENTLEY)
   find_package(Threads REQUIRED)
   add_library(cane_ui ALIAS cane_switch)
   add_library(glfw ALIAS cane_switch)
+  add_subdirectory(ape-common/physics EXCLUDE_FROM_ALL)
   add_subdirectory(Bentley-Release/physics EXCLUDE_FROM_ALL)
-  include(cmake/bentley_agl.cmake)
-  set_target_properties(bentley_agl PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ${CANE_SWITCH_LTO})
-  add_subdirectory(Bentley-Release/audio EXCLUDE_FROM_ALL)
+  include(ape-common/agl/agl.cmake)
+  set_target_properties(ape-agl PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ${CANE_SWITCH_LTO})
+  add_subdirectory(ape-common/audio EXCLUDE_FROM_ALL)
+  target_compile_options(ape-gui PRIVATE ${cane_switch_options})
+  set_target_properties(ape-gui PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ${CANE_SWITCH_LTO})
   add_subdirectory(Bentley-Release EXCLUDE_FROM_ALL)
   target_sources(Bentley-Release PRIVATE "${root}/assets/prompts/prompt_data.cpp" ${prompt_headers})
   target_include_directories(Bentley-Release PRIVATE "${root}/assets/prompts" "${gen}/prompts")
   target_compile_definitions(Bentley-Release PRIVATE CANE_HAVE_PROMPT_ATLAS=1)
-  cane_switch_game(Bentley-Release hackpack "$<TARGET_FILE:bentley_agl>" "$<TARGET_FILE:bentley_audio>"
-    "$<TARGET_FILE:bentley_physics_native>" "$<TARGET_FILE:bentley_physics>")
+  cane_switch_game(Bentley-Release hackpack "$<TARGET_FILE:ape-world>" "$<TARGET_FILE:ape-agl>" "$<TARGET_FILE:ape-audio>"
+    "$<TARGET_FILE:ape-trophies>"
+    "$<TARGET_FILE:ape-gui>" "$<TARGET_FILE:ape-physics-native>" "$<TARGET_FILE:ape-physics>" "$<TARGET_FILE:ape-common>")
 endif()
 
 # ---- SafeHouse.nro: the launcher's main and the games' objects
@@ -378,7 +388,9 @@ set_target_properties(safehouse PROPERTIES OUTPUT_NAME ${cane_program} SUFFIX ".
 # The launcher imports Sly 3 packages. Each game's miniz symbols stay local to its object.
 target_sources(safehouse PRIVATE "${root}/Libraries/miniz/miniz.c")
 target_include_directories(safehouse PRIVATE "${root}/Libraries/miniz")
-target_link_libraries(safehouse PRIVATE cane_switch)
+target_link_libraries(safehouse PRIVATE cane_switch cane_shadownet)
+# (the ShadowNet page: launcher/shadownet_account.h, its texts in English as the rest of this launcher)
+target_compile_definitions(safehouse PRIVATE CANE_LAUNCHER_ENGLISH=1)
 target_compile_options(safehouse PRIVATE ${cane_switch_options})
 if(CANE_BUILD_BENTLEY)
   target_compile_definitions(safehouse PRIVATE CANE_SWITCH_HACKPACK=1)
@@ -397,9 +409,11 @@ set_property(TARGET safehouse PROPERTY CXX_LINKER_LAUNCHER "${link_launcher}")
 # every pthread starts on cores 1-2 and getenv is cached (platform/switch/runtime.cpp)
 target_link_options(safehouse PRIVATE
   -Wl,--wrap=__syscall_thread_create -Wl,--wrap=getenv -Wl,--wrap=setenv -Wl,--wrap=unsetenv -Wl,--wrap=putenv
-  -Wl,--wrap=avformat_open_input)
+  -Wl,--wrap=avformat_open_input
+  # what the SD card or libnx refuses (platform/switch/runtime.cpp)
+  -Wl,--wrap=rename -Wl,--wrap=chmod -Wl,--wrap=fchmod)
 target_link_libraries(safehouse PRIVATE
-  -Wl,--start-group ${cane_deko_library} ${ffmpeg_libraries} z nx m stdc++ -Wl,--end-group)
+  cane_shadownet_spy -Wl,--start-group ${cane_deko_library} ${ffmpeg_libraries} z nx m stdc++ -Wl,--end-group)
 if(CANE_SWITCH_LTO)
   set_target_properties(safehouse PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO TRUE)
   target_link_options(safehouse PRIVATE -flto=auto)

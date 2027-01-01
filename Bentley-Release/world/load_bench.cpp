@@ -3,6 +3,7 @@
 // time to the GPU having it all (glFinish), the heap and RSS the level keeps and the bytes given to the GPU. Five
 // runs (the first reads the packs from disk / the page cache), the best and the median printed. OUT.level.txt:
 // agl::DumpLevel of the loaded level (equal between two builds = the same draw input).
+#include "agl/bentley_agl.h"
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
@@ -18,12 +19,12 @@
 #include <unistd.h>
 #endif
 
-#include "../ape/apefs.h"
-#include "../ape/leveldef.h"
-#include "../ape/headless.h"
+#include "ape/apefs.h"
+#include "ape/leveldef.h"
+#include "agl/headless.h"
 #include "agl/agl.h"
 #include "agl/agl_internal.h"
-#include "anim.h"
+#include "../../ape-common/world/anim.h"
 #include "glfw_platform.h"
 #include "vulkan/vk_game.h"
 

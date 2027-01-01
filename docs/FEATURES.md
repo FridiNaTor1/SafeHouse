@@ -7,8 +7,8 @@ can be turned off where it changes how the game looks or plays.
 
 ## The launcher
 
-- **One window for every game:** Sly 1, Sly 2 and Sly 3 (plus Thieves in Time and Bentley's Hackpack, listed for
-  later). Mouse, keyboard and controller navigation, with on-screen keyboard and button prompts for the controller in
+- **One window for every game:** Sly 1, Sly 2, Sly 3 and Bentley's Hackpack (Thieves in Time is in development and has
+  nothing to play yet). Mouse, keyboard and controller navigation, with on-screen keyboard and button prompts for the controller in
   use.
 - **Install from your disc image:** pick or drag in an `.iso`. The launcher identifies the game and the region, checks
   the free space and that the image is complete, then installs and verifies it. An image of another game is refused

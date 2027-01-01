@@ -30,6 +30,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include "game/ship3.h"
 #endif
 #include "shop.h"
+#include "trophies.h"
 #include "debugmenu.h"
 
 #include <GLFW/glfw3.h>
@@ -207,6 +208,7 @@ void ApplyPcInputEnv()
             else if (k.rfind("key", 0) == 0 && std::atoi(k.c_str() + 3) >= 0 && std::atoi(k.c_str() + 3) < PCA_Max)
                 g_pcinput.keyboard[size_t(std::atoi(k.c_str() + 3))] = n;
             else if (k == "mousecamera") g_pcinput.fMouseCamera = n != 0;
+            else if (k == "tunnelstick") g_saveopts.fTunnelStick = n != 0;
             else if (k == "hackmouse") g_pcinput.fHackMouseAim = n != 0;
             else if (k == "debugkeys") g_pcinput.fDebugKeys = n != 0;
             else if (k == "invcx") g_pcinput.fMouseInvertX = n != 0;
@@ -561,7 +563,9 @@ uint64_t GrfKeyboardHeld(GLFWwindow* window)
         if (FKeyHeld(window, g_pcinput.cameraKeys[size_t(i)])) grf |= 1ull << (PCA_Max + i);
     for (int i = 0; i < 2; ++i)
         if (FKeyHeld(window, g_pcinput.tankKeys[size_t(i)])) grf |= 1ull << (PCA_Max + 6 + i);
+#if !defined(__ANDROID__)   // (there it is Android's Back: no keyboard, so the prompts stay)
     if (!s_fSplitNoKeys && glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) grf |= 1ull << (PCA_Max + 4);
+#endif
     if (!s_fSplitNoKeys && glfwGetKey(window, GLFW_KEY_ENTER) == GLFW_PRESS) grf |= 1ull << (PCA_Max + 5);
     return grf;
 }
@@ -644,6 +648,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
 #endif
             else if (FCutsceneActive() && !FSkipCutWaitsForButton()) context = TouchContext::Cinematic;
         }
+        if (FTrophyPageOpen()) context = TouchContext::Page;   // (a finger beside the buttons is the page's)
         cane::mobile::setTouchContext(context);
     }
 #endif
@@ -964,6 +969,7 @@ bool FMenuCursor(float* pxCanvas, float* pyCanvas)
 bool FMenuCursorMoved() { return s_fMenuCursor && s_fFreeMoved; }
 void SetMenuMouseTarget() { s_fMenuTarget = true; }
 bool FMenuClick() { return s_fMenuClick; }
+bool FMenuHeld() { return s_fMenuCursor && s_afButton[GLFW_MOUSE_BUTTON_LEFT]; }
 
 bool FCursorPicture(float* pxNdc, float* pyNdc, bool* pfLeft)
 {

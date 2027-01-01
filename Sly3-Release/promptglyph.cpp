@@ -6,6 +6,7 @@
 
 #include "pcinput.h"
 #include "porttext.h"
+#include "prompthints.h"
 #include "shop.h"
 
 #include "../platform/button_prompts.h"
@@ -15,6 +16,7 @@
 
 #include <cctype>
 #include <cstdint>
+#include <string_view>
 
 namespace
 {
@@ -29,6 +31,8 @@ constexpr GLYPHACTION s_aglyphaction[] = {
     // (lang: the words L3 / R3 in the text, StrPromptButtonWords) the sticks pressed: pseudo glyphs the icon font
     // draws as its sticks '(' / ')' (screenobj.cpp FONTBRX), resolved to the button / key bound to L3 / R3
     {'{', PCA_L3}, {'}', PCA_R3},
+    // a hint's second Cross with an action of its own (StrPromptHintGlyphs), drawn as X
+    {'x', PCA_Cross},
 };
 
 int ActionFromGlyph(char ch)
@@ -42,38 +46,22 @@ int s_textId = -1;
 char s_chKeyOverride = '\0';
 int s_keyOverride = 0, s_padOverride = -2;
 std::optional<Family> s_familyOverride;
-constexpr int s_idTurretBriefing = 1594;
-constexpr int s_idTankBriefing = 2268;
 
 int PromptBinding(char ch, int button, bool controller)
 {
     if (!sly2actions::profile.enabled)
         return controller ? g_pcinput.gamepad[size_t(button)] : g_pcinput.keyboard[size_t(button)];
 
-    // USA string IDs for prompts that describe a specific action even outside its live context.
     using sly2actions::Action;
-    struct Cue { int textId; char glyph; Action action; };
-    static constexpr Cue cues[] = {
-        {211, 'R', Action::Paraglider}, {3237, 'R', Action::Paraglider},
-        {647, 'R', Action::Photo},
-        {754, 'O', Action::SlyPickpocket}, {1430, 'O', Action::SlyPickpocket},
-        {753, 'R', Action::BentleyDart}, {807, 'R', Action::BentleyDart}, {1465, 'R', Action::BentleyDart},
-        {340, 'S', Action::CarryThrow}, {344, 'S', Action::CarryThrow}, {804, 'S', Action::CarryThrow},
-        {1398, 'S', Action::CarryThrow}, {1399, 'S', Action::CarryThrow},
-        {3220, 'X', Action::VehicleDrive}, {3220, 'S', Action::VehiclePrimary},
-        {s_idTurretBriefing, 'R', Action::TurretFire},
-        {s_idTankBriefing, 'R', Action::VehiclePrimary},
-        {900, 'X', Action::RcBomb}, {1091, 'X', Action::RcBomb}, {1091, 'S', Action::RcFire},
-        {1676, 'X', Action::RcBomb}, {2563, 'X', Action::RcBomb}, {2563, 'S', Action::RcFire},
-        {3248, 'X', Action::RcBomb}, {3249, 'X', Action::RcBomb}, {3249, 'S', Action::RcFire},
-    };
-    Action action = Action::Count;
-    for (const Cue& cue : cues)
-        if (cue.textId == s_textId && cue.glyph == ch) { action = cue.action; break; }
+    Action action;
+    // (a hint names the action it teaches, whoever is in control while it shows)
+    bool fAction = sly3hint::FActionOfHint(s_textId, ch, button, &action);
     const Action slot = cane::sly2input::legacyButtonAction(button);
-    if (FGadgetMenuShown() && cane::sly2input::isGadgetSlot(slot)) action = slot;
-    if (action == Action::Count) {
-        if (FMouseMenuUp()) return controller ? g_pcinput.gamepad[size_t(button)] : g_pcinput.keyboard[size_t(button)];
+    if (FGadgetMenuShown() && cane::sly2input::isGadgetSlot(slot)) { action = slot; fAction = true; }
+    if (!fAction)
+    {
+        // (a menu, or the players' pad taken: the pad reads the basic bindings then, pcinput.cpp bindingFor)
+        if (FPcMenuMode()) return controller ? g_pcinput.gamepad[size_t(button)] : g_pcinput.keyboard[size_t(button)];
         action = sly2actions::ForPromptButton(button);
     }
     return sly2actions::Binding(action, button, controller);
@@ -119,21 +107,29 @@ PROMPTKEYGLYPH::~PROMPTKEYGLYPH()
     s_familyOverride = familyPrev;
 }
 
-std::string StrPromptButtonWords(const std::string& text, int textId)
+std::string StrPromptHintGlyphs(const std::string& text, int textId)
+{
+    if (!sly2actions::profile.enabled || g_pcinput.fAlwaysOriginalPs || FTouchPadActive() || textId != 938) return text;
+    constexpr std::string_view cross = "&2X&.";
+    const size_t i = text.find(cross);
+    const size_t i2 = i == std::string::npos ? i : text.find(cross, i + cross.size());
+    if (i2 == std::string::npos) return text;
+    std::string out = text;
+    out[i2 + 2] = 'x';
+    return out;
+}
+
+std::string StrPromptButtonWords(const std::string& text)
 {
     if (g_pcinput.fAlwaysOriginalPs) return text;
     // (the on-screen pad: its buttons carry these words themselves, so the text keeps them)
     if (FTouchPadActive()) return text;
-    const bool fireBriefing = sly2actions::profile.enabled &&
-        (textId == s_idTurretBriefing || textId == s_idTankBriefing);
     if (text.find("START") == std::string::npos && text.find("SELECT") == std::string::npos &&
-        text.find("L3") == std::string::npos && text.find("R3") == std::string::npos &&
-        !(fireBriefing && text.find("R1") != std::string::npos)) return text;
-    struct WORD { const char* sz; size_t cch; const char* szIcon; bool briefingOnly = false; };
+        text.find("L3") == std::string::npos && text.find("R3") == std::string::npos) return text;
+    struct WORD { const char* sz; size_t cch; const char* szIcon; };
     // (lang 2026-11-10: L3 / R3 too, the stick buttons every language names by their code: "the L3 button", "Touche
     // L3 :", "L3-Taste", "R3 tasten", ...)
-    static constexpr WORD s_aword[] = {{"START", 5, "&2!&."}, {"SELECT", 6, "&2_&."}, {"L3", 2, "&2{&."}, {"R3", 2, "&2}&."},
-                                       {"R1", 2, "&2R&.", true}};
+    static constexpr WORD s_aword[] = {{"START", 5, "&2!&."}, {"SELECT", 6, "&2_&."}, {"L3", 2, "&2{&."}, {"R3", 2, "&2}&."}};
     auto fLetter = [](unsigned char ch) { return std::isalnum(ch) || ch >= 0x80; };
     std::string out;
     out.reserve(text.size());
@@ -152,7 +148,7 @@ std::string StrPromptButtonWords(const std::string& text, int textId)
             for (const WORD& w : s_aword)
                 // (after the word: not another capital or digit; a lower-case letter is a compound's next part, as the
                 // Swedish "STARTknappen")
-                if ((!w.briefingOnly || fireBriefing) && text.compare(i, w.cch, w.sz) == 0 &&
+                if (text.compare(i, w.cch, w.sz) == 0 &&
                     (i + w.cch == text.size() || !(std::isupper(uint8_t(text[i + w.cch])) || std::isdigit(uint8_t(text[i + w.cch])))))
                 {
                     out += w.szIcon;

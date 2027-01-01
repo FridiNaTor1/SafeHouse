@@ -659,12 +659,10 @@ def main():
             render("touch-options", ps3 + ["--screen", "options", "--pointer", "d640,400 m640,300 u"], plain)
             image = read_png(render("glide", ps3 + ["--screen", "glide"], plain))
             assert near(pixel(image, 640, 299), (13, 19, 79)), pixel(image, 640, 299)     # between two pages: no logo in the middle
-            # the pages after Sly 3: Sly 4 and the Hackpack (the launcher's logos, in development: a tap starts nothing),
-            # then the developers; they lie over the other half of the world
+            # the pages after Sly 3: the Hackpack (the launcher's logo; Sly 4 only with SAFEHOUSE_SLY4=1), then the
+            # developers; they lie over the other half of the world
             sky, paris = (13, 19, 79), (130, 52, 98)
-            image = read_png(render("sly4", games + ["--nav", "right,right,right,right", "--pointer", "w " * 20 + "d640,299 u"], plain))
-            assert near(pixel(image, 100, 60), sky), pixel(image, 100, 60)               # the game pages' strips repeat on under Sly 4
-            image = read_png(render("hackpack", games + ["--nav", "right,right,right,right,right"], plain))
+            image = read_png(render("hackpack", games + ["--nav", "right,right,right,right"], plain))
             assert near(pixel(image, 100, 60), sky) and near(pixel(image, 1270, 60), sky), (pixel(image, 100, 60), pixel(image, 1270, 60))
 
             if a.hackpack:
@@ -673,7 +671,7 @@ def main():
                 hp.mkdir(parents=True)
                 manifest = hp / "installation.json"
                 manifest.write_text(json.dumps({"game": "hackpack", "license": "full", "asset_version": 7}))
-                hp_page = ps3 + ["--live", "--nav", "right,right,right,right,right"]
+                hp_page = ps3 + ["--live", "--nav", "right,right,right,right"]
                 runtime = bin_dir / f"Bentley-Release{copied.suffix}"
                 runtime.touch()
                 installed = read_png(render("hackpack-installed", hp_page, plain))
@@ -697,17 +695,15 @@ def main():
                 for x in range(1, len(row)):
                     assert max(abs(a - b) for a, b in zip(row[x], row[x - 1])) <= 6, (where, "an edge at", x, row[x - 1], row[x])
                 return row
-            # the dark bar the scene has between its halves is not shown (the camera right over it: Sly 3 -> Sly 4)
-            image = read_png(render("glide-sly3-sly4", games + ["--screen", "glide:4.5"], plain))
-            assert all(near(c, sky) for c in continuous(image, 60, "sly3-sly4")), "not the game pages' sky between Sly 3 and Sly 4"
-            image = read_png(render("glide-sly4-hackpack", games + ["--screen", "glide:5.5"], plain))
-            assert all(near(c, sky) for c in continuous(image, 60, "sly4-hackpack")), "not the game pages' sky between Sly 4 and the Hackpack"
+            # the dark bar the scene has between its halves is not shown (the camera right over it: Sly 3 -> Hackpack)
+            image = read_png(render("glide-sly3-hackpack", games + ["--screen", "glide:4.5"], plain))
+            assert all(near(c, sky) for c in continuous(image, 60, "sly3-hackpack")), "not the game pages' sky between Sly 3 and the Hackpack"
             # after the Hackpack: the change to Paris, cross-faded, from the game pages' sky on the left to Paris on the right
-            image = read_png(render("glide-hackpack-developers", games + ["--screen", "glide:6.5"], plain))
+            image = read_png(render("glide-hackpack-developers", games + ["--screen", "glide:5.5"], plain))
             row = continuous(image, 60, "hackpack-developers")
             assert near(row[0], sky) and near(row[-1], paris), (row[0], row[-1])
             for size in ("3840x1080", "2400x1080", "1024x768"):  # (32:9, a phone's 20:9, 4:3)
-                for at in ("5", "6", "6.5", "7"):
+                for at in ("5", "5.5", "6"):
                     image = read_png(render(f"strip-{at}-{size}", games + ["--size", size, "--screen", f"glide:{at}"], plain))
                     continuous(image, 40, f"glide:{at} {size}")
             # the developers: five circles with the launcher's own pictures (no PS3 data needed for them); a silhouette

@@ -430,7 +430,7 @@ bool pinShortcut(const std::string& id, const std::string& label, const std::str
     e.check();
     return ok;
 }
-TouchState touchState() { std::lock_guard lock(stateMutex); return touch; }
+TouchState touchState() { std::lock_guard lock(stateMutex); return ::touch; }
 bool touchInputRecently() {
     std::lock_guard lock(stateMutex);
     return std::chrono::steady_clock::now()-lastTouchInput<std::chrono::milliseconds(300);
@@ -462,6 +462,10 @@ void vibrate(int amplitude) {
         std::fprintf(stderr, "vibrate: %s\n", failure.what());
     }
 }
+touch::PageFinger& pageFinger() {
+    static touch::PageFinger finger;
+    return finger;
+}
 void setTouchContext(TouchContext context) {
     {
         std::lock_guard lock(stateMutex);
@@ -470,15 +474,16 @@ void setTouchContext(TouchContext context) {
                 // A short tap can start and end between game frames. Keep one direction for
                 // one sample, giving a held direction priority over an earlier tap.
                 const unsigned arrows = panelHeld ? panelHeld : panelTap;
-                for (int i = firstDpadButton; i < 15; ++i) touch.buttons[i] = (arrows >> i) & 1u;
+                for (int i = firstDpadButton; i < 15; ++i) ::touch.buttons[i] = (arrows >> i) & 1u;
                 panelTap = 0;
             }
             return;
         }
         // Java updates the layout asynchronously. Release the old controls before the
         // game reads them and ignore late events from that layout in nativeTouch.
-        if (lockContext(touchContext) || lockContext(int(context))) clearTouchInput(touch.active);
+        if (lockContext(touchContext) || lockContext(int(context))) clearTouchInput(::touch.active);
         touchContext = int(context);
+        if (context == TouchContext::Page) pageFinger().clear();
     }
     try {
         Environment e;
@@ -660,6 +665,13 @@ Java_org_safehouse_android_NativeBridge_nativeTouch(JNIEnv* env, jclass, jboolea
             panelHeld = arrows;
         }
     }
+}
+extern "C" JNIEXPORT void JNICALL
+Java_org_safehouse_android_NativeBridge_nativePageFinger(JNIEnv*, jclass, jboolean held, jfloat x, jfloat y) {
+    if (!std::isfinite(x) || !std::isfinite(y)) return;
+    cane::android::pageFinger().set(held, x, y);
+    std::lock_guard lock(stateMutex);
+    lastTouchInput = std::chrono::steady_clock::now();
 }
 extern "C" JNIEXPORT void JNICALL
 Java_org_safehouse_android_NativeBridge_nativeThermalStatus(JNIEnv*, jclass, jint status) {

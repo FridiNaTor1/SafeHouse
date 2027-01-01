@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
 # The CMake project keeps its old name (ProjectCane): CMAKE_PROJECT_VERSION, cache entries and existing build
 # directories depend on it. The product is called SafeHouse (platform/brand.h).
-project(ProjectCane VERSION 0.5.0 LANGUAGES C CXX)
+project(ProjectCane VERSION 0.6.0 LANGUAGES C CXX)
+# ShadowNet: the client library (cmake/shadownet.cmake; every platform)
+include(cmake/shadownet.cmake)
 # Workflow run numbers belong to a repository. Keep the two release
 # channels separate even if an upstream run has a higher patch number.
 set(SAFEHOUSE_SHAKOS_CHANNEL OFF)
@@ -19,6 +21,9 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/File Extractor/hackpack/hp_keys_builtin.h
  set(cane_hackpack_keys_default ON)
 endif()
 option(CANE_HACKPACK_BUILTIN_KEYS "Include the optional platform keys header" ${cane_hackpack_keys_default})
+if(CANE_BUILD_BENTLEY)
+ add_subdirectory(ape-common EXCLUDE_FROM_ALL)
+endif()
 # Nintendo Switch (the switch-release preset): cmake/Switch.cmake
 if(NINTENDO_SWITCH)
  include(cmake/Switch.cmake)
@@ -117,12 +122,12 @@ if(CANE_BUILD_BENTLEY)
   cane_link_ffmpeg(cane-extractor avcodec avutil)
   target_compile_definitions(cane-extractor PRIVATE CANE_HACKPACK_FFMPEG=1)
  endif()
- target_include_directories(cane-extractor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/libchdr/deps/lzma-26.02/include")
+ target_link_libraries(cane-extractor PRIVATE ape-common)
 endif()
-# Bentley's Hackpack physics: our own library, behaviourally matched to the game's Havok 2011.3 (Bentley-Release/
-# physics, notes/PHYSICS.md): bentley_physics (+ the HKX loader), its ctest and the bentley-physics-tool dev tool
+# Shared rigid-body physics and Hackpack's HKX tool and tests.
 if(CANE_BUILD_BENTLEY)
  include(CTest)
+ add_subdirectory(ape-common/physics)
  add_subdirectory(Bentley-Release/physics)
 endif()
 if(WIN32)
@@ -144,9 +149,9 @@ endif()
 if(CANE_BUILD_GAME)
  include(cmake/sly1.cmake)
 endif()
-# Bentley's Hackpack: the Agl render layer and its shader families (cmake/bentley_agl.cmake)
+# Bentley's Hackpack: the Agl render layer and its shader families (ape-common/agl/agl.cmake)
 if(CANE_BUILD_BENTLEY)
- include(cmake/bentley_agl.cmake)
+ include(ape-common/agl/agl.cmake)
 endif()
 if(CANE_BUILD_LAUNCHER)
  file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
@@ -154,6 +159,9 @@ if(CANE_BUILD_LAUNCHER)
  add_executable(cane-launcher launcher/main.cpp "${CMAKE_BINARY_DIR}/generated/launcher_font.h")
  # The target keeps its name; the program is "safehouse" (safehouse.exe on Windows).
  set_target_properties(cane-launcher PROPERTIES OUTPUT_NAME safehouse)
+ # The trophies of Sly 1, 2 and 3 for the Trophies tab (launcher/ui/trophies_view.h)
+ include(cmake/trophies.cmake)
+ cane_trophy_sets(cane-launcher sly1 sly2 sly3)
  foreach(image logo icon)
   set(image_header "${CMAKE_BINARY_DIR}/generated/launcher_${image}.h")
   set(image_source "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/safehouse-${image}.png")
@@ -210,7 +218,7 @@ if(CANE_BUILD_LAUNCHER)
  endif()
  configure_file(cmake/safehouse_version.h.in "${CMAKE_BINARY_DIR}/generated/safehouse_version.h" @ONLY)
  target_include_directories(cane-launcher BEFORE PRIVATE "${glfw_SOURCE_DIR}/include" "${CMAKE_BINARY_DIR}/generated")
- target_link_libraries(cane-launcher PRIVATE cane_ui cane_chd Threads::Threads ${CMAKE_DL_LIBS})
+ target_link_libraries(cane-launcher PRIVATE cane_ui cane_chd cane_shadownet Threads::Threads ${CMAKE_DL_LIBS})
  if(WIN32)
   # The update check and download (launcher/update.h): WinHTTP.
   target_link_libraries(cane-launcher PRIVATE winhttp)
@@ -259,8 +267,7 @@ include(CTest)
 if(BUILD_TESTING AND CANE_BUILD_BENTLEY)
  add_executable(cane-hackpack-tests "File Extractor/hackpack/hp_tests.cpp" Libraries/miniz/miniz.c)
  target_include_directories(cane-hackpack-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/miniz")
- target_include_directories(cane-hackpack-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/libchdr/deps/lzma-26.02/include")
- target_link_libraries(cane-hackpack-tests PRIVATE cane_platform cane_chd Threads::Threads)
+ target_link_libraries(cane-hackpack-tests PRIVATE cane_platform ape-common Threads::Threads)
  if(CANE_HACKPACK_BUILTIN_KEYS)
   target_compile_definitions(cane-hackpack-tests PRIVATE CANE_HACKPACK_BUILTIN_KEYS=1)
  endif()
@@ -283,8 +290,9 @@ if((WIN32 OR APPLE) AND (CANE_BUILD_GAME OR CANE_BUILD_SLY2 OR CANE_BUILD_SLY3 O
  set(SDL2_LIBRARIES SDL2::SDL2)
  install(FILES "${sdl2_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses/sdl2)
 endif()
-# Bentley's Hackpack audio (Bentley-Release/audio: our SCREAM, XVAG streams, the SoundMgr facade, bentley-audio)
+# Shared Ape audio and Hackpack audio inspection tools.
 if(CANE_BUILD_BENTLEY)
+ add_subdirectory(ape-common/audio)
  add_subdirectory(Bentley-Release/audio)
 endif()
 # Bentley's Hackpack's native port (Bentley-Release/CMakeLists.txt; in development, notes/ENGINE.md)
@@ -295,6 +303,12 @@ if(CANE_BUILD_BENTLEY AND NOT ANDROID AND NOT CANE_IOS)
  if(BUILD_TESTING)
   # the engine core on synthetic data (XMB runtime, name hash, tuning registry, level-def handlers): no game data
   add_test(NAME bentley-engine COMMAND Bentley-Release --engine-selftest)
+  # the render layer's helper threads: a helper that wakes late never runs the next job's work
+  add_executable(cane-agl-parallel-tests ape-common/agl/test_parallel.cpp ape-common/agl/agl_parallel.cpp)
+  target_compile_features(cane-agl-parallel-tests PRIVATE cxx_std_20)
+  target_link_libraries(cane-agl-parallel-tests PRIVATE Threads::Threads)
+  add_test(NAME agl-parallel COMMAND cane-agl-parallel-tests 5)
+  set_tests_properties(agl-parallel PROPERTIES TIMEOUT 60)
   # Spark Runner's tilt: the original's accelerometer formula against the RPCS3 traces, our input mappings
   add_test(NAME bentley-tilt COMMAND Bentley-Release --tilt-selftest)
   # the headless test mode (notes/ENGINE.md): GLFW's null platform + lavapipe, a frame drawn offscreen and read back,
@@ -317,6 +331,20 @@ if(CANE_BUILD_BENTLEY AND NOT ANDROID AND NOT CANE_IOS)
     set_tests_properties(bentley-leak-${leak_short} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900
       ENVIRONMENT "BENTLEY_INSTALL=${BENTLEY_TEST_INSTALL};BENTLEY_${leak_mg}_AUTOPLAY=1;BENTLEY_AUTOPLAY_REPLAY=1;HOME=${leak_dir}/home;XDG_CONFIG_HOME=${leak_dir}/home/.config;XDG_DATA_HOME=${leak_dir}/home/.local/share;XDG_CACHE_HOME=${leak_dir}/home/.cache;XDG_STATE_HOME=${leak_dir}/home/.local/state;SDL_AUDIODRIVER=dummy;MESA_SHADER_CACHE_DISABLE=1;LP_NUM_THREADS=2")
    endforeach()
+   # trophies (docs/TROPHIES.md): System Cracker A won on autoplay with 99 tokens preset in the save (BENTLEY_SAVE_POKE:
+   # Spark Runner's cells' challenge bits) reaches Game.Awards.numTokens1 (100) through the original's award check
+   # (save::ApplyChallenges -> CheckAwards -> GiveAward("Tokens1")): trophy 10 and no other
+   set(trophy_dir "${CMAKE_BINARY_DIR}/bentley-trophy-stage")
+   add_test(NAME bentley-trophy-stage
+            COMMAND Bentley-Release --headless --level SystemCrackerA --fixed-step --frames 1100 --size 320x180
+                    --data-dir "${BENTLEY_TEST_INSTALL}" --user-dir "${trophy_dir}/user")
+   set_tests_properties(bentley-trophy-stage PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900
+     PASS_REGULAR_EXPRESSION "trophies: earned 10 [(]bronze[)]" FAIL_REGULAR_EXPRESSION "trophies: earned ([0-9]|1[1-4]) "
+     FIXTURES_REQUIRED bentley-trophy-clean
+     ENVIRONMENT "BENTLEY_SC_AUTOPLAY=1;BENTLEY_SAVE_POKE=5:200=1fx19/c,2e4=f;HOME=${trophy_dir}/home;XDG_CONFIG_HOME=${trophy_dir}/home/.config;XDG_DATA_HOME=${trophy_dir}/home/.local/share;XDG_CACHE_HOME=${trophy_dir}/home/.cache;XDG_STATE_HOME=${trophy_dir}/home/.local/state;SDL_AUDIODRIVER=dummy;MESA_SHADER_CACHE_DISABLE=1;LP_NUM_THREADS=2")
+   # (a fresh user folder every run: an earned trophy is only earned once)
+   add_test(NAME bentley-trophy-stage-clean COMMAND "${CMAKE_COMMAND}" -E rm -rf "${trophy_dir}/user")
+   set_tests_properties(bentley-trophy-stage-clean PROPERTIES FIXTURES_SETUP bentley-trophy-clean)
    # (the check itself: System Cracker A with a real fake leak, 4 MB malloc'ed and never freed every 30 frames: its verdict must say heap.bytes GREW)
    set(leak_dir "${CMAKE_BINARY_DIR}/bentley-leak/inject")
    add_test(NAME bentley-leak-inject
@@ -506,6 +534,11 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/platform/touch_layout_t
  target_link_libraries(cane-touch-layout-tests PRIVATE cane_platform)
  add_test(NAME touch-layout COMMAND cane-touch-layout-tests)
 endif()
+# Local split-screen co-op's shared pieces (platform/coop.h: the views' layout, the seats, the settings; docs/COOP.md)
+if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/platform/coop_test.cpp")
+ add_executable(cane-coop-tests platform/coop_test.cpp)
+ add_test(NAME coop COMMAND cane-coop-tests)
+endif()
 # The Monitor option's identifiers and fallback (platform/monitor_select.h)
 if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/platform/monitor_select_test.cpp")
  add_executable(cane-monitor-select-tests platform/monitor_select_test.cpp)
@@ -551,6 +584,26 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/platform/display_pacing
  add_executable(cane-display-pacing-tests platform/display_pacing_test.cpp)
  target_link_libraries(cane-display-pacing-tests PRIVATE Threads::Threads)
  add_test(NAME display-pacing COMMAND cane-display-pacing-tests)
+endif()
+if(BUILD_TESTING)
+ # ShadowNet's client library (shadownet/): offline unit tests; the same program's --cli drives the checks
+ # against a private server (scripts/test-shadownet.py)
+ add_executable(cane-shadownet-tests shadownet/shadownet_tests.cpp)
+ target_link_libraries(cane-shadownet-tests PRIVATE cane_shadownet Threads::Threads)
+ target_include_directories(cane-shadownet-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/include")
+ add_test(NAME shadownet-client COMMAND cane-shadownet-tests "${CMAKE_BINARY_DIR}/shadownet-tests-scratch")
+ # the trophies of Sly 1, 2 and 3 (docs/TROPHIES.md): the sets, the mark, one message for a save, the platinum, the pictures
+ include(cmake/trophies.cmake)
+ add_executable(cane-sly-trophy-tests ape-common/trophies/sly_trophies_tests.cpp)
+ cane_trophies(cane-sly-trophy-tests sly1 sly2 sly3)
+ target_link_libraries(cane-sly-trophy-tests PRIVATE Threads::Threads)
+ add_test(NAME sly-trophies COMMAND cane-sly-trophy-tests "${CMAKE_BINARY_DIR}/sly-trophy-tests-scratch")
+ # trophies (docs/TROPHIES.md): the store, the platinum rule, the languages, the installer's trophy pack converter
+ if(TARGET ape-trophies)
+  add_executable(cane-trophy-tests ape-common/trophies/trophies_tests.cpp)
+  target_link_libraries(cane-trophy-tests PRIVATE ape-trophies cane_platform Threads::Threads)
+  add_test(NAME trophies COMMAND cane-trophy-tests "${CMAKE_BINARY_DIR}/trophy-tests-scratch")
+ endif()
 endif()
 if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/install_tests.cpp")
  add_executable(cane-install-tests tests/install_tests.cpp)
@@ -799,3 +852,5 @@ if(BUILD_TESTING AND CANE_BUILD_LAUNCHER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}
   set_property(TARGET cane-launcher-tests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
  endif()
 endif()
+
+include(Sly4-Release/install.cmake OPTIONAL)

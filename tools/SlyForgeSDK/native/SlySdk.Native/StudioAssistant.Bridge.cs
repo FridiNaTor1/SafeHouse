@@ -48,9 +48,10 @@ internal sealed partial class StudioAssistant
         if (bridge == null) return;
         Config.Text = Format.SelectedIndex switch
         {
-            0 => bridge.ClaudePowerShell,
-            1 => bridge.CodexPowerShell,
-            2 => bridge.DesktopJson,
+            0 => bridge.DesktopJson,
+            1 => bridge.CommandLine,
+            2 => bridge.ClaudePowerShell,
+            3 => bridge.CodexPowerShell,
             _ => bridge.CodexToml
         };
     }
@@ -126,7 +127,7 @@ internal sealed partial class StudioAssistant
         async Task<StudioAiPlan> Verify(string text)
         {
             var snapshot=shared ?? throw new StudioMcpToolException("Call get_context to refresh the snapshot.");
-            var result=await StudioPlanRepair.PreviewAsync(snapshot,text,token);
+            var result=await StudioPlanCheck.PreviewAsync(snapshot,text,token);
             token.ThrowIfCancellationRequested();
             if (closed || generation!=linkEpoch || bridge==null || AppsTab.IsChecked!=true ||
                 Busy || Reviewing || !ReferenceEquals(snapshot,shared))
@@ -209,7 +210,7 @@ internal sealed partial class StudioAssistant
                 token.ThrowIfCancellationRequested();
                 shared=null;
                 SetCompact(false);
-                Present(preview,"",T("Gekoppelde app","Linked app"));
+                Present(preview,T("Gekoppelde app","Linked app"));
                 string id=Guid.NewGuid().ToString("N");
                 currentProposal=id;
                 if (proposals.Count >= 48) {var old=proposals.Keys.First(); proposals.Remove(old); progress.Remove(old);}
