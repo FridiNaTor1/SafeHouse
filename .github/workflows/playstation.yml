@@ -26,6 +26,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
+            Sly2-Release
             Sly3-Release
             Libraries/lz4
             Libraries/include/vulkan
