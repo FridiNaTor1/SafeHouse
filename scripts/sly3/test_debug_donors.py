@@ -4,6 +4,7 @@ import os
 import re
 import struct
 import unittest
+from functools import lru_cache
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "Sly3-Release"
@@ -22,6 +23,48 @@ PROP_GROUPS = {
     "Antenna": "antenna", "Bottle": "o_bottle", "Metal fence": "o_fence_metal",
     "Fence post": "m_fence_post", "Pot": "p_pot", "Stool": "p_stool", "Tent": "p_pup_tent",
     "Warning sign": "p_sign_danger", "Keg rack": "p_keg_rack",
+    "Apartment door": "v_door_apt", "Divan": "v_divan", "Police boat": "v_canal_boat_police_art",
+    "Police helicopter": "v_chopper_carmelita", "Valve": "v_tar_valve", "Keypad": "keypad",
+    "Ornate door": "v_door_apt_fancy", "Double apartment door": "v_door_apt_double",
+    "Coffee roaster": "v_coffee_roaster", "Venetian tree": "v_tree",
+    "Round chimney": "v_chimney_round", "Opera doors": "v_door_opera", "Covered table": "v_hide_table",
+    "Steering wheel": "v_steering_wheel", "Skylight": "v_skylight_murray",
+    "Cellar doors": "v_door_cellar", "Tall chimney": "v_chimney_long",
+    "Coffee display": "v_coffee_display", "Coffee station": "v_coffee_station",
+    "Tablecloth": "table_tablecloth", "Blueprint": "v_blueprint", "Tar pipe": "v_tar_pipe",
+    "Cupid fountain": "v_fountain_cupid", "Iron gate": "v_door_iron_bar", "Office desk": "v_cop_desk",
+    "Glass bottle": "o_fragile_bottle", "Wind pump": "o_windmill", "Drill cart": "o_drill_cart",
+    "Climbing tree": "climb_tree", "Mine cart": "o_minecart_hide", "Bar doors": "o_door_bar",
+    "Oil drum": "o_oil_drum", "Cave door": "o_door_cave", "Brick chimney": "o_chimney",
+    "Log bench": "o_log_bench", "Wrecked truck": "o_truck_broken",
+    "Factory chimney": "o_chimeny_factory", "Hangar doors": "h_hangar_doors",
+    "Room door": "h_door_room_int", "Hotel entrance": "h_door_hotel",
+    "Airship terminal": "h_blimp_terminal", "Manhole cover": "h_manhole_cover", "Dutch tree": "h_tree",
+    "Haystack": "h_crawl_heystack", "Stack of cans": "h_can_column", "Bar stool": "h_bar_stool",
+    "Lobby table": "h_table_lobby", "Hotel chair": "h_chair_hotel", "Luggage cart": "h_luggage_cart",
+    "House of cards": "h_house_of_cards", "Dresser": "h_dresser", "Television": "h_tv",
+    "Mountain door": "c_door_mountain", "Hollow tree": "c_crawl_tree", "Double doors": "c_door_double",
+    "Palace doors": "c_door_double_palace", "Crypt": "c_grave_crypt",
+    "Firework bundle": "c_fireworks_bundle", "Van": "c_van_suv", "Bamboo": "c_bamboo_tree_high_res",
+    "Rickshaw": "c_rickshaw_hide", "Temple bell": "c_bell", "Powder keg": "c_powder_keg",
+    "Speed bump": "c_rccar_bump", "Chest freezer": "c_chest_freezer", "Hatch": "c_door_hatch",
+    "Tall headstone": "c_grave_headstone_tall", "Square door": "c_door_square",
+    "Wooden post": "c_fence_post", "Gateway arch": "c_rail_arch", "Square table": "c_table_square",
+    "Square chair": "c_chair_square", "Pinwheel": "c_pinwheel", "Palace window": "c_window_hall",
+    "Weapon rack": "c_weaponsrack", "Pig statue": "c_pig_statue_medium", "Hall door": "c_door_hall",
+    "Candle": "c_candle", "Room divider": "c_partition", "Paper door": "c_door_paper",
+    "Banquet table": "c_table_fancy", "Baboon statue": "c_baboon_statue",
+    "Dragon head": "c_dragon_head", "Palace fence": "c_fence_hall_b", "Incense bowl": "c_incense_bowl",
+    "Tall vase": "c_security_vase", "Plank table": "p_table_planks",
+    "Palm tree": "p_palm_tree_climbable", "Small cannon": "p_dive_collectible_cannon",
+    "Boiler chimney": "p_chimney_boiler", "Tavern table": "p_hide_table", "Fort stone": "p_stone_fort",
+    "Ship cannon": "p_boat_cannon", "Stone spike": "p_stone_tooth",
+    "Boiler controls": "p_boiler_control", "Skull door": "p_door_skull_back",
+    "Strongbox": "p_strong_box", "Eye patch": "p_eye_patch", "Pirate hat": "p_pirate_hat",
+    "Treasure chest": "p_treasure_chest", "Tiki torch": "p_torch_tiki",
+    "Track switch": "m_track_switch", "Pump": "m_pump_big", "Pebble": "m_rock_bit",
+    "Bush": "m_bush_whack", "Sea mushroom": "m_sea_mushroom", "Starfish": "m_sea_star",
+    "Money bag": "m_money_bag",
 }
 
 
@@ -41,11 +84,16 @@ class Roster(unittest.TestCase):
 
     def test_props(self):
         self.assertCountEqual([row[0] for row in self.props], PROP_GROUPS.keys())
-        self.assertEqual(len({(r[1], r[2]) for r in self.props}), len(self.props))
-        for name, world, oid, cid, radius in self.props:
+        self.assertEqual(len({r[2] for r in self.props}), len(self.props))
+        groups = (SRC / "debug_prop_groups.h").read_text(encoding="utf-8")
+        allowed = [(world, group) for world, checks in re.findall(r"case (\d+):\s*return ([^;]+);", groups)
+                   for group in re.findall(r'group == "FK\$X(\w+)"', checks)]
+        self.assertCountEqual(allowed, [(row[1], PROP_GROUPS[row[0]]) for row in self.props])
+        for name, world, oid, cid, radius, kind in self.props:
             with self.subTest(prop=name):
                 self.assertIn(cid, ("CID_ALO", "0x6f"))
                 self.assertGreater(float(radius), 0)
+                self.assertRegex(kind, r"^Kind::[A-Za-z]+$")
 
     def check_prop(self, data, cid, oid):
         count, mode, actual_cid, actual_oid, _, size = struct.unpack_from("<hBhihi", data)
@@ -70,6 +118,8 @@ class Roster(unittest.TestCase):
         self.assertEqual((hidden, anims, ids, filters, conditions), (0, 0, 0, 0, 0))
         self.assertGreater(radius, 0)
         self.assertGreater(globs, 0)
+        # The first unfiltered draw record has no hidden bit (LoadGlobsetFromBrx).
+        self.assertEqual(body[offset + 50] & 1, 0)
 
     def test_roster(self):
         self.assertEqual(len(self.roles), 8)
@@ -116,10 +166,15 @@ class Roster(unittest.TestCase):
         land = int(re.search(r'alternateLand = (\d+)', self.ride)[1])
         self.assertEqual((levels[primary_world], levels[land]), ("c_ext", "c_intro"))
 
-        def objects(world, name, prop=False):
+        @lru_cache(maxsize=None)
+        def world_groups(world):
             level = levels[world]
             folder = base / level
             groups = json.loads((folder / (level + ".world.json")).read_bytes())["groups"]
+            return folder, groups
+
+        def objects(world, name, prop=False):
+            folder, groups = world_groups(world)
             match, = [g for g in groups if g["name"] == "FK$X" + name]
             if prop:
                 self.assertFalse(match.get("level"))  # ReadWorldReduced excludes these groups.
@@ -128,7 +183,7 @@ class Roster(unittest.TestCase):
         ids = (SRC / "regionids.cpp").read_text(encoding="utf-8")
         table = ids.split("s_aoidEurope[] = {", 1)[1].split("};", 1)[0]
         ranges = [(int(first), int(delta)) for first, delta in re.findall(r"\{(\d+),\s*(-?\d+)\}", table)]
-        for name, world, oid, cid, _ in self.props:
+        for name, world, oid, cid, _, _kind in self.props:
             with self.subTest(prop=name):
                 data = objects(int(world), PROP_GROUPS[name], prop=True).read_bytes()
                 oid = int(oid)

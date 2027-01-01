@@ -4,6 +4,7 @@
 // simultaneously. Only the exact live copy owned by the menu gets free flight
 // and local damage feedback. The world serial guards against address reuse.
 #include "game/sly3.h"
+#include "debug_prop_groups.h"
 #include "pcloader.h"
 #include "regionids.h"
 #include "sw.h"
@@ -28,19 +29,15 @@ inline LO* pandaRocket(int record)
 // Only the isolated source reader calls this, never the active level.
 inline bool needsGroup(int world, std::string_view group)
 {
+    if (extraPropGroup(world, group)) return true;
     if (world == 15)
         return group == "FK$Xh_bullet_enemy" || group == "FK$Xh_raft" || group == "FK$Xh_biplane_hero_multi"
             || group == "FK$Xjt" || group == "FK$Xmurray"
             || group == "FK$Xrc_chopper_static_geom" || group == "FK$Xrc_chopper"
-            || group == "FK$Xrock_throw_ammo" || group == "FK$Xtank_ammo"
-            || group == "FK$Xh_tool_chest" || group == "FK$Xh_mug"
-            || group == "FK$Xh_lamp_post" || group == "FK$Xcrate_small";
+            || group == "FK$Xrock_throw_ammo" || group == "FK$Xtank_ammo";
     if ((world == landWorld || world == alternateLand) &&
         (group.starts_with("FK$Xpanda_king_ammo_") || group == "FK$Xpanda_king_target")) return true;
-    return world == landWorld && (group == "FK$Xc_rccar" || group == "FK$Xc_rccar_bullet"
-        || group == "FK$Xthrow_rock"
-        || group == "FK$Xc_fb_vase" || group == "FK$Xc_lamp_post" || group == "FK$Xc_banner"
-        || group == "FK$Xc_powder_keg_cart" || group == "FK$Xc_boat");
+    return world == landWorld && (group == "FK$Xc_rccar" || group == "FK$Xc_rccar_bullet");
 }
 
 // A film or a scripted scene has the player and the camera: nobody may be taken

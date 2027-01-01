@@ -96,7 +96,7 @@ namespace
 // ------------------------------------------------------------ state
 enum PAGEK { PK_Root, PK_Cheats, PK_Episodes, PK_Worlds, PK_Character, PK_Teleport, PK_Jobs, PK_JobList, PK_JobChapters, PK_JobOther, PK_Inspector, PK_Player, PK_Speed, PK_Display,
              PK_FreeCam, PK_Rides, PK_Props, PK_Placed, PK_Threats, PK_SpawnGuard,
-             PK_Nearby, PK_PropList, PK_Appearance, PK_PlayGuard,
+             PK_Nearby, PK_PropWorld, PK_PropKind, PK_PropList, PK_Appearance, PK_PlayGuard,
 #if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
              PK_Shaders,
 #endif
@@ -111,6 +111,7 @@ struct ITEM
 {
     LO* preview = nullptr;
     int castKey = -1, propKey = -1, guardKey = -1, swapKey = -1;
+    int catalogKey = -1;
     std::string hint;
     std::string label;
     std::string value;          // shown after the label (a toggle's state, "(current)")
@@ -872,7 +873,7 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
     {
         *pstrTitle = "Props";
         const int count = sly3::debugprops::count(psw);
-        item("New prop", [] { Push(PK_PropList); }, std::to_string(count) + " / 12")->hint = "Place in front";
+        item("New prop", [] { Push(PK_PropWorld); }, std::to_string(count) + " / 12")->hint = "Locations";
         item("Nearby props", [] { Push(PK_Nearby); })->hint = "Move nearby props";
         auto* placed = item("Placed props", [] { Push(PK_Placed); }, std::to_string(count));
         placed->hint = "Move";
@@ -883,16 +884,50 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         if (!count) { clear->fDim = true; clear->pfn = nullptr; }
         break;
     }
+    case PK_PropWorld:
+    {
+        using namespace sly3::debugprops::detail;
+        *pstrTitle = "Locations";
+        // Browsing locations must not start loading every world on a phone.
+        std::array<int, sly3::CWORLD> counts{};
+        for (int i = FirstProp; i < total; ++i) ++counts[models[i].world];
+        auto add = [&](int w) {
+            if (w < 0 || w >= sly3::CWORLD || !counts[w] || !g_disc.FkWorld(w).cb) return;
+            auto* row = item(StrWorldName(w), [w] { Push(PK_PropKind,w); }, std::to_string(counts[w]));
+            row->catalogKey = w;
+        };
+        add(g_transition.iwrecCur);
+        for (int w = 0; w < sly3::CWORLD; ++w) if (w != g_transition.iwrecCur) add(w);
+        if (a.empty()) item("Not available",nullptr)->fDim = true;
+        break;
+    }
+    case PK_PropKind:
+    {
+        using namespace sly3::debugprops::detail;
+        *pstrTitle = StrWorldName(page.arg);
+        for (int k = 0; k < kindCount; ++k) {
+            int n = 0;
+            for (int i = FirstProp; i < total; ++i)
+                if (models[i].world == page.arg && int(models[i].kind) == k) ++n;
+            if (!n) continue;
+            auto* row = item(kindNames[k], [key = page.arg * kindCount + k] {
+                Push(PK_PropList,key);
+            }, std::to_string(n));
+            row->catalogKey = k;
+        }
+        break;
+    }
     case PK_Rides:
     case PK_PropList:
     {
+        using namespace sly3::debugprops::detail;
         const bool vehicles = page.pagek == PK_Rides;
-        *pstrTitle = vehicles ? "Vehicles" : "New prop";
+        *pstrTitle = vehicles ? "Vehicles" : kindNames[page.arg % kindCount];
         if (vehicles && debug_guardplay::active(psw)) {
             item("Return to player", [] { Defer([](SW* p) { Status(debug_guardplay::select(p,-1)); }); });
             break;
         }
-        for (const auto& entry : sly3::debugprops::list(psw,vehicles)) {
+        for (const auto& entry : sly3::debugprops::list(psw,vehicles,page.arg)) {
             const int id = entry.id;
             auto* row = item(entry.name, [id] {
                 Defer([id](SW* p) {
@@ -1858,7 +1893,9 @@ void DrawDebugMenu(int widthPicture, int heightPicture)
     const auto position = std::to_string(count ? index+1:0) + " / " + std::to_string(count);
     line(localized(strTitle),x,24,w-56,20,ice);
     line(position,split-pad-54,27,54,14,muted,2);
-    line(TrKit(StrWorldName(g_transition.iwrecCur)),rx,26,rw*.58f,17,ink);
+    const int showingWorld = page.pagek == PK_PropList
+        ? page.arg / sly3::debugprops::detail::kindCount : g_transition.iwrecCur;
+    line(TrKit(StrWorldName(showingWorld)),rx,26,rw*.58f,17,ink);
     line(TrKit(StrPlayer(PloPoCurrent(s_psw))),rx+rw*.6f,27,rw*.4f,15,gold,2);
     for (int r = 0; r < crow; ++r) {
         const int row = r + top;
@@ -1938,7 +1975,12 @@ void DrawDebugMenu(int widthPicture, int heightPicture)
     } else {
         const bool slider = bool(sel.pfnAdjust);
         const bool guards = page.pagek == PK_Threats;
-        line(TrKit(sel.value),rx,102,rw,22,gold);
+        const bool propFolder = page.pagek == PK_PropWorld || page.pagek == PK_PropKind;
+        if (propFolder) {
+            line(TrKit("Props"),rx,99,rw-46,17,ice);
+            line(sel.value,rx+rw-44,99,44,17,gold,2);
+            box(rx,122,rx+rw,123,{58,91,122,126});
+        } else line(TrKit(sel.value),rx,102,rw,22,gold);
         if (slider) {
             const float t = sel.fraction;
             if (t >= 0.f) {
@@ -1948,6 +1990,26 @@ void DrawDebugMenu(int widthPicture, int heightPicture)
                 box(tx-3,141,tx+3,155,{255,205,90,128});
             }
             line(TrKit("Adjust"),rx,170,rw,16,muted);
+        } else if (propFolder) {
+            using namespace sly3::debugprops::detail;
+            // Same order as the next page, without loading any geometry.
+            int shown = 0;
+            if (page.pagek == PK_PropWorld) {
+                std::array<int,kindCount> inventory{};
+                for (int i = FirstProp; i < total; ++i)
+                    if (models[i].world == sel.catalogKey) ++inventory[int(models[i].kind)];
+                for (int k = 0; k < kindCount && shown < 12; ++k) if (inventory[k]) {
+                    float y = 130 + shown++ * 18;
+                    line(TrKit(kindNames[k]),rx,y,rw-34,15,ink);
+                    line(std::to_string(inventory[k]),rx+rw-32,y,32,15,muted,2);
+                }
+            } else {
+                for (int i = FirstProp; i < total && shown < 9; ++i) {
+                    const auto& m = models[i];
+                    if (m.world == page.arg && int(m.kind) == sel.catalogKey)
+                        line(TrKit(m.name),rx,134+shown++*23,rw,17,ink);
+                }
+            }
         } else if (guards) {
             line(TrKit(sel.hint),rx,143,rw,17,muted);
             if (index < 2) {
@@ -1973,7 +2035,8 @@ void DrawDebugMenu(int widthPicture, int heightPicture)
             }
         }
         if (sel.fSave) line(TrKit("Save"),rx,325,rw,16,gold);
-        else if (!guards) line(TrKit(sel.hint),rx,325,rw,16,ice);
+        else if (!guards && !propFolder)
+            line(TrKit(sel.hint),rx,325,rw,16,ice);
     }
     const bool keyboard = picons && PromptKeyboardActive() && !g_pcinput.fAlwaysOriginalPs;
     const PROMPTKEYGLYPH shortcut('!',GLFW_KEY_F10);
