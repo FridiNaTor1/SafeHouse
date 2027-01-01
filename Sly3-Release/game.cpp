@@ -2559,7 +2559,7 @@ int RunGame(const GAMEOPTS& go)
             }
             // (alo.cpp: the hierarchies on the pass helpers where that gives the serial walk's results, the others
             // after them in order)
-            UpdateAloRootsWorlds(s_apaloRoot);
+            UpdateAloRootsWorlds(s_apaloRoot, FSkipCutFastForward());
         }
         DrawSlys(psw.get());
         playerVariant.Animate(psw.get(), g_clock.t);

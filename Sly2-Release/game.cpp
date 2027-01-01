@@ -1842,7 +1842,7 @@ int RunGame(const GAMEOPTS& goIn)
             }
             // (alo.cpp: the hierarchies on the pass helpers where that gives the serial walk's results, the others
             // after them in order)
-            UpdateAloRootsWorlds(s_apaloRoot);
+            UpdateAloRootsWorlds(s_apaloRoot, FSkipCutFastForward());
         }
         DrawSlys(psw.get());
         DebugHitHideHolders(psw.get());   // (debug: hide.h)   // orig 0x18A238: the draw's own placement (state 3's cane on the hook), each step as drawn
