@@ -257,6 +257,19 @@ DIVE_RETURN = (
     "task3: state 4118 -> 3 (state -1)",
 )
 
+# Enter the shark area with the pad and wait without firing. A lunge
+# alone isn't enough: check contact, recovery and a second damaging bite.
+SHARK_BITES = (
+    "flow: world 33 p_dive loaded ",
+    "task3: state 4116 -> 1 ",
+    *(event for hp in (30, 20) for event in (
+        "dive3: creature {shark} state 0 -> 1 (hp 40,",
+        "dive3: creature {shark} state 1 -> 2 (hp 40,",
+        f"dive3: 27666 hit by {{shark}} (10): hp {hp} ",
+        "dive3: creature {shark} state 2 -> 3 (hp 40,",
+    )),
+)
+
 DIVE = (
     "flow: world 33 p_dive loaded ",
     "task3: state 4116 -> 1 (state 0)",
@@ -865,12 +878,15 @@ SCENARIOS = {
     "water-recovery": ("31:4062", 1650, dict(SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1"), WATER_RECOVERY),
     "dive-intro": ("32:4102", 4230, {}, DIVE_INTRO),
     "ext-sail": ("31:4005", 6000, dict(SLY2_LANGUAGE="dutch"), EXT_SAIL),
+    "shark-bites": ("33:4116", 2460, dict(SLY3_DIVEPRINT="1"), SHARK_BITES),
     "dive": ("33:4116", 7200, dict(SLY3_DIVEPRINT="1", SLY2_LANGUAGE="dutch"), DIVE),
     "deck": ("32:4121", 1500, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), DECK),
 }
 
 
 def verify(lines, expected, *, usa=False):
+    if expected is SHARK_BITES:
+        expected = tuple(event.format(shark=54516 if usa else 54519) for event in expected)
     if expected is JOLLY_BOARD:
         lines = verify_boarding(lines)
     if expected is SEA_CHEST:
@@ -919,4 +935,4 @@ def verify(lines, expected, *, usa=False):
 
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"},
-                  usa_scenarios={"escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "sea-chart", "rc-marker", "rc-sentry"})
+                  usa_scenarios={"shark-bites", "escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "sea-chart", "rc-marker", "rc-sentry"})
