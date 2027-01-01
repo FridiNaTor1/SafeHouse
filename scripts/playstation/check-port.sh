@@ -54,14 +54,27 @@ check() {
     "$cxx" "${flags[@]}" -std=c++20 -O2 -c Sly3-Release/regionids.cpp -o "$out/regionids.o"
     local -a objects=("$out/lz4.o" "$out/regionids.o")
     if [[ $target == ps4 ]]; then
+        local kit=build/ps4-kit/gpu
+        flags+=(-std=c++20 -DCANE_PS4_VIDEOOUT=1 -DCANE_VULKAN=1 -march=btver2
+                -I Libraries/include -I platform -I platform/vulkan -I "$kit" -O2)
+        python3 cmake/vulkan_shaders.py --source "$PWD" --output "$work" --glslang "$(command -v glslangValidator)" --game Sly3-Release
         for unit in vk_loader vk_compat gl_vulkan; do
-            "$cxx" "${flags[@]}" -std=c++20 -DCANE_PS4_VIDEOOUT=1 -I Libraries/include -I platform -O2 \
+            "$cxx" "${flags[@]}" \
                 -c "platform/vulkan/$unit.cpp" -o "$out/$unit.o"
             objects+=("$out/$unit.o")
         done
+        "$cxx" "${flags[@]}" -c "$kit/ps4_vk_wsi.cpp" -o "$out/wsi.o"
+        "$cxx" "${flags[@]}" -c "$work/vk_shaders.cpp" -o "$out/shaders.o"
+        "$cxx" "${flags[@]}" -c scripts/playstation/videoout_probe.cpp -o "$out/probe.o"
+        ld -r -m elf_x86_64 -o "$out/videoout.o" "$out"/{probe,wsi,shaders,vk_loader,vk_compat,gl_vulkan}.o
+        objects+=("$out/videoout.o")
         # A dynamically loaded desktop Vulkan library isn't available on this target.
-        nm -u "$out/vk_loader.o" "$out/gl_vulkan.o" > "$work/imports"
-        grep -w ps4kit_vk_get_instance_proc_addr "$work/imports"
+        nm -uC "$out/vk_loader.o" "$out/gl_vulkan.o" > "$work/imports"
+        grep -F ps4kit::vk_get_instance_proc_addr "$work/imports"
+        nm -uC "$out/videoout.o" > "$work/unresolved"
+        if grep -E 'ps4kit_|ps4kit::|CaneVk::|cane::vk::' "$work/unresolved"; then return 1; fi
+        grep -w vk_icdGetInstanceProcAddr "$work/unresolved"
+        echo "VideoOut partial link passed. Mesa RADV and console runtime still required."
         if grep -Ew 'dlopen|dlsym|glfw[A-Za-z0-9_]+' "$work/imports"; then return 1; fi
     fi
     for obj in "${objects[@]}"; do

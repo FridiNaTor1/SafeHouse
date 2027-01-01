@@ -35,6 +35,19 @@ jobs:
             platform/switch/sly1/deko
             platform/vulkan
             scripts/playstation
+            cmake
+      - name: Fetch PS4 Kit VideoOut sources
+        if: matrix.console == 'ps4'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: iHaiDeeZ/ps4-kit
+          ref: a59130492a134443ba7ce747e56968127fe11142
+          path: build/ps4-kit
+          persist-credentials: false
+          sparse-checkout: gpu
+      - name: Install shader tools
+        if: matrix.console == 'ps4'
+        run: sudo apt-get update && sudo apt-get install -y glslang-tools
       - name: Fetch public toolchain and compile SafeHouse sources
         env:
           CONSOLE: ${{ matrix.console }}

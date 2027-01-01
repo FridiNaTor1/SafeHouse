@@ -6,8 +6,7 @@
 
 #if defined(CANE_PS4_VIDEOOUT)
 // PS4 Kit's VideoOut WSI wraps the statically linked RADV entry points.
-// Its public C interface returns the resolver as an opaque pointer.
-extern "C" void* ps4kit_vk_get_instance_proc_addr(void);
+#include "ps4_vk_wsi.h"
 #elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -134,7 +133,7 @@ bool LoadLoader(std::string* error)
 {
     if (vkGetInstanceProcAddr) return true;
 #if defined(CANE_PS4_VIDEOOUT)
-    vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(ps4kit_vk_get_instance_proc_addr());
+    vkGetInstanceProcAddr = ps4kit::vk_get_instance_proc_addr_fn();
 #else
     // (tests: SLY2N_VKLOADER=<library> loads that library instead of the system's loader; a name that does not exist
     // is a machine without Vulkan)
