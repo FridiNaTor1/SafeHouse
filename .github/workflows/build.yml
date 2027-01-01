@@ -604,6 +604,50 @@ jobs:
           path: dist/SafeHouse.nro
           if-no-files-found: error
 
+  # Wii U: Sly 2 as sly2.wuhb for Aroma (wiiu/Makefile), with CafeGLSL's shader compiler in a zip for the SD card
+  # (wiiu/package.py). FFmpeg's MPEG-2 decoder is built once from the same sources as the packages' FFmpeg, and cached.
+  wiiu:
+    name: Wii U, Sly 2 (devkitPro)
+    needs: version
+    runs-on: ubuntu-24.04
+    container: devkitpro/devkitppc:20261102
+    timeout-minutes: 60
+    env:
+      SAFEHOUSE_VERSION: ${{ needs.version.outputs.version }}
+      CANE_GIT_HASH: ${{ needs.version.outputs.commit }}
+      DEVKITPRO: /opt/devkitpro
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: build/ffmpeg-wiiu/prefix
+          key: ffmpeg-wiiu-devkitppc-20261102-${{ hashFiles('wiiu/ffmpeg.sh') }}
+      - name: FFmpeg (wiiu/ffmpeg.sh)
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          mkdir -p build/ffmpeg-src
+          curl -fsSL --retry 5 --retry-all-errors -o build/ffmpeg.tar.xz https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz
+          echo "733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1  build/ffmpeg.tar.xz" | sha256sum -c -
+          tar -xf build/ffmpeg.tar.xz -C build/ffmpeg-src --strip-components=1
+          bash wiiu/ffmpeg.sh build/ffmpeg-src build/ffmpeg-wiiu
+      - name: Build
+        run: JOBS=4 bash wiiu/build.sh FFMPEG="$PWD/build/ffmpeg-wiiu/prefix"
+      - name: Package
+        run: |
+          set -eu
+          curl -fsSL --retry 5 --retry-all-errors -o build/glslcompiler.rpl https://github.com/Exzap/CafeGLSL/releases/download/v0.2.0/glslcompiler.rpl
+          echo "536d8ded63d7ad62ef966ee4b26561cd7da528bba94d2ad126325b56b633c0d7  build/glslcompiler.rpl" | sha256sum -c -
+          python3 wiiu/package.py --wuhb wiiu/out/sly2.wuhb --compiler build/glslcompiler.rpl --version "$SAFEHOUSE_VERSION" --output dist/SafeHouse-WiiU-Sly2.zip
+          python3 -m zipfile -l dist/SafeHouse-WiiU-Sly2.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wiiu-release
+          path: dist/SafeHouse-WiiU-Sly2.zip
+          if-no-files-found: error
+
   # Nintendo Switch 2: SafeHouse-NX2.nro (the same program, for kaiHEN homebrew) with ouncebrew's toolchain: libounce,
   # drako3d and uam2 in place of libnx, deko3d and uam (cmake/devkitA64-libounce.cmake, the switch2-release preset).
   # devkitPro comes from the Switch job's image; scripts/switch2-toolchain.sh adds the Switch 2 parts at their pinned
@@ -694,9 +738,9 @@ jobs:
 
   release:
     name: Publish the release
-    needs: [version, linux, windows, windows-sign, windows-smoke, macos, switch, switch2, android, ios]
+    needs: [version, linux, windows, windows-sign, windows-smoke, macos, switch, switch2, wiiu, android, ios]
     # Only from the public repository's main branch, and only when every package built and the Windows ones started.
-    # The iOS .ipa is attached when its job succeeded; its failure does not hold the release back.
+    # The iOS .ipa and the Wii U zip are attached when their jobs succeeded; their failure does not hold the release back.
     if: >-
       ${{ !cancelled() && github.repository == 'FridiNaTor1/SafeHouse' && needs.version.outputs.publish == 'true'
       && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.windows-smoke.result == 'success'
@@ -786,6 +830,7 @@ jobs:
           | macOS, Intel | `SafeHouse-Launcher-macOS-x86_64.dmg` |
           | Nintendo Switch (homebrew, copy to `sdmc:/switch/SafeHouse/`) | `SafeHouse.nro` |
           | Nintendo Switch 2 (kaiHEN homebrew, copy to `sdmc:/switch/SafeHouse/`) | `SafeHouse-NX2.nro` |
+          | Wii U, Sly 2 only (Aroma homebrew, unzip onto the SD card) | `SafeHouse-WiiU-Sly2.zip` |
           | Android and Meta Quest (preview) | `SafeHouse-Android-arm64-v8a.apk` |
           | iPhone and iPad (sideload with AltStore, SideStore or Sideloadly; in testing) | `SafeHouse-iOS.ipa` |
 

@@ -101,6 +101,8 @@ Windows program that makes an installable title from the player's own disc image
 `glslcompiler.rpl` (from its releases) in the SD card's `wiiu/libs` folder (`GFX=stub` builds the game without a picture, to test its logic). The Wii U's code is in
 `platform/wiiu`; in the shared files it is inside `#ifdef __WIIU__`.
 
+`wiiu/package.py` puts the two into a zip for the SD card, as the release's `SafeHouse-WiiU-Sly2.zip`.
+
 The Wii U version was tried with the European 2.01 disc on one console. It has no ShadowNet, trophies, speedrunner mode
 or local co-op.
 

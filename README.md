@@ -56,7 +56,7 @@ Korea; Sly 3 from the USA (`SCUS-97464`), Europe (`SCES-53409`) and Korea
    | Android / Meta Quest (preview) | `SafeHouse-Android-arm64-v8a.apk` |
    | Nintendo Switch (homebrew) | `SafeHouse.nro`, copied to `sdmc:/switch/SafeHouse/` |
    | Nintendo Switch 2 (kaiHEN homebrew) | `SafeHouse-NX2.nro`, copied to `sdmc:/switch/SafeHouse/` |
-   | Wii U (homebrew, Sly 2 only) | no package: [built from source](docs/BUILDING.md#wii-u), tried with the European 2.01 disc on one console |
+   | Wii U (homebrew, Sly 2 only) | `SafeHouse-WiiU-Sly2.zip`, unzipped onto the SD card of a console with Aroma (its `README.txt` says how the game gets there); tried with the European 2.01 disc on one console |
 
 2. Open **SafeHouse**, pick a game, choose **Install** and select (or drag in) your disc image (`.iso` or `.chd`).
    The image is checked first: the game, the region, the free space and whether the image is complete.

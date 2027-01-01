@@ -99,9 +99,11 @@ generated: $(GENERATED)
 $(GEN)/embedded_shaders.h: $(wildcard $(ROOT)/Sly2-Release/*.vert $(ROOT)/Sly2-Release/*.frag $(ROOT)/Sly2-Release/*.geom)
 	@mkdir -p $(GEN)
 	$(CMAKE) -DSOURCE=$(ROOT)/Sly2-Release -DOUTPUT=$@ -P $(ROOT)/cmake/embed-shaders.cmake
+# (a release's number: the environment variable SAFEHOUSE_VERSION, as the other builds)
+CANE_GIT_HASH ?= wiiu
 $(GEN)/sly2_version.h:
 	@mkdir -p $(GEN)
-	$(CMAKE) -DROOT=$(ROOT) -DVERSION=0.4.0 -DHASH=wiiu -DOUTPUT=$@ -P $(ROOT)/cmake/sly2-version.cmake
+	$(CMAKE) -DROOT=$(ROOT) -DVERSION=0.6.0 -DHASH=$(CANE_GIT_HASH) -DOUTPUT=$@ -P $(ROOT)/cmake/sly2-version.cmake
 $(GEN)/sly2n_logo.h: $(ROOT)/launcher/assets/games/sly2-logo.png
 	@mkdir -p $(GEN)
 	$(PYTHON) $(ROOT)/cmake/switch_embed.py $@ sly2n_logo_png $<

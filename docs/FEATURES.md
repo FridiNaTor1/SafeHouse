@@ -44,7 +44,7 @@ can be turned off where it changes how the game looks or plays.
 - **Vulkan (Sly 2, Sly 3):** on Windows and Linux (Steam Deck included) the games render with Vulkan, and switch to
   OpenGL by themselves when the graphics driver cannot run Vulkan. **Settings > Graphics > Renderer** offers Auto,
   Vulkan and OpenGL. macOS renders through Metal, the Switch through deko3d.
-- **Wii U (Sly 2 only):** built [from source](BUILDING.md#wii-u); tried with the European 2.01 disc on one console.
+- **Wii U (Sly 2 only):** a zip for the SD card of a console with Aroma, or [from source](BUILDING.md#wii-u); tried with the European 2.01 disc on one console.
 
 ## Controls
 
