@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Final ELF link check for the test pattern only. The ELF stays on the runner.
+# Final ELF link check for the test pattern only. The artifact is an unsigned technical diagnostic.
 set -euo pipefail
 export LC_ALL=C
 : "${OPENORBIS:?}" "${PSB:?}"
@@ -12,7 +12,7 @@ ld.lld-18 -m elf_x86_64 -pie --eh-frame-hdr --no-undefined --error-limit=16 \
     --script="$OPENORBIS/link.x" -L"$OPENORBIS/lib" -o "$out/probe.elf" \
     "$OPENORBIS/lib/crt1.o" "$out/videoout.o" "$out/runtime.o" "$PSB/lib/radv.o" "$PSB/lib/libz.a" \
     -lc++ -lc++abi -lunwind -lpthread -lc -lm -lclang_rt.builtins-x86_64 \
-    -lkernel -lSceLibcInternal -lSceVideoOut -lSceSystemService -lSceGnmDriver -lSceSysmodule -lScePosix
+    -lkernel -lSceLibcInternal -lSceVideoOut -lSceSystemService -lSceGnmDriver -lSceSysmodule -lScePosix -lScePad -lSceUserService
 readelf -h "$out/probe.elf" | tee "$PSB/elf-header"
 grep -Eq 'Type:.*DYN ' "$PSB/elf-header"
 grep -Eq 'Machine:.*X86-64' "$PSB/elf-header"
