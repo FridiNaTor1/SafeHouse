@@ -38,9 +38,15 @@ jobs:
             Libraries/include/glad
             Libraries/include/KHR
             platform/switch/sly1/deko
+            platform/ps4
             platform/vulkan
             scripts/playstation
             cmake
+      - name: Test USB discovery on synthetic disc images
+        if: matrix.console == 'ps4'
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Iplatform scripts/playstation/usb_test.cpp -o "$RUNNER_TEMP/usb-test"
+          "$RUNNER_TEMP/usb-test"
       - name: Fetch PS4 Kit VideoOut sources
         if: matrix.console == 'ps4'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

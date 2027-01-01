@@ -68,6 +68,10 @@ public:
         const auto library = m_backend.isoLibrary();
         m_scannedLibrary = utf8(library);
         if (!library.empty()) extra.push_back(library);
+#if defined(__PS4__) || defined(CANE_PS4_VIDEOOUT)
+        m_iso.clear();
+        m_checkPath.clear();
+#endif
         m_scanner.scan(std::move(extra));
         m_scanned = true;
     }
@@ -86,11 +90,19 @@ public:
         m_dismissed = m_job.message;
         invalidate();
         // (again when the disc images folder changed since the last search; fixtures keep their list)
+#if defined(__PS4__) || defined(CANE_PS4_VIDEOOUT)
+        if (!m_fixture) scanConfigured();
+#else
         if (!m_fixture && (!m_scanned || m_scannedLibrary != utf8(m_backend.isoLibrary()))) scanConfigured();
+#endif
         if (!iso.empty()) m_iso = std::move(iso);
         else if (m_fixture) m_iso = m_fixtureInstalled ? std::string{} : bestCandidate();
         else {
+#if defined(__PS4__) || defined(CANE_PS4_VIDEOOUT)
+            m_iso.clear();  // A different stick can be mounted under the same name.
+#else
             m_iso = addRegion ? std::string{} : m_backend.rememberedIso(game);
+#endif
             if (m_iso.empty()) m_iso = bestCandidate();
         }
         m_choseFirst = true;
@@ -357,11 +369,15 @@ private:
             if (m_iso.empty()) choose(true);
             return;
         }
-        if (m_iso.empty() || !fs::is_regular_file(path(m_iso))) choose(true);
+        std::error_code ec;
+        if (m_iso.empty() || !fs::is_regular_file(path(m_iso), ec)) choose(true);
         else startInstall(m_iso);
     }
     void startInstall(const std::string& selected) {
         // Refuse a disc image of another game, an unsupported region or a damaged image before anything is copied.
+#if defined(__PS4__) || defined(CANE_PS4_VIDEOOUT)
+        m_checkPath.clear();  // Recheck even if a replacement has the same size and timestamp.
+#endif
         const auto& check = discCheck(selected);
         if (!check.ok()) {
             m_note = check.message;
@@ -515,7 +531,9 @@ private:
         ImGui::BeginGroup();
         heading(tr("Disc image"));
         tighten(8);
-#if defined(CANE_ANDROID) || defined(CANE_IOS)
+#if defined(__PS4__) || defined(CANE_PS4_VIDEOOUT)
+        const char* where = "USB   /SafeHouse/PS2/*.iso";
+#elif defined(CANE_ANDROID) || defined(CANE_IOS)
         const char* where = tr("Disc images you picked with Browse…");
 #elif defined(_WIN32)
         const char* where = tr("Found in your Downloads, Documents and Desktop folders");

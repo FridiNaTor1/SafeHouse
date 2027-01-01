@@ -18,6 +18,9 @@
 #include <vector>
 #include "disc_image.h"
 #include "platform.h"
+#if defined(__PS4__) || defined(CANE_PS4_VIDEOOUT)
+#include "ps4/usb_discs.h"
+#endif
 
 namespace cane::ui {
 struct IsoCandidate {
@@ -35,6 +38,9 @@ public:
     void scan(std::vector<std::filesystem::path> extra = {}) {
         stopWorker();
         m_extra = std::move(extra);
+#if defined(__PS4__) || defined(CANE_PS4_VIDEOOUT)
+        { std::lock_guard lock(m_mutex); m_results.clear(); }
+#endif
         m_stop = false;
         m_scanning = true;
         m_worker = std::thread([this] { run(); });
@@ -143,7 +149,12 @@ private:
         // whatever was found before the failure is still shown.
         try {
             auto all = m_extra;
+#if defined(__PS4__) || defined(CANE_PS4_VIDEOOUT)
+            for (auto& item : ps4::scanUsb(m_stop))
+                found.push_back({std::move(item.path), item.size, item.modified, std::move(item.identity)});
+#else
             for (auto& root : roots()) all.push_back(std::move(root));
+#endif
             for (const auto& root : all) {
                 if (m_stop) break;
                 visit(root, 0, found, entries);

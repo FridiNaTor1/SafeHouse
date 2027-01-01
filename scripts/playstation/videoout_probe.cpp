@@ -2,10 +2,16 @@
 // The host build only links this probe. Both checks below need real hardware.
 #include "gl_vulkan.h"
 #include "ps4_vk_wsi.h"
+#include "ps4/usb_discs.h"
 #include <cstdio>
 
 int main()
 {
+    const std::atomic<bool> stop{false};
+    const auto discs = cane::ps4::scanUsb(stop);
+    std::printf("USB: %zu recognized disc images\n", discs.size());
+    for (const auto& disc : discs)
+        std::printf("%s (%s)\n", disc.identity.label.c_str(), disc.identity.bootFile.c_str());
     CaneVk::Options options;
     options.singleThread = true;
     std::string error;
