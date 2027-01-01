@@ -38,8 +38,16 @@ namespace cane::input {
 enum class Family : uint8_t { Keyboard, PlayStation, Xbox, Nintendo, SteamDeck, SteamController, PS4, PS5,
                               SteamController2026, GameCube, Switch2, Wii, WiiU,
                               // VR controllers, the two hands as one pad (selected by the VR code: noteVr / prompt style)
-                              MetaQuest, ValveIndex, SteamFrame, ViveWand, Pico };
+                              MetaQuest, ValveIndex, SteamFrame, ViveWand, Pico,
+                              // the Wii U GamePad (the Wii U build only): the Wii U Pro Controller's icons and words (iconFamily),
+                              // its own picture
+                              WiiUGamePad };
+#ifdef __WIIU__
+inline constexpr int kFamilyCount = 19;
+#else
 inline constexpr int kFamilyCount = 18;
+#endif
+inline constexpr Family iconFamily(Family family) { return family == Family::WiiUGamePad ? Family::WiiU : family; }
 inline constexpr bool isVrFamily(Family family) {
     return family == Family::MetaQuest || family == Family::ValveIndex || family == Family::SteamFrame ||
            family == Family::ViveWand || family == Family::Pico;
@@ -50,7 +58,8 @@ inline constexpr bool isPlayStationFamily(Family family) {
 // Nintendo's face-button layout: A east, B south (the launcher confirms with A). Not the GameCube, whose big A is
 // the south button.
 inline constexpr bool isNintendoLayout(Family family) {
-    return family == Family::Nintendo || family == Family::Switch2 || family == Family::Wii || family == Family::WiiU;
+    return family == Family::Nintendo || family == Family::Switch2 || family == Family::Wii || family == Family::WiiU ||
+           family == Family::WiiUGamePad;
 }
 // Steam hardware with trackpads (the launcher's Steam keyboard hint).
 inline constexpr bool isSteamFamily(Family family) {
@@ -59,11 +68,12 @@ inline constexpr bool isSteamFamily(Family family) {
 // Stored as SystemSettings::promptStyle.
 enum class PromptStyle : int { Auto = 0, PlayStation = 1, Xbox = 2, Nintendo = 3, SteamDeck = 4, SteamController = 5,
                                PS4 = 6, PS5 = 7, SteamController2026 = 8, GameCube = 9, Switch2 = 10, Wii = 11,
-                               WiiU = 12, MetaQuest = 13, ValveIndex = 14, SteamFrame = 15, ViveWand = 16, Pico = 17 };
-inline constexpr int kPromptStyleLast = static_cast<int>(PromptStyle::Pico);
+                               WiiU = 12, MetaQuest = 13, ValveIndex = 14, SteamFrame = 15, ViveWand = 16, Pico = 17,
+                               WiiUGamePad = 18 };
+inline constexpr int kPromptStyleLast = settings::Prompt_Last;
 static_assert(static_cast<int>(PromptStyle::SteamController) == settings::Prompt_SteamController);
 static_assert(static_cast<int>(PromptStyle::PS5) == settings::Prompt_PS5);
-static_assert(kPromptStyleLast == settings::Prompt_Last);
+static_assert(static_cast<int>(PromptStyle::Pico) == settings::Prompt_Pico && static_cast<int>(PromptStyle::WiiUGamePad) == settings::Prompt_WiiUGamePad);
 static_assert(static_cast<int>(PromptStyle::GameCube) == settings::Prompt_GameCube);
 // Every family but Keyboard has a prompt style of the same number.
 static_assert(kPromptStyleLast == kFamilyCount - 1);
@@ -138,6 +148,7 @@ inline const char* familyId(Family family) {
     case Family::SteamFrame: return "steamframe";
     case Family::ViveWand: return "vivewand";
     case Family::Pico: return "pico";
+    case Family::WiiUGamePad: return "wiiugamepad";
     }
     return "xbox";
 }
@@ -162,6 +173,7 @@ inline const char* familyDisplayName(Family family) {
     case Family::SteamFrame: return "Steam Frame";
     case Family::ViveWand: return "HTC Vive";
     case Family::Pico: return "Pico";
+    case Family::WiiUGamePad: return "Wii U GamePad";
     }
     return "Xbox";
 }
@@ -176,6 +188,9 @@ inline std::optional<Family> parseFamily(std::string_view text) {
     if (value == "switch2" || value == "ns2") return Family::Switch2;
     if (value == "wii") return Family::Wii;
     if (value == "wiiu") return Family::WiiU;
+#ifdef __WIIU__
+    if (value == "wiiugamepad" || value == "gamepad") return Family::WiiUGamePad;
+#endif
     if (value == "metaquest" || value == "quest" || value == "oculus" || value == "touch") return Family::MetaQuest;
     if (value == "valveindex" || value == "index" || value == "knuckles") return Family::ValveIndex;
     if (value == "steamframe" || value == "frame") return Family::SteamFrame;
@@ -207,6 +222,7 @@ inline Family familyForStyle(PromptStyle style) {
     case PromptStyle::SteamFrame: return Family::SteamFrame;
     case PromptStyle::ViveWand: return Family::ViveWand;
     case PromptStyle::Pico: return Family::Pico;
+    case PromptStyle::WiiUGamePad: return Family::WiiUGamePad;
     case PromptStyle::Auto: break;
     }
     return Family::Xbox;
@@ -215,6 +231,20 @@ inline Family familyForStyle(PromptStyle style) {
 inline const char* promptStyleName(int style) {
     if (style <= 0 || style > kPromptStyleLast) return "Automatic";
     return familyDisplayName(familyForStyle(static_cast<PromptStyle>(style)));
+}
+// The menu's next choice after `style`, in the menu's order. The Wii U: its own controllers first, and no VR controllers.
+inline int nextPromptStyle(int style) {
+#ifdef __WIIU__
+    using P = PromptStyle;
+    constexpr P order[] = { P::Auto, P::WiiUGamePad, P::WiiU, P::Wii, P::GameCube, P::Nintendo, P::Switch2, P::PlayStation,
+                            P::PS4, P::PS5, P::Xbox, P::SteamDeck, P::SteamController, P::SteamController2026 };
+    constexpr int count = static_cast<int>(sizeof(order) / sizeof(order[0]));
+    for (int i = 0; i < count; ++i)
+        if (static_cast<int>(order[i]) == style) return static_cast<int>(order[(i + 1) % count]);
+    return static_cast<int>(P::Auto);
+#else
+    return (style + 1) % (kPromptStyleLast + 1);
+#endif
 }
 
 // SDL-style GUID as produced by GLFW: bus(LE) 0000 vendor(LE) 0000
@@ -387,6 +417,9 @@ inline std::optional<Family> familyFromName(std::string_view name) {
     if (contains(n, "gamecube") || contains(n, "game cube") || contains(n, "wavebird")) return Family::GameCube;
     if (contains(n, "switch 2") || contains(n, "switch2") || contains(n, "joy-con 2") || contains(n, "joy-con2"))
         return Family::Switch2;
+#ifdef __WIIU__
+    if (contains(n, "wii u gamepad")) return Family::WiiUGamePad;
+#endif
     // hid-wiimote: "Nintendo Wii Remote Pro Controller" is the Wii U Pro Controller
     if (contains(n, "wii u") || contains(n, "wiiu") || (contains(n, "wii remote") && contains(n, "pro controller")) ||
         contains(n, "rvl-cnt-01-uc"))
@@ -785,7 +818,14 @@ inline ActivityTracker& tracker() {
 inline Family promptFamily(PromptStyle style, bool alwaysOriginalPs) {
     if (alwaysOriginalPs) return Family::PlayStation;
     if (style != PromptStyle::Auto) return familyForStyle(style);
+#ifdef __WIIU__
+    // (the Wii U: the controller used last (glfw_wiiu.cpp); the GamePad's icons before any input and after its touch
+    // screen, which counts as a mouse)
+    const Family family = tracker().family();
+    return family == Family::Keyboard ? Family::WiiUGamePad : family;
+#else
     return tracker().family();
+#endif
 }
 inline Family promptFamily(int settingsPromptStyle, int alwaysOriginalPsPrompts) {
     const int style = std::clamp(settingsPromptStyle, 0, kPromptStyleLast);
@@ -847,7 +887,7 @@ inline const char* buttonLabel(Button button, Family family) {
         { "D-Pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad", "D-pad" },                       // Dpad
         { "Guide", "PS", "Xbox", "Home", "Steam", "Steam", "PS", "PS", "Steam", "Home", "Home", "Home", "Home", "Meta", "System", "Steam", "System", "Home" },                            // Guide
     };
-    const int index = static_cast<int>(button), column = static_cast<int>(family);
+    const int index = static_cast<int>(button), column = static_cast<int>(iconFamily(family));
     if (index < 0 || index >= kButtonCount || column < 0 || column >= kFamilyCount) return "Unbound";
     return table[index][column];
 }

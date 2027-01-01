@@ -411,6 +411,8 @@ int main(int argc, char** argv) {
     // Settings.ini (the PC options; the launcher's Settings page writes the same file)
     auto settings = cane::settings::hackpackDefaults();
     if (!cfg.userDir.empty()) {
+        // (the renderer's start marker and pipeline cache too: beside the program they cannot be written in an installed copy)
+        cane::userOverride = cane::absolutePath(cane::path(cfg.userDir));
         std::error_code ec;
         std::filesystem::create_directories(cane::path(cfg.userDir), ec);
         // (also an older file once it is upgraded: platform/hackpack_settings.h hackpackUpgrade)

@@ -44,6 +44,8 @@ ZONECM* PzonecmFromLo(LO* pzone);  // (null: not a zone)
 // orig: 0x00221268 (the zone's forced state +0x13C (-1 by the player's position, 0 off, 1 on), then 0x221298)
 void SetZoneForced(LO* pzone, int n);
 int NZoneForced(LO* pzone);  // +0x13C
+struct OPTVAL;
+void SetZoneEntryField(LO* pzone, int eopid, const OPTVAL& v);  // (0x221958: its current camera entry's field)
 // orig: 0x002213D8 (the zone's vt slot 22: out of the update table (0x1A6150), then its camera off (0x221178(0)))
 void OnZoneUnregistered(LO* pzone);
 void SetPairCamera(LO* plo, int n);  // 0x1CBF90

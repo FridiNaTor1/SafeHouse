@@ -7,6 +7,7 @@
 // Native layout: records are owned C++ structs; pixel / colour bytes are kept as loaded (already colour-adjusted,
 // PS2 alpha 0x80 = 1.0) and decoded to RGBA8 on demand by the renderer (TexImage*).
 
+#include "basic.h"
 #include "bis.h"
 
 #include <cstdint>
@@ -114,14 +115,14 @@ struct SHD
 
 // Shader animation (Sly 1 SAA; created by 0x1ED7A8 from a class id of the class table 0x2BAAE8 and a 0x20-byte
 // description read by the class's vtable slot 7).
-struct SAA
+struct SAA : BASIC
 {
     int cid = -1;                // the class (index of the class table)
     uint8_t ab[0x20] = {};       // the stream description
     int32_t oid = 0;             // ab+0 (-> +0x14)
-    int32_t grf = 0;             // ab+4 (-> +0x18)
+    int32_t id = 0;              // ab+4 (-> +0x18): its own id (the scripts ask the object for it; oid is its shader's)
     int cframe = 0;              // ab+0xA (-> +0x1C)
-    int n20 = 0;                 // ab+8 (-> +0x20): 1 -> entry flag 0x10, 2 -> 8
+    int n20 = 0;                 // ab+8 (-> +0x20): 1 -> entry flag 0x10, 2 -> 8, 4 -> each clone of its object has its own
     bool fOwned = false;         // created with an owner (glob SAAs: 0x1ED7A8(1, pbis))
 
     // The state the VU receives (SAI: +0x24 du, +0x26 dv in 1/4096, +0x28 frame), see saa.cpp.
@@ -161,6 +162,14 @@ void SetAloEyesClosed(ALO* palo, float g);
 void SetEyesClosedOf(LO* ploCtx, int oid, int idSaa, float g);
 // orig: 0x1EC968 / vtable slot 8 (once per clock time, FUpdatableSaa 0x1EDA20): every animation of the world.
 void UpdateShaderAnimations(float t, float dt);
+struct GLOBSET;
+struct CRef;
+// orig: 0x001ED850 (a copy of an animation, updated with the others), as 0x0016EA80 CloneGlobset makes one of each of the
+// set's animations marked so (+0x20 bit 4) for a clone: whether the set has any, and the clone's own set with its own.
+bool FGlobsetOwnSaas(const GLOBSET* pglobset);
+std::shared_ptr<GLOBSET> PglobsetCloneOwnSaas(const GLOBSET* pglobset, ALO* palo);
+// orig: 0x00200BA0 / 0x00200C28 on a shader animation (the class table's 0x8B..0x90): the options the scripts use
+CRef RefSaaOption(int bifk, SAA* psaa, int optid, const CRef* pref);
 
 // The world's texture data, as the loader leaves it after each group (the hash tables 0x3DD010 / 0x3DD018
 // share records of the same id across groups).

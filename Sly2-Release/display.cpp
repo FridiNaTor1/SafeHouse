@@ -27,6 +27,9 @@
 #include <cstdlib>
 #include <cstring>
 
+#ifdef __WIIU__
+namespace CaneWiiU { extern bool g_fSmoothEdges; }   // (platform/wiiu/gl_gx2.cpp)
+#endif
 DISPLAY g_display;
 SAVEOPTS g_saveopts;
 
@@ -175,6 +178,10 @@ void FramebufferSizeCallback(GLFWwindow*, int width, int height)
 void ApplySoundOptions()
 {
     SetSoundUserVolumes(g_saveopts.gMusic, g_saveopts.gEffects, g_saveopts.gDialog);   // (sound.h)
+#ifdef __WIIU__
+    // (the Speakers option is the console's own sound setting: audio_wiiu.cpp StartAx)
+    if (CaneWiiU::g_nSpeakers >= 0) g_saveopts.speakers = CaneWiiU::g_nSpeakers;
+#endif
     SetMonoOutput(g_saveopts.speakers == st::Speakers_Mono);                          // (audio.h)
     SetAudioDevices(g_saveopts.outputDevice, g_saveopts.inputDevice, g_saveopts.headsetOutputDevice);   // (audio.h)
 }
@@ -207,6 +214,14 @@ bool FLoadDisplaySettings(const std::filesystem::path& userDir, std::string* pme
 #else
     if (g_display.internalHeight > 1080) g_display.internalHeight = 0;
 #endif
+#endif
+#ifdef __WIIU__
+    // (the Wii U: the swap paces the frames: every second vblank at 30, as they come at 60)
+    g_display.fVsync = true;
+    if (g_display.frameRate != 30) g_display.frameRate = 60;
+    // (Anti-Aliasing is the edges smoothed in the copy to the screen, on or off; on is kept as 4x. Settings files from
+    // before may hold 2x, chosen when the option was the PC's and did nothing here: off)
+    if (g_display.msaaSamples != 4) g_display.msaaSamples = 0;
 #endif
     g_saveopts.fStore = result != st::Sly2Load::Unreadable;
     std::string message;
@@ -324,6 +339,10 @@ void LayoutDisplay(int outputWidth, int outputHeight)
     if (g_gl.window)
     {
         int msaa = d.msaaSamples > 1 ? d.msaaSamples : 0;
+#ifdef __WIIU__
+        CaneWiiU::g_fSmoothEdges = msaa > 1;
+        msaa = 0;
+#endif
         if (msaa)
         {
             GLint cmax = 0;
@@ -386,6 +405,11 @@ void ApplyDisplaySettings(GLFWwindow* window)
             fSwapPacesFrames = true;
         }
     }
+#endif
+#ifdef __WIIU__
+    // (the console shows a picture at a refresh, VSync or not: at 60 and 30 the screen paces. The timer beside it never let
+    // a quick frame make up for a slow one)
+    if (g_display.frameRate == 60 || g_display.frameRate == 30) interval = g_display.frameRate == 30 ? 2 : 1, fSwapPacesFrames = true;
 #endif
 #ifdef __SWITCH__
     CaneSwitchSetFrameRate(g_display.frameRate);

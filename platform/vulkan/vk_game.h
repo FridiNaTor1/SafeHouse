@@ -32,6 +32,13 @@ void SetRelaunch(int argc, char** argv);
 // caller makes its OpenGL window (OpenGL ES on Android with Config::glesFallback; why is logged). On success cane::gl::ActiveBackend() is Vulkan's, so gl_context.h's
 // CreateContext / ProcAddress / SwapInterval / SwapBuffers / DestroyContext go to it.
 GLFWwindow* OpenWindow(int width, int height, bool visible, const char* title, Choice wanted, const Config& config);
+// (platform/older_vulkan.h) The choice is Auto and Vulkan was refused because the driver is older than the renderer asks
+// for, or not tried: an OpenGL that cannot run the game is not the end yet. OpenGLFailed(why): then the game closes its
+// OpenGL window and calls OpenWindow again, which takes the older driver; false: report the error.
+bool OlderVulkanPossible();
+bool OpenGLFailed(const char* why);
+// No renderer runs the game here: the log's line for the launcher's message (older_vulkan.h), before the game ends.
+void CannotRun(const char* openGl);
 // True while the game renders on Vulkan.
 bool Active();
 // "Vulkan" or "OpenGL"
@@ -40,5 +47,15 @@ const char* Name();
 const char* DeviceName();
 // A program compiled at build time (cmake/vulkan_shaders.py); 0 when it does not exist (or not on Vulkan).
 unsigned Program(const char* vertexFile, const char* geometryFile, const char* fragmentFile);
+// (on Vulkan) a framebuffer's picture, 0 the window's: 1 when anything in it is brighter than near-black, 0 when all of it
+// is black, -1 when there is none. A full read-back: for checks, not every frame.
+int Picture(unsigned framebuffer);
+// Safer paths of the GL layer for a device whose start check failed (gl_vulkan.h DropVertexStores, StoreAlways).
+bool DropVertexStores(unsigned program, bool fCompute);
+void StoreAlways(bool on);
+// The buffer a program's vertex stage cannot write on this device, filled by a compute stage (gl_vulkan.h FillCache).
+bool CacheFilled(unsigned program);
+void FillCache(unsigned program, int firstVertex, int vertexCount, unsigned drawRecord);
+void NoteCacheRead(unsigned buffer);
 
 }  // namespace cane::vkgame

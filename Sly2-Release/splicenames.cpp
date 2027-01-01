@@ -1401,8 +1401,14 @@ struct NAMER
 };
 
 // ---- the readable layout: Lisp style, special forms with their body indented by 2
+#ifdef __WIIU__   // (no TLS on the Wii U: the splice text is built on one thread there)
+#define thread_local
+#endif
 thread_local bool t_fAssertNotes = false;   // (a list holding an assert is never flat: the assert gets its note line)
 thread_local int t_cassert = 0;
+#ifdef __WIIU__
+#undef thread_local
+#endif
 std::size_t CchFlat(const NODE& n)
 {
     if (!n.fList) return n.atom.size();

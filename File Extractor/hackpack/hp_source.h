@@ -109,7 +109,7 @@ inline Source_ openSource(fs::path path, const KeyFile& keys, const OpenOptions&
     std::error_code ec;
     if (path.empty()) {
         auto g = findRpcs3GameFolder();
-        if (!g) throw std::runtime_error(kNoRpcs3Game);
+        if (!g) throw std::runtime_error(findEuropeanRpcs3Game() ? kEuropeanGame : kNoRpcs3Game);
         path = *g;
     }
     // a folder of packages
@@ -124,16 +124,20 @@ inline Source_ openSource(fs::path path, const KeyFile& keys, const OpenOptions&
     }
     if (!pkgs.empty()) {
         std::vector<SourcePtr> licenseEdats;
+        bool european = false;
         for (const auto& p : pkgs) {
             auto pkg = std::make_shared<Pkg>(std::make_shared<FileSource>(p), keys);
             if (pkg->contentId() == kGameContent && !s.pkg) {
                 s.pkg = pkg, s.path = p;
+            } else if (pkg->contentId().find(kEuropeanTitleId) != std::string::npos) {
+                european = true;
             } else if (pkg->contentId() == kFullContent) {
                 for (const auto& it : pkg->items())
                     if (!it.directory() && lower(it.name).size() > 5 && lower(it.name).rfind(".edat") == lower(it.name).size() - 5)
                         licenseEdats.push_back(pkg->open(it));
             }
         }
+        if (!s.pkg && european) throw std::runtime_error(kEuropeanGame);
         if (!s.pkg) throw std::runtime_error("None of the packages is the USA version of Bentley's Hackpack (" + std::string(kGameContent) + ")");
         s.kind = "pkg";
         s.contentId = s.pkg->contentId();
@@ -148,7 +152,10 @@ inline Source_ openSource(fs::path path, const KeyFile& keys, const OpenOptions&
     } else {
         fs::path g = path;
         if (fs::exists(g / "dev_hdd0", ec)) g /= "dev_hdd0";
-        if (fs::exists(g / "game", ec)) g = g / "game" / kTitleId;
+        if (fs::exists(g / "game", ec)) {
+            if (!fs::exists(g / "game" / kTitleId, ec) && fs::exists(g / "game" / kEuropeanTitleId, ec)) throw std::runtime_error(kEuropeanGame);
+            g = g / "game" / kTitleId;
+        }
         if (!fs::is_regular_file(g / "USRDIR" / "EBOOT.BIN", ec))
             throw std::runtime_error("Not a Bentley's Hackpack game folder (no USRDIR/EBOOT.BIN): " + path.string());
         if (!fs::is_regular_file(g / kDataEdat, ec)) throw std::runtime_error("The game folder has no " + std::string(kDataEdat));
@@ -157,6 +164,7 @@ inline Source_ openSource(fs::path path, const KeyFile& keys, const OpenOptions&
         s.eboot = std::make_shared<FileSource>(g / "USRDIR" / "EBOOT.BIN");
         s.edat = std::make_shared<FileSource>(g / kDataEdat);
         s.sfo = std::make_shared<FileSource>(g / "PARAM.SFO");
+        if (parseSfo(s.sfo->readAll())["TITLE_ID"] == kEuropeanTitleId) throw std::runtime_error(kEuropeanGame);
         // RPCS3 keeps licenses in dev_hdd0/home/<user>/exdata (the .rap and the unlock's .edat)
         const auto rapDirs = rpcs3RapFolders(g);
         std::vector<SourcePtr> licenseEdats;

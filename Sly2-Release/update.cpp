@@ -53,6 +53,7 @@
 #include "sw.h"
 
 #include <algorithm>
+#include "../platform/load_tick.h"
 #include <cstdio>
 #include <cstdlib>
 #include <unordered_map>
@@ -812,21 +813,31 @@ void StartSw(SW* psw, bool fInitHud, PFNSWPASS pfnPostLoadPlayers)
     // vt slot 15 (0x1A5C48) of each: the deferred callbacks (0x1A5D98: option 26's RemoveLo), the "start" splice
     // event (vt slot 3 (0, 1, ...)), then an object with an update script (a binding of symid 1) gets the
     // activation kind 0 (when 2) and the update flag; the others never get the update event (+0x30 = FLT_MAX)
+    LOADTICK("start: navigation");
     InitTasks(psw);
+    LOADTICK("start: tasks");
     InitWorldAnimationRecords(psw);  // (anim.h: records, joints, bones, ASEG / SM tables)
     // orig: 0x0020E740 calls 0x001D9520 before pending post-load calls and checkpoint/player selection.
     // Offline model/animation probes do not start gameplay widgets.
     if (fInitHud) InitHudWidgets(psw);
-    for (LO* plo : aploLoad) StartLoadedLo(psw, plo);
+    LOADTICK("start: records, HUD");
+    for (LO* plo : aploLoad)
+    {
+        StartLoadedLo(psw, plo);
+        LOADTICK("start: objects");
+    }
     psw->aploLoad.clear();
     // orig: 0x001400B8 -> 0x001440D0 during 0x0020E740's slot-15 batch:
     // bind counters before deferred starts and broadcast 4 changes a pending
     // task request from 8 to 4. Native animation records must be ready first.
     if (pfnPostLoadPlayers) pfnPostLoadPlayers(psw);
+    LOADTICK("start: players");
     ResetGuardsAtStart(psw);  // (the guards' deferred 0x206170, guardstart.cpp)
     // orig: 0x0020E828 (0x149C80 after the slot-15 batch): start scripts finish before broadcast 4 and the
     // transition's broadcast 5 activates tasks whose handlers use bindings installed by those scripts.
+    LOADTICK("start: guards");
     RunDeferredSpliceEvents(psw);
+    LOADTICK("start: scripts");
     // TODO(M3): 0x210940, 0x1957C0, 0x1D9520 (the HUD), 0x149C80, 0x1C1260, 0x14D470
     BroadcastTaskEvent(psw, 4, nullptr);  // orig 0x20E868
 }

@@ -585,6 +585,7 @@ bool FDrawDistanceVisualTree(const LO* plo)
     return glm::distance(PosLoWorld(const_cast<LO*>(proot)), pos) < proot->sRadius * rScale;
 }
 
+bool g_fBinocBodyShown = false;   // (binoc.cpp ShowBinocParts: the Wii U's TV picture meanwhile)
 bool FAloDrawn(const SW* psw, const ALO* palo)
 {
     const int nDd = NDrawDistanceRoot(palo);
@@ -600,7 +601,7 @@ bool FAloDrawn(const SW* psw, const ALO* palo)
     // is not drawn, but in the binocucom view 2 (U19: Sly / Bentley / Murray hidden while looking through it)
     if (pfnDraw == 0x1425B0 || pfnDraw == 0x18A238)
         if (const ACTOR* pa = dynamic_cast<const ACTOR*>(PstepFromLo(const_cast<ALO*>(palo))))
-            if (pa->nF04 == 1 && pa->nF20 != 2) return false;
+            if (pa->nF04 == 1 && pa->nF20 != 2 && !g_fBinocBodyShown) return false;
     return palo->Cid() == 0x69 || palo->gFade != 0.0f;  // 0x21C340 draws surviving history at whole alpha 1
 }
 

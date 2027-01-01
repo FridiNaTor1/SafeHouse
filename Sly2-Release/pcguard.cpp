@@ -599,6 +599,7 @@ void MakeFxCopy(SW* psw, LO* ptmpl, bool fAdd)
                 if (pgNew->aploChild.size() < pg->aploChild.size())
                 {
                     pgNew->aploChild.clear();
+                    ++g_cLoParentChanges;
                     for (LO* pc : pg->aploChild)
                         if (LO* pcNew = PloPcCloneIntoWorld(psw, pc, true))
                         {

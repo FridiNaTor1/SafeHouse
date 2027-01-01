@@ -32,6 +32,8 @@ constexpr int kTexelBytes = 16;
 bool Init(int cBlocks, unsigned bindingMask);
 // Init took the texture path.
 bool Active();
+// The OpenGL context is gone and the game starts on Vulkan (platform/older_vulkan.h): glad loads its own functions again.
+void Reset();
 // "#define CANE_VTXTEX 1\n" when Active, else "" (for every program's prefix: the define changes only the programs that
 // read storage blocks in the vertex stage).
 const char* Define();

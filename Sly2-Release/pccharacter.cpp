@@ -1679,6 +1679,7 @@ int NPcCharDrawOverride(const ALO* palo)
     return -1;
 }
 
+bool FPcCharSceneRebuildDue() { return s_fSceneRebuild; }
 bool FPcCharTakeSceneRebuild()
 {
     const bool f = s_fSceneRebuild;

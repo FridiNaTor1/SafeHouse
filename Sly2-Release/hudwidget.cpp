@@ -5,9 +5,13 @@
 #include "speedrun.h"
 #include "trophies.h"
 #include "vr.h"
+#ifdef __WIIU__
+#include "../platform/wiiu/wiiu_runtime.h"
+#endif
 #include "hudwidget.h"
 #include "coop.h"
 #include <array>
+#include "../platform/le_data.h"
 #include "cutscene.h"
 #include "cheat.h"
 #include "actioninput.h"
@@ -113,9 +117,11 @@ bool FPlayerPowerGadget(LO* player)
         const uint8_t* entry = g_disc.PbElf(table + 0x20 * i, 4);
         if (!entry) continue;
         std::memcpy(&id, entry, 4);
+        id = cane::endian::FromLe(id);
         if (!FPowerupOwned(id)) continue;
         const uint8_t* itemCost = g_disc.PbElf(0x2BCD00 + 0x20 * id + 0xC, 4);
         if (itemCost) std::memcpy(&cost, itemCost, 4);
+        cost = cane::endian::FromLe(cost);
         if (cost > 0) return true;
     }
     return false;
@@ -419,6 +425,9 @@ static LO* s_ploSaveIcon = nullptr;  // (D_002E65A0 +0x24: the save icon's scree
 void ResetHudWidgets()
 {
     s_ploSaveIcon = nullptr;
+#ifdef __WIIU__
+    ResetPadPanel();
+#endif
     cut::ResetCutPresent();   // (SafeHouse addition, cutscene.h)
     ResetScreenObjPauseCount();  // orig 0x1D9408: also releases a pending failure restart's count
     SetGaugeState(s_gauge, 0);
@@ -495,6 +504,10 @@ void UpdateHud(SW* psw)
                     : GrfbtnPressed(0x100) && (GrfbtnHeld() & 0x108) == 0x100))
     {
         GrfbtnTakePressed(advanced && coop::IMenuOwner() == 0 ? 0x107 : 0x100);
+#ifdef __WIIU__
+        if (FPadPanelForMenu()) {}   // (the GamePad's own screen has it)
+        else
+#endif
         OpenGadgetMenu(psw, ploMenu);
     }
     // orig 0x1D9648 reads the gameplay pad (JoyFor(2)); a failure screen's
@@ -512,6 +525,9 @@ void UpdateHud(SW* psw)
     UpdateShop(psw);
     UpdateJobHelp(psw);
     UpdateGadgetMenu(psw, coop::PloMenuPlayer(PloPlayerPo()));
+#ifdef __WIIU__
+    UpdatePadPanel(psw, FTitleShown() || FBeforeTitle() ? nullptr : PloPlayerPo());
+#endif
     UpdateCheatCodes(psw);   // 0x14BFF8 on 0x2DDEC0 (cheat.h)
     UpdateGauge(s_gauge);
     // (co-op, coop.h: each extra player's own gauge, in its context)
@@ -679,8 +695,70 @@ int CFadesSky2(glm::vec4* argba, int cmax)
     return CFadesOf(true, false, argba, cmax);
 }
 
+#ifdef __WIIU__
+// The screen objects' triangles made ahead, on the game step's thread right after the step (game.cpp): DrawHud came next on the
+// main thread, from the same state, and was a millisecond of Paris's 19. Not with a menu open or a fade; a picture's texture
+// (GL) needed: all of it again in DrawHud.
+// The list is kept for the frame its step is drawn in: that frame then has its screen objects, and shows its picture,
+// while the next step still runs (game.cpp fOwnHud); before, all of that stood in line after the step.
+extern bool g_fHudAheadNeedsGl;   // (hud.cpp DrawQuad)
+void DrawPlaySubtitle(SW* psw);   // (talkwiiu.h)
+unsigned g_cHudStep = 0;
+static CHud s_hudShown;                                // (the list drawn; g_hud: the one being made)
+static unsigned s_cstepList = 0, s_cstepShown = 0;     // (their steps, 0: none)
+static unsigned s_cHudBeside = 0;
+static unsigned s_cHudCover = 0;
+bool DrawHudCover(int width, int height)   // (render.cpp, right after the scene's clear)
+{
+    const bool f = s_hudShown.DrawCover(width, height);
+    s_cHudCover += f;
+    return f;
+}
+static unsigned s_cHudAhead = 0, s_cHudAgain = 0, s_cHudFrames = 0;
+void HudAhead(SW* psw)
+{
+    s_cstepList = 0;
+    static const bool s_fOff = std::getenv("SLY2N_NOHUDAHEAD") || CaneWiiU::SwitchOn("nohudahead.txt");
+    if (s_fOff || !psw || FMenuShown() || FTitleShown() || FShopShown() || FGadgetMenuShown() || FJobHelpShown() || FDebugHudHidden()) return;
+    if (!s_mpfadeStart.empty()) return;   // (drawn and ended by DrawHud)
+    g_fHudAheadNeedsGl = false;
+    g_hud.Begin();
+    DrawScreenObjs(psw);
+    DrawHackCursor();
+    DrawPlaySubtitle(psw);
+    DrawSkipCut();
+    if (!g_fHudAheadNeedsGl) g_hud.Seal(), s_cstepList = g_cHudStep;
+    else ++s_cHudAgain;
+}
+void HudDrop() { s_cstepList = s_cstepShown = 0; }
+void HudTake()
+{
+    s_cstepShown = 0;
+    if (s_cstepList && s_cstepList == g_cHudStep) s_hudShown.SwapList(g_hud), g_hud.NextMemory(), s_hudShown.ResolveQuads(), s_cstepShown = s_cstepList;
+    s_cstepList = 0;
+}
+bool FHudReady() { return s_cstepShown && s_cstepShown == g_cHudStep && !FPadPanelDue(); }
+static void HudCount(bool fAhead)
+{
+    s_cHudAhead += fAhead;
+    if (++s_cHudFrames < 600) return;
+    std::printf("the screen's graphics made ahead in %u of 600 frames (%u needed the main thread), drawn beside the step in %u, the scene left out behind them in %u\n", s_cHudAhead, s_cHudAgain, s_cHudBeside, s_cHudCover);
+    s_cHudCover = s_cHudFrames = s_cHudAhead = s_cHudAgain = s_cHudBeside = 0;
+}
+void DrawHudReady(int width, int height)
+{
+    g_fFadeSkyPass = false;
+    ++s_cHudBeside;
+    HudCount(true);
+    s_hudShown.Flush(width, height);
+}
+#endif
+
 void DrawHud(SW* psw, int width, int height)
 {
+#ifdef __WIIU__
+    bool fAhead = psw && s_cstepShown && s_cstepShown == g_cHudStep;
+#endif
     if (psw)
     {
         // (the kind-14 fades as a HUD layer of their own, under the screen objects; the sky's here only when no scene
@@ -689,18 +767,44 @@ void DrawHud(SW* psw, int width, int height)
         glm::vec4 argba[16];
         if (const int c = CFadesOf(false, !g_fFadeSkyPass, argba, 16))
         {
+#ifdef __WIIU__
+            fAhead = false;
+#endif
             g_hud.Begin();
             for (int i = 0; i < c; ++i) g_hud.Fade(argba[i]);
             g_hud.Flush(width, height);
         }
         g_fFadeSkyPass = false;
     }
+#ifdef __WIIU__
+    if (g_transition.wipes == WIPES_Loading)
+    {
+        // (the picture that stands while the next world loads: the wipe's mask alone, on black; LoadTick, gl_gx2.cpp)
+        fAhead = false;
+        g_hud.Begin();
+        g_hud.Fade(glm::vec4(0.0f, 0.0f, 0.0f, 128.0f));
+        g_hud.Flush(width, height);
+    }
+    HudCount(fAhead);
+    if (fAhead)
+    {
+        s_hudShown.Flush(width, height);
+        DrawPadPanel(psw, width, height);
+        return;
+    }
+#endif
     g_hud.Begin();
     // (debugmenu.h: F11 hides the HUD for clean pictures; the game's own menus stay)
     if (!FDebugHudHidden() || FMenuShown()) DrawScreenObjs(psw);
     DrawHackCursor();   // (hackmouse.h: the hacking minigame's mouse cursor)
+#ifdef __WIIU__
+    if (!FDebugHudHidden()) DrawPlaySubtitle(psw);   // (talkwiiu.h)
+#endif
     DrawSkipCut();   // (skipcut.h: the hint / the indicator over everything)
     g_hud.Flush(width, height);
+#ifdef __WIIU__
+    DrawPadPanel(psw, width, height);   // (its own picture: the GamePad's)
+#endif
 }
 
 bool (*g_pfnWriteSave)() = nullptr;

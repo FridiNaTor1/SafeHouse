@@ -36,7 +36,7 @@ inline std::string utf8(const fs::path& path) { auto s=path.u8string(); return {
 inline fs::path path(const std::string& s) { return fs::path(std::u8string(s.begin(),s.end())); }
 // fs::absolute, except for Switch device paths ("sdmc:/..."), which newlib's std::filesystem does not see as absolute.
 inline fs::path absolutePath(const fs::path& p) {
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(__WIIU__)   // (the Wii U's "fs:/vol/external01/..." the same)
  const std::string s=p.generic_string(); const auto colon=s.find(':');
  if(colon!=std::string::npos && colon>0 && colon+1<s.size() && s[colon+1]=='/' && s.find('/')==colon+1) return p;
 #endif
@@ -52,6 +52,8 @@ inline fs::path executableDirectory() {
  if(n && n<p.size()) {p.resize(n);return fs::path(p).parent_path();}
 #elif defined(__SWITCH__)
  return fs::path("sdmc:/switch/SafeHouse");
+#elif defined(__WIIU__)
+ return fs::path("fs:/vol/external01/wiiu/sly2");
 #elif defined(__APPLE__)
  uint32_t size=0; _NSGetExecutablePath(nullptr,&size);
  std::string p(size,'\0');
@@ -82,7 +84,7 @@ inline fs::path userDirectory() {return userOverride.empty()?executableDirectory
 inline fs::path cacheOverride;
 inline fs::path cacheDirectory(const std::string& game) {
  if(!cacheOverride.empty()) return cacheOverride;
-#if defined(__SWITCH__) || defined(__ANDROID__)
+#if defined(__SWITCH__) || defined(__ANDROID__) || defined(__WIIU__)
  return userDirectory()/"Cache";
 #else
  auto env=[](const char* key) {
@@ -137,6 +139,9 @@ inline bool atomicReplace(const fs::path& temporary,const fs::path& destination)
 #elif defined(__SWITCH__)
  // The SD card's FAT cannot rename over a file: the old one is kept as <file>.previous until the new one is in place.
  return CaneIo::AtomicReplace(temporary,destination);
+#elif defined(__WIIU__)
+ // (the Wii U's SD card: no rename over a file either; the old one goes first)
+ std::error_code ec;fs::remove(destination,ec);ec.clear();fs::rename(temporary,destination,ec);return !ec;
 #else
  std::error_code ec;fs::rename(temporary,destination,ec);return !ec;
 #endif

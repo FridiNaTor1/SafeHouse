@@ -125,6 +125,7 @@ void InterpolateSteps(SCENE& scene, CAMERA& cam, float u)
         for (size_t i = 0; i < ec.amat.size(); ++i)
         {
             const bool f = pep && i < pep->amat.size() && pep->amat.size() == ec.amat.size() && !FJumped(pep->amat[i], ec.amat[i]);
+            sgs.NoteGlobMatWritten(i);
             sgs.amatGlob[i] = f ? Lerp(pep->amat[i], ec.amat[i], u) : ec.amat[i];
         }
         if (sgs.aamatBone.size() != ec.aamatBone.size()) continue;

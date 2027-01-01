@@ -49,8 +49,13 @@ const JTLDEF c_ajtldef[JTL_Max] = {
     {23, 0x1844A0, 0x130},  // JTL_Hook
 };
 
+SW* s_pswLists = nullptr;
+int s_nStampLists = -1;
+std::array<std::vector<LO*>, JTL_Max> s_aaplo;
+}  // namespace
+
 // the description getters of the load's options (grf 0x2000): each returns the object plus its part's offset
-bool FDescGetter(uint32_t pfn)
+bool FJtDescGetter(uint32_t pfn)
 {
     switch (pfn)
     {
@@ -60,11 +65,6 @@ bool FDescGetter(uint32_t pfn)
     default: return false;
     }
 }
-
-SW* s_pswLists = nullptr;
-int s_nStampLists = -1;
-std::array<std::vector<LO*>, JTL_Max> s_aaplo;
-}  // namespace
 
 // the class's slot reaches the list's add: the add itself, or the booty stand's 0x13CFD8 (cid 0x25), which calls the
 // use's 0x183FB8 first (the only caller of a list add, by the ELF's call sites)
@@ -198,7 +198,7 @@ JTDESC JtDescOf(LO* plo, JTL jtl)
         const uint32_t pfn = static_cast<uint32_t>(key >> 32), off = static_cast<uint32_t>(key);
         uint32_t sub;
         if (pfn == 0 && off >= ib && off < ib + 0x20) sub = off - ib;
-        else if (FDescGetter(pfn) && off < 0x20) sub = off;
+        else if (FJtDescGetter(pfn) && off < 0x20) sub = off;
         else continue;
         float g;
         std::memcpy(&g, &u, 4);

@@ -10,5 +10,6 @@
 void PostModNotice(const std::string& text);
 // game.cpp, after the HUD and the debug overlay: the notices still showing (a 2D pass of their own)
 void DrawModNotices(int width, int height);
+bool FModNotices();   // (one is showing or waits)
 // the notices posted so far (tests: --load-world prints them)
 int CModNoticesPosted();

@@ -19,16 +19,30 @@
 #endif
 #include "../platform/safe_paths.h"
 
+#ifndef CANE_NO_FFMPEG
 extern "C"
 {
 #include <libavcodec/avcodec.h>
 #include <libavutil/error.h>
 #include <libavutil/log.h>
+#ifndef __WIIU__   // (the Wii U's FFmpeg is the MPEG-2 decoder alone: the colours are converted here)
 #include <libswscale/swscale.h>
+#endif
 }
+#endif
 
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) && !defined(__WIIU__)
 #include <SDL.h>   // (the stand-alone movie window of --play-movie; the Switch build has no SDL)
+#endif
+
+#ifdef __WIIU__
+#include "../platform/wiiu/wiiu_runtime.h"
+#include <coreinit/thread.h>
+#include <coreinit/time.h>
+#include <atomic>
+#include <mutex>
+#include <pthread.h>
+namespace CaneWiiU { bool Foreground(); extern volatile bool g_fMovieRests; void NextThreadOnCore(int core); }   // (wiiu_runtime.cpp)
 #endif
 
 #include <algorithm>
@@ -48,7 +62,7 @@ constexpr uint32_t kSector = 2048;
 
 uint32_t Be32(const uint8_t* p) { return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | p[3]; }
 uint32_t Be16(const uint8_t* p) { return (uint32_t(p[0]) << 8) | p[1]; }
-uint32_t Le32(const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; }
+uint32_t Le32(const uint8_t* p) { return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24); }
 
 // The PSS file read from the disc in pieces, or one already in memory (the converter's: it has the file's bytes).
 class CPssReader
@@ -311,14 +325,58 @@ struct PICTURE
 {
     std::vector<uint8_t> rgba;
     double tDuration = 0.0;
+    double tShow = 0.0;   // (the Wii U: its place in the movie, s)
 };
 
+#ifdef __WIIU__
+// 4:2:0 (BT.601, 16..235) to RGBA, as swscale does it without scaling (each chroma sample for its 2 x 2 pixels)
+void RgbaFromYuv420(uint8_t* dst, int cx, int cy, const uint8_t* const src[], const int stride[])
+{
+    static int s_y[256], s_rv[256], s_gv[256], s_gu[256], s_bu[256];
+    static uint8_t s_clip[1024];
+    static bool s_f = false;
+    if (!s_f)
+    {
+        for (int i = 0; i < 256; ++i)
+        {
+            s_y[i] = (298 * (i - 16) + 128) >> 8;
+            s_rv[i] = (409 * (i - 128) + 128) >> 8;
+            s_gv[i] = (208 * (i - 128) + 128) >> 8;
+            s_gu[i] = (100 * (i - 128) + 128) >> 8;
+            s_bu[i] = (516 * (i - 128) + 128) >> 8;
+        }
+        for (int i = 0; i < 1024; ++i) s_clip[i] = uint8_t(std::clamp(i - 384, 0, 255));
+        s_f = true;
+    }
+    const uint8_t* const clip = s_clip + 384;
+    for (int y = 0; y < cy; ++y)
+    {
+        const uint8_t* py = src[0] + y * stride[0];
+        const uint8_t* pu = src[1] + (y >> 1) * stride[1];
+        const uint8_t* pv = src[2] + (y >> 1) * stride[2];
+        uint32_t* p = reinterpret_cast<uint32_t*>(dst + std::size_t(y) * cx * 4);
+        const bool fClaim = reinterpret_cast<uintptr_t>(p) >= 0x10000000u && reinterpret_cast<uintptr_t>(p) < 0x50000000u;   // (cached MEM2 only: fastmem.c)
+        for (int x = 0; x + 1 < cx; x += 2, py += 2, p += 2)
+        {
+            if (fClaim && !(reinterpret_cast<uintptr_t>(p) & 31) && x + 8 <= cx) __asm__ volatile("dcbz 0,%0" : : "r"(p) : "memory");   // (all of the line is written)
+            const int u = *pu++, v = *pv++;
+            const int r = s_rv[v], g = s_gu[u] + s_gv[v], b = s_bu[u];
+            const int y0 = s_y[py[0]], y1 = s_y[py[1]];
+            p[0] = uint32_t(clip[y0 + r]) << 24 | uint32_t(clip[y0 - g]) << 16 | uint32_t(clip[y0 + b]) << 8 | 0xFF;
+            p[1] = uint32_t(clip[y1 + r]) << 24 | uint32_t(clip[y1 - g]) << 16 | uint32_t(clip[y1 + b]) << 8 | 0xFF;
+        }
+    }
+}
+#endif
+
+#ifndef CANE_NO_FFMPEG
 std::string AvError(int error)
 {
     char message[AV_ERROR_MAX_STRING_SIZE]{};
     av_strerror(error, message, sizeof(message));
     return message;
 }
+#endif
 }  // namespace
 
 namespace
@@ -445,6 +503,12 @@ bool FFindMovie(const std::string& arg, MOVIEINFO* pinfo)
 // fmv.cpp PlayCutscene (the FFmpeg decoder, the frame pacing)
 bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* pstats, double tMax)
 {
+#ifdef CANE_NO_FFMPEG
+    // (no MPEG-2 decoder in this build yet, the Wii U's: the movie is skipped)
+    (void)fk; (void)pfnPresent; (void)pv; (void)tMax;
+    if (pstats) pstats->fSkipped = true;
+    return false;
+#else
 #if defined(__ANDROID__) || defined(CANE_IOS)
     // the on-screen pad shows only the skip / advance keys while a movie plays (pcinput.cpp)
     extern bool g_fMovieTouchContext;
@@ -460,12 +524,40 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
     AVCodecParserContext* parser = av_parser_init(AV_CODEC_ID_MPEG2VIDEO);
     AVFrame* frame = av_frame_alloc();
     AVPacket* packet = av_packet_alloc();
+#ifdef __WIIU__
+    // (the movie is read and decoded on a thread of its own on core 0, up to kcPicture pictures ahead; what both threads
+    // touch, the pictures, the sound not queued yet and fEof, is under mtx)
+    constexpr std::size_t kcPicture = 8;
+    std::mutex mtx;
+    std::vector<std::vector<uint8_t>> avSpare;   // (shown pictures' memory, used again)
+    std::atomic<int> msBehind{0}, msClock{0};    // (how late the pictures are; where the sound is)
+    std::atomic<bool> fReadAll{false};           // (the file is read to its end)
+    int cPacketSent = 0;                         // (pictures given to the decoder, in the file's order)
+    std::deque<std::vector<uint8_t>> aabVideo;   // (the thread's: read, not decoded yet)
+    std::size_t cbVideo = 0;
+    int64_t usReadMost = 0;
+    int cSoundDry = 0;
+    bool fFlushing = false;
+    int cLeftOut = 0;
+    std::atomic<bool> fStopDecoder{false}, fDecoderDone{false};
+    int64_t usDecode = 0, usConvert = 0, usRead = 0, usPictureMost = 0;
+    int cPictureDecoded = 0, cPictureDropped = 0, cPictureLate = 0;
+    auto usNow = [] { return int64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); };
+#define MOVIE_LOCK() std::lock_guard<std::mutex> movieLock(mtx)
+#else
     SwsContext* scaler = nullptr;
+#define MOVIE_LOCK() ((void)0)
+#endif
     bool fOk = decoder && parser && frame && packet;
     if (fOk)
     {
+#ifdef __WIIU__
+        decoder->thread_count = 1;
+        decoder->flags2 |= AV_CODEC_FLAG2_FAST;
+#else
         decoder->thread_count = static_cast<int>(std::min(2u, std::max(1u, std::thread::hardware_concurrency())));
         decoder->thread_type = FF_THREAD_SLICE;
+#endif
         fOk = avcodec_open2(decoder, codec, nullptr) >= 0;
     }
 
@@ -504,6 +596,16 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
                 std::fprintf(stderr, "movie: decode: %s\n", AvError(r).c_str());
                 return;
             }
+#ifdef __WIIU__
+            cxSws = frame->width;
+            cySws = frame->height;
+            if (frame->format != AV_PIX_FMT_YUV420P && frame->format != AV_PIX_FMT_YUVJ420P)
+            {
+                std::fprintf(stderr, "movie: pixel format %d not handled\n", frame->format);
+                fOk = false;
+                return;
+            }
+#else
             if (!scaler || cxSws != frame->width || cySws != frame->height)
             {
                 sws_freeContext(scaler);
@@ -512,17 +614,43 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
                 scaler = sws_getContext(cxSws, cySws, static_cast<AVPixelFormat>(frame->format), cxSws, cySws,
                                         AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
             }
+#endif
             if (fps <= 0.0)
             {
                 fps = decoder->framerate.num > 0 && decoder->framerate.den > 0 ? av_q2d(decoder->framerate) : 29.97;
                 if (fps <= 1.0 || fps > 120.0) fps = 29.97;
             }
             PICTURE pic;
+#ifdef __WIIU__
+            // (what comes out as the picture n goes in, counted from 0, is the one shown at n - 1: one between two others at
+            // once, one the others need when the next such comes. So the pictures left out keep their time; added up from the
+            // shown ones' lengths, each left out put all after it 33 ms before the sound: 136 of them in the movie 2097)
+            pic.tShow = double(std::max(0, cPacketSent - (fFlushing ? 1 : 2))) / fps;
+            static const int s_msSlow = std::getenv("SLY2N_MOVIESLOW") ? std::atoi(std::getenv("SLY2N_MOVIESLOW")) : 0;   // (test: a slow decoder)
+            if (s_msSlow) OSSleepTicks(OSMillisecondsToTicks(s_msSlow));
+            if (pic.tShow * 1000.0 + 50.0 < double(msClock.load(std::memory_order_relaxed)) && ++cLeftOut < 4)   // (its time is over; one in four shown all the same)
+            {
+                ++cPictureDecoded, ++cPictureDropped;
+                continue;
+            }
+            {
+                MOVIE_LOCK();
+                if (!avSpare.empty()) pic.rgba = std::move(avSpare.back()), avSpare.pop_back();
+            }
+            cLeftOut = 0;
+            pic.rgba.resize(std::size_t(cxSws) * cySws * 4);
+            const int64_t usConvert0 = usNow();
+            RgbaFromYuv420(pic.rgba.data(), cxSws, cySws, frame->data, frame->linesize);
+            usConvert += usNow() - usConvert0;
+            ++cPictureDecoded;
+#else
             pic.rgba.resize(std::size_t(cxSws) * cySws * 4);
             uint8_t* dst[] = {pic.rgba.data()};
             int stride[] = {cxSws * 4};
             if (scaler) sws_scale(scaler, frame->data, frame->linesize, 0, cySws, dst, stride);
+#endif
             pic.tDuration = (1.0 + frame->repeat_pict * 0.5) / fps;
+            MOVIE_LOCK();
             apicture.push_back(std::move(pic));
             stats.cx = cxSws;
             stats.cy = cySws;
@@ -558,12 +686,102 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
             {
                 packet->data = out;
                 packet->size = cbOut;
+#ifdef __WIIU__
+                ++cPacketSent;
+#endif
                 if (avcodec_send_packet(decoder, packet) >= 0) receiveFrames();
             }
             if (!pb) break;
         }
     };
 
+#ifdef __WIIU__
+    // One packet read (the movie's thread): its sound decoded, its pictures kept for later.
+    auto readPacket = [&] {
+        uint32_t id = 0;
+        const uint8_t* pb = nullptr;
+        std::size_t cb = 0;
+        const int64_t us0 = usNow();
+        const bool f = reader.FNextPacket(&id, &pb, &cb);
+        const int64_t us = usNow() - us0;
+        usRead += us;
+        usReadMost = std::max(usReadMost, us);
+        if (!f) fReadAll.store(true, std::memory_order_release);
+        else if (id == 0xE0) aabVideo.emplace_back(pb, pb + cb), cbVideo += cb;
+        else if (cb >= 4 && pathStore.empty() && (pb[3] == 0 || pb[3] == LangWorldVoice() + 1))
+        {
+            MOVIE_LOCK();
+            audio.AddPacket(pb, cb);
+        }
+    };
+    // The next of the pictures' packets decoded.
+    auto decodePacket = [&] {
+        if (aabVideo.empty())
+        {
+            feedVideo(nullptr, 0);
+            fFlushing = true;
+            avcodec_send_packet(decoder, nullptr);
+            receiveFrames();
+            MOVIE_LOCK();
+            fEof = true;
+            return;
+        }
+        // (behind the sound: the pictures no other needs are not decoded until it has caught up)
+        const int ms = msBehind.load(std::memory_order_relaxed);
+        decoder->skip_frame = ms > 150 ? AVDISCARD_NONREF : ms < 40 ? AVDISCARD_DEFAULT : decoder->skip_frame;
+        const std::vector<uint8_t> ab = std::move(aabVideo.front());
+        aabVideo.pop_front();
+        cbVideo -= ab.size();
+        const int64_t us0 = usNow();
+        feedVideo(ab.data(), ab.size());
+        const int64_t us = usNow() - us0;
+        usDecode += us;
+        usPictureMost = std::max(usPictureMost, us);
+    };
+    std::function<void()> decodeMovie = [&] {
+        OSSetThreadName(OSGetCurrentThread(), "Sly 2 movie");
+        CaneWiiU::g_fMovieRests = false;
+        while (!fStopDecoder.load(std::memory_order_acquire))
+        {
+            if (!CaneWiiU::Foreground())   // (the HOME menu: no reading from the SD card)
+            {
+                CaneWiiU::g_fMovieRests = true;
+                OSSleepTicks(OSMillisecondsToTicks(5));
+                continue;
+            }
+            CaneWiiU::g_fMovieRests = false;
+            // (the sound first, a second of it beside what is queued already: read together with pictures slow to decode it
+            // ran dry, and the clock with it)
+            bool fEnough = false, fSound = false;
+            {
+                MOVIE_LOCK();
+                if (fEof) break;
+                fEnough = apicture.size() >= kcPicture;
+                fSound = audio.m_fHeader ? audio.m_pcm.size() < audio.m_rate * 2u : cbVideo < (512u << 10);
+            }
+            const bool fReadOn = !fReadAll.load(std::memory_order_relaxed);
+            if (fReadOn && ((fSound && cbVideo < (4u << 20)) || (!fEnough && aabVideo.empty()))) readPacket();
+            else if (!fEnough) decodePacket();
+            else OSSleepTicks(OSMillisecondsToTicks(3));
+        }
+        CaneWiiU::g_fMovieRests = true;
+        fDecoderDone.store(true, std::memory_order_release);
+    };
+    pthread_t threadMovie{};
+    bool fThreadMovie = false;
+    if (fOk)
+    {
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setstacksize(&attr, 512u << 10);
+        CaneWiiU::NextThreadOnCore(0);
+        fThreadMovie = pthread_create(&threadMovie, &attr, [](void* pv) -> void* { (*static_cast<std::function<void()>*>(pv))(); return nullptr; },
+                                      &decodeMovie) == 0;
+        pthread_attr_destroy(&attr);
+        if (!fThreadMovie) std::fprintf(stderr, "movie %u: no thread\n", fk.id), fOk = false;
+    }
+    auto demux = [] {};   // (the thread's)
+#else
     // Reads packets until enough is buffered: two pictures and a second of sound (or the end).
     auto demux = [&] {
         audio.TopUpWav();
@@ -590,7 +808,13 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
             if (apicture.size() > 8) break;  // (sound far behind the pictures: show some first)
         }
     };
+#endif
 
+#ifdef __WIIU__
+    auto fSoundRead = [&] { return fReadAll.load(std::memory_order_acquire); };
+#else
+    auto fSoundRead = [&] { return fEof; };
+#endif
     auto queueAudio = [&](bool fFlushAll) {
         if (!pcm.FIsOpen()) return;
         constexpr std::size_t kcframeChunk = 8192;
@@ -610,10 +834,24 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
     double tClockLast = -1.0, tWallClockMoved = 0.0;   // (the sound clock's last value, the wall time it last moved)
     bool fClockStalled = false;
     (void)cframeQueuedAudio;
+#ifdef __WIIU__
+    auto tTurn = clock::now();
+#endif
     while (fOk && !fQuit)
     {
         demux();
+#ifdef __WIIU__
+        // (a turn this long was the HOME menu: the clock stood still with the sound)
+        if (const auto tNow = clock::now(); true)
+        {
+            if (const auto d = tNow - tTurn; d > std::chrono::milliseconds(700)) tStart += d;
+            tTurn = tNow;
+        }
+        std::unique_lock<std::mutex> lock(mtx);
+        if (!fAudioStarted && (fEof || apicture.size() >= kcPicture))
+#else
         if (!fAudioStarted && (audio.m_fHeader || fEof || apicture.size() > 8))
+#endif
         {
             if (std::getenv("SLY2N_MOVIEAUDIT"))
                 std::printf("movie startup %u: pictures %zu, audio header %d, eof %d\n",
@@ -627,19 +865,40 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
                 snd_StreamLevels(127, 0, 0, 2, &gl, &gr);
                 const float m[4] = {gl * kStreamGain, 0.0f, 0.0f, gr * kStreamGain};
                 pcm.SetMatrix(m);
-                queueAudio(fEof && audio.FWavDone());
+                pcm.SetSpread(0.0f);   // (stereo, as the movies have it: the front pair only)
+                queueAudio(fSoundRead() && audio.FWavDone());
                 pcm.Start();
             }
             fAudioStarted = true;
             tStart = clock::now();
         }
+#ifdef __WIIU__
+        if (!fAudioStarted)
+        {
+            lock.unlock();
+            if (!pfnPresent(nullptr, 0, 0, pv)) stats.fSkipped = true, fQuit = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+            continue;
+        }
+#else
         if (!fAudioStarted) continue;
+#endif
         audio.TopUpWav();
-        queueAudio(fEof && audio.FWavDone());
+        queueAudio(fSoundRead() && audio.FWavDone());
         // The clock: the sound played (when there is sound), else the wall clock.
         const double tWall = std::chrono::duration<double>(clock::now() - tStart).count();
         const double tSound = pcm.FIsOpen() && pcm.CFramePlayed() > 0 ? double(pcm.CFramePlayed()) / audio.m_rate : tWall;
         double t = tSound;
+#ifdef __WIIU__
+        // (no sound left to play because none is read yet: everything waits for it, the pictures too)
+        if (pcm.FIsOpen() && pcm.CBufferQueued() == 0 && !(fSoundRead() && audio.m_pcm.empty())) ++cSoundDry, tWallClockMoved = tWall;
+        // (the sound goes on after all: its clock again)
+        if (fClockStalled && tSound != tClockLast) fClockStalled = false;
+        // (mixed 53 ms before it is heard; a picture is seen some 33 ms after it is given to the screen)
+        constexpr double kLate = 0.020;
+#else
+        constexpr double kLate = 0.0;
+#endif
         // (PC) a sound clock that stops (the device stalled or lost: the voice plays no more) froze the picture for
         // good, with the window still up: after 1 s of wall time without the sound advancing, the wall clock goes on
         // from there (the pictures, then the end), as for a movie without sound
@@ -651,12 +910,29 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
             fClockStalled = true;
         }
         if (fClockStalled) t = tClockLast + (tWall - tWallClockMoved);
+        t -= kLate;
         if (t >= tMax) break;
+#ifdef __WIIU__
+        msClock.store(int(t * 1000.0), std::memory_order_relaxed);
+        if (!apicture.empty()) tNext = apicture.front().tShow;
+        msBehind.store(int((t - tNext) * 1000.0), std::memory_order_relaxed);
+        if (t >= tNext && apicture.empty() && !fEof) ++cPictureLate;
+        while (apicture.size() > 1 && t >= tNext + apicture.front().tDuration * 1.5)   // (late: its time is over)
+        {
+            avSpare.push_back(std::move(apicture.front().rgba));
+            apicture.pop_front();
+            tNext = apicture.front().tShow;
+            ++cPictureDropped;
+        }
+#endif
         if (!apicture.empty() && t >= tNext)
         {
             PICTURE pic = std::move(apicture.front());
             apicture.pop_front();
             tNext += pic.tDuration;
+#ifdef __WIIU__
+            lock.unlock();
+#endif
             // (test: SLY2N_PCMTAP=dir: each picture's FNV-1a hash and duration, dir/movie-<id>.txt)
             if (static const char* s_szTap = std::getenv("SLY2N_PCMTAP"); s_szTap)
             {
@@ -665,7 +941,11 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
                 const std::string path = std::string(s_szTap) + "/movie-" + std::to_string(fk.id) + ".txt";
                 if (std::FILE* pf = std::fopen(path.c_str(), stats.cframe == 0 ? "w" : "a"))
                 {
+#ifdef __WIIU__
+                    std::fprintf(pf, "%d %016llx %.6f %.4f %.4f\n", stats.cframe, static_cast<unsigned long long>(h), pic.tDuration, pic.tShow, t);
+#else
                     std::fprintf(pf, "%d %016llx %.6f\n", stats.cframe, static_cast<unsigned long long>(h), pic.tDuration);
+#endif
                     std::fclose(pf);
                 }
             }
@@ -675,6 +955,10 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
                 stats.fSkipped = true;
                 fQuit = true;
             }
+#ifdef __WIIU__
+            MOVIE_LOCK();
+            avSpare.push_back(std::move(pic.rgba));
+#endif
             continue;
         }
         if (apicture.empty() && fEof)
@@ -682,6 +966,9 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
             // The pictures are done: let the sound finish.
             if (!pcm.FIsOpen() || fClockStalled || (audio.m_pcm.empty() && audio.FWavDone() && pcm.CBufferQueued() == 0)) break;
         }
+#ifdef __WIIU__
+        lock.unlock();
+#endif
         if (!pfnPresent(nullptr, 0, 0, pv))
         {
             stats.fSkipped = true;
@@ -690,6 +977,19 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
         std::this_thread::sleep_for(std::chrono::milliseconds(4));
     }
 
+#ifdef __WIIU__
+    if (fThreadMovie)
+    {
+        fStopDecoder.store(true, std::memory_order_release);
+        pthread_join(threadMovie, nullptr);
+        const double c = std::max(1, cPictureDecoded);
+        CaneWiiU::Log("movie %u: %dx%d, %d pictures decoded (%.1f ms each: %.1f of it the colours; one packet at most %.1f), read %.1f ms each; "
+                      "%d shown, %d dropped, %d turns without one%s; %d given to the decoder, the longest read %.1f ms, %d turns without sound", fk.id, stats.cx, stats.cy, cPictureDecoded, double(usDecode) / c / 1000.0,
+                      double(usConvert) / c / 1000.0, double(usPictureMost) / 1000.0, double(usRead) / c / 1000.0, stats.cframe, cPictureDropped,
+                      cPictureLate, stats.fSkipped ? ", skipped" : "", cPacketSent, double(usReadMost) / 1000.0, cSoundDry);
+    }
+#endif
+#undef MOVIE_LOCK
     stats.fps = fps;
     stats.tAudio = audio.m_rate ? double(audio.m_cframeDecoded) / audio.m_rate : 0.0;
     stats.audioRate = static_cast<int>(audio.m_rate);
@@ -697,13 +997,16 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
     stats.audioFormat = static_cast<int>(audio.m_format);
     stats.audioInterleave = static_cast<int>(audio.m_interleave);
     pcm.Close();
+#ifndef __WIIU__
     sws_freeContext(scaler);
+#endif
     av_packet_free(&packet);
     av_frame_free(&frame);
     if (parser) av_parser_close(parser);
     avcodec_free_context(&decoder);
     if (pstats) *pstats = stats;
     return fOk && stats.cframe > 0;
+#endif  // CANE_NO_FFMPEG
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -722,7 +1025,7 @@ int ListMoviesCommand()
     return 0;
 }
 
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__WIIU__)
 int PlayMovieCommand(const std::string&, const std::string&, double)
 {
     std::fprintf(stderr, "--play-movie is a desktop development command\n");

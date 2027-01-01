@@ -1,6 +1,7 @@
 // WAV files (see wavfile.h).
 #include "wavfile.h"
 
+#include "../platform/le_data.h"
 #include "../platform/platform.h"
 #include "../platform/safe_paths.h"
 
@@ -104,7 +105,7 @@ bool FReadWavFrames(const PFNWAVREAD& pfnRead, const WAVINFO& info, uint64_t ifr
     if (info.format == 1 && info.bits == 16)
     {
         if (!pfnRead(ib, asample, csRead * 2)) return false;
-        // (the samples are little-endian; the hosts are too)
+        cane::endian::FixLe16(asample, csRead);   // (the samples are little-endian)
         return true;
     }
     std::vector<uint8_t> ab(csRead * std::size_t(cbSample));
@@ -117,6 +118,7 @@ bool FReadWavFrames(const PFNWAVREAD& pfnRead, const WAVINFO& info, uint64_t ifr
         {
             float f;
             std::memcpy(&f, p, 4);
+            f = cane::endian::FromLe(f);
             v = int(std::lround(std::clamp(f, -1.0f, 1.0f) * 32767.0f));
         }
         else if (info.bits == 24) v = int32_t(uint32_t(p[0]) << 8 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 24) >> 16;

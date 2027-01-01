@@ -282,6 +282,10 @@ int PhysCheckMain(const std::vector<std::string>& args);  // physcheck.cpp
 #include "../platform/switch/runtime.h"
 #define main Sly2Main
 #endif
+#ifdef __WIIU__
+// (the Wii U: platform/wiiu/wiiu_runtime.cpp's main starts this one with the SD card's folders)
+#define main Sly2Main
+#endif
 
 #include "gl.h"
 #include "../platform/gl_context.h"

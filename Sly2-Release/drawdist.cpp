@@ -299,6 +299,7 @@ void EndDrawDistancePoses()
         it->pxf->mat = it->mat;
         it->pxf->matWorld = it->matWorld;
         it->pxf->genWorld = it->genWorld;
+        it->pxf->NoteWorldWritten();
     }
     s_asaved.clear();
 }

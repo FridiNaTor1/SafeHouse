@@ -154,6 +154,7 @@ uint32_t LoadKeyRecordFromBrx(CBinaryInputStream* pbis, uint8_t* pbOut = nullptr
     LOADFN(0x228250);
     uint32_t aw[16];
     pbis->Read(64, aw);
+    // (the record stays as on the disc, little-endian: FkFromRecord reads its words so)
     if (g_pfnNoteKeyRecord) g_pfnNoteKeyRecord(aw, KEYK_Exit, -1, -1);
     if (pbOut) std::memcpy(pbOut, aw, 64);
     return aw[1] != aw[15] ? 1u : 0u;
@@ -220,6 +221,7 @@ void LoadPathFromBrx(LO* plo, CBinaryInputStream* pbis)
     if (g_peditrec) g_peditrec->afield.push_back({plo, EDITFK_Path, c, p->nE4, p->fE0, ibCrvEdit});
     p->an.resize(c);
     pbis->Read(static_cast<std::size_t>(c) * 4, p->an.data());
+    for (int32_t& n : p->an) n = cane::endian::FromLe(n);   // (little-endian words: a big-endian host swaps them)
     for (int i = 0; i < c; ++i) p->avecF4.push_back(pbis->ReadVector());
     if (p->fE0)
     {

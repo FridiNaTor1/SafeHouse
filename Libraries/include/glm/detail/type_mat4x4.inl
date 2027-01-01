@@ -647,6 +647,60 @@ namespace glm
 		return Result;
 	}
 
+#if defined(__WIIU__) || defined(CANE_TEST_MAT4)
+	// (the Wii U build) the same product for floats with the PowerPC's fused multiply-adds, the left matrix kept in
+	// registers: about half the instructions; the last bit can differ. Not a template, so chosen over the one above.
+	// MulInto writes it to a matrix that is neither of the two (no temporary, no copy).
+	inline void MulInto(mat<4, 4, float, defaultp>& Result, mat<4, 4, float, defaultp> const& m1, mat<4, 4, float, defaultp> const& m2)
+	{
+#if defined(__WIIU__) && defined(CANE_PAIRED_SINGLES)   // (off: see PairedCheck in gl_gx2.cpp)
+		// (the Espresso's paired singles, two floats an instruction: the same operations in the same order as below, so
+		// the same bits. One statement: the compiler would save such a register with only its first half)
+		__asm__ __volatile__(
+			".machine push\n .machine broadway\n"
+			"psq_l 0, 0(%0), 0, 0\n psq_l 1, 8(%0), 0, 0\n psq_l 2, 16(%0), 0, 0\n psq_l 3, 24(%0), 0, 0\n"
+			"psq_l 4, 32(%0), 0, 0\n psq_l 5, 40(%0), 0, 0\n psq_l 6, 48(%0), 0, 0\n psq_l 7, 56(%0), 0, 0\n"
+			"psq_l 8, 0(%1), 0, 0\n psq_l 9, 8(%1), 0, 0\n"
+			"ps_muls0 10, 0, 8\n ps_muls0 11, 1, 8\n ps_madds1 10, 2, 8, 10\n ps_madds1 11, 3, 8, 11\n"
+			"ps_madds0 10, 4, 9, 10\n ps_madds0 11, 5, 9, 11\n ps_madds1 10, 6, 9, 10\n ps_madds1 11, 7, 9, 11\n"
+			"psq_st 10, 0(%2), 0, 0\n psq_st 11, 8(%2), 0, 0\n"
+			"psq_l 8, 16(%1), 0, 0\n psq_l 9, 24(%1), 0, 0\n"
+			"ps_muls0 10, 0, 8\n ps_muls0 11, 1, 8\n ps_madds1 10, 2, 8, 10\n ps_madds1 11, 3, 8, 11\n"
+			"ps_madds0 10, 4, 9, 10\n ps_madds0 11, 5, 9, 11\n ps_madds1 10, 6, 9, 10\n ps_madds1 11, 7, 9, 11\n"
+			"psq_st 10, 16(%2), 0, 0\n psq_st 11, 24(%2), 0, 0\n"
+			"psq_l 8, 32(%1), 0, 0\n psq_l 9, 40(%1), 0, 0\n"
+			"ps_muls0 10, 0, 8\n ps_muls0 11, 1, 8\n ps_madds1 10, 2, 8, 10\n ps_madds1 11, 3, 8, 11\n"
+			"ps_madds0 10, 4, 9, 10\n ps_madds0 11, 5, 9, 11\n ps_madds1 10, 6, 9, 10\n ps_madds1 11, 7, 9, 11\n"
+			"psq_st 10, 32(%2), 0, 0\n psq_st 11, 40(%2), 0, 0\n"
+			"psq_l 8, 48(%1), 0, 0\n psq_l 9, 56(%1), 0, 0\n"
+			"ps_muls0 10, 0, 8\n ps_muls0 11, 1, 8\n ps_madds1 10, 2, 8, 10\n ps_madds1 11, 3, 8, 11\n"
+			"ps_madds0 10, 4, 9, 10\n ps_madds0 11, 5, 9, 11\n ps_madds1 10, 6, 9, 10\n ps_madds1 11, 7, 9, 11\n"
+			"psq_st 10, 48(%2), 0, 0\n psq_st 11, 56(%2), 0, 0\n"
+			".machine pop\n"
+			:: "b"(&m1), "b"(&m2), "b"(&Result)
+			: "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "fr8", "fr9", "fr10", "fr11", "memory");
+		return;
+#endif
+		float const* const a = &m1[0].x;
+		float const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3], a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
+		float const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11], a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
+		for (int c = 0; c < 4; ++c)
+		{
+			float const b0 = m2[c].x, b1 = m2[c].y, b2 = m2[c].z, b3 = m2[c].w;
+			Result[c].x = __builtin_fmaf(a30, b3, __builtin_fmaf(a20, b2, __builtin_fmaf(a10, b1, a00 * b0)));
+			Result[c].y = __builtin_fmaf(a31, b3, __builtin_fmaf(a21, b2, __builtin_fmaf(a11, b1, a01 * b0)));
+			Result[c].z = __builtin_fmaf(a32, b3, __builtin_fmaf(a22, b2, __builtin_fmaf(a12, b1, a02 * b0)));
+			Result[c].w = __builtin_fmaf(a33, b3, __builtin_fmaf(a23, b2, __builtin_fmaf(a13, b1, a03 * b0)));
+		}
+	}
+	inline mat<4, 4, float, defaultp> operator*(mat<4, 4, float, defaultp> const& m1, mat<4, 4, float, defaultp> const& m2)
+	{
+		mat<4, 4, float, defaultp> Result;
+		MulInto(Result, m1, m2);
+		return Result;
+	}
+#endif
+
 	template<typename T, qualifier Q>
 	GLM_FUNC_QUALIFIER mat<4, 4, T, Q> operator/(mat<4, 4, T, Q> const& m, T const& s)
 	{

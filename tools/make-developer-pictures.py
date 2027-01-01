@@ -4,8 +4,8 @@
     tools/make-developer-pictures.py NAME=PICTURE ... [--out launcher/assets/developers]
 
 For each developer (fridinator, mrshakos, theclub654, menaman123, thematuu, nagaa95, cooperbooperscooper, fyrnas,
-maxigasparini, razziedazzel, eliasm4r, ridwanc12, borjavelez, xarishark, littlesixfie, hchalin)
-and the picture its owner supplied (the last six: their GitHub profile pictures):
+maxigasparini, razziedazzel, eliasm4r, ridwanc12, borjavelez, xarishark, littlesixfie, hchalin,
+bachel0r) and the picture its owner supplied (the last seven: their GitHub profile pictures):
   <name>.png             the picture, square, 512 x 512
   <name>-silhouette.png  its subject as a black shape with alpha (cut out of the picture itself, so it lines up with
                          the picture when the page cross-fades between the two), with a few plain prop shapes around it
@@ -155,7 +155,7 @@ def subject(name, picture):
     if name == "cooperbooperscooper":
         # a drawn figure with its own alpha (the cane and the figure apart): what is not see-through
         return alpha > 128
-    if name in ("fyrnas", "maxigasparini", "littlesixfie"):
+    if name in ("fyrnas", "maxigasparini", "littlesixfie", "bachel0r"):
         # a pattern of coloured squares on a pale grey square: what has colour
         return spread > 40
     if name == "razziedazzel":
@@ -374,6 +374,9 @@ def props(name):
     elif name == "hchalin":  # the shadow on macOS: a laptop and a chip
         laptop(d, 72 * u, 12 * u, 24 * u)
         chip(d, 7 * u, 10 * u, 14 * u)
+    elif name == "bachel0r":  # the Wii U port: a handheld (the console's pad) and a gamepad
+        handheld(d, 2 * u, 84 * u, 21 * u)
+        gamepad(d, 70 * u, 5 * u, 26 * u)
     return big.resize((SIZE, SIZE), Image.LANCZOS)
 
 

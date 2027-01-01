@@ -92,6 +92,15 @@ GLuint TexLogo()
 }
 }  // namespace
 
+static std::unordered_map<const void*, bool> s_mpfLogo;
+#ifdef __WIIU__
+bool FTexLogoKnown(const SHD* pshd)
+{
+    if (!g_display.fHqLogo || !pshd || pshd->id != OID_SHD_LOGO) return true;
+    const TEXSEL sel = TexselFromShd(pshd, 0, 0);
+    return !sel.pbmp || sel.pbmp->dx != 256 || sel.pbmp->dy != 128 || s_mpfLogo.count(sel.pbmp);
+}
+#endif
 unsigned GlTexLogoOverride(const SHD* pshd, float arect[4])
 {
     static const bool s_fOff = [] { const char* sz = std::getenv("SLY2N_HQLOGO"); return sz && sz[0] == '0'; }();
@@ -99,7 +108,6 @@ unsigned GlTexLogoOverride(const SHD* pshd, float arect[4])
     // (the texture's identity: shader ids are per world; checked once per bitmap)
     const TEXSEL sel = TexselFromShd(pshd, 0, 0);
     if (!sel.pbmp || sel.pbmp->dx != 256 || sel.pbmp->dy != 128) return 0;
-    static std::unordered_map<const void*, bool> s_mpfLogo;
     auto it = s_mpfLogo.find(sel.pbmp);
     if (it == s_mpfLogo.end())
     {

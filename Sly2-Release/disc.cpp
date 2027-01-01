@@ -11,6 +11,9 @@
 #include "../platform/mod_package.h"
 #include "../platform/platform.h"
 #include "../platform/safe_paths.h"
+#ifdef __WIIU__
+#include "../platform/wiiu/wiiu_runtime.h"
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -35,8 +38,8 @@ namespace
 {
 constexpr uint32_t SECTOR = 2048;
 
-uint32_t Le32(const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; }
-uint16_t Le16(const uint8_t* p) { uint16_t v; std::memcpy(&v, p, 2); return v; }
+uint32_t Le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
+uint16_t Le16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
 
 #ifdef __SWITCH__
 // (the Switch) The files read in pieces (the streams' files: music, dialog, movies, banks) kept open, a
@@ -591,7 +594,10 @@ bool CDisc::FRecognize(const std::string& szBoot, std::vector<uint8_t>&& elf, co
         const uint32_t va = VaRegion(pdisc->apatch[i].vaUsa);
         for (const SEG& seg : m_aseg)
             if (va >= seg.va && va + 4 <= seg.va + seg.cb)
-                std::memcpy(m_abElf.data() + seg.offset + (va - seg.va), &pdisc->apatch[i].u, 4);
+            {
+                const uint32_t u = cane::endian::FromLe(pdisc->apatch[i].u);   // (the executable is little-endian)
+                std::memcpy(m_abElf.data() + seg.offset + (va - seg.va), &u, 4);
+            }
     }
     if (m_region != DISCREGION::Usa) std::printf("disc: %s\n", m_szDisc);
     return true;
@@ -828,7 +834,11 @@ void CDisc::ReportModScriptWarnings(const std::vector<std::string>& arelScripts,
     std::fflush(stdout);
     std::fprintf(stderr, "%s\n", msg.c_str());
     std::fflush(stderr);
+#ifdef __WIIU__
+    CaneWiiU::QuitToMenu();   // (_Exit does not end a title there)
+#else
     std::_Exit(3);
+#endif
 }
 
 std::vector<uint8_t> CDisc::ReadWorldParts(const FK& fk, bool fReduced) const

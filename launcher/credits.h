@@ -46,6 +46,7 @@ inline constexpr Developer kDevelopers[] = {
     {"Xarishark", N_("Developer and contributor: RecompLauncher support"), "xarishark", 0xEBC113},
     {"LittleSixfie", N_("Developer and contributor: fixed Sly 2 installs on the Switch"), "littlesixfie", 0x4288FE},
     {"hchalin", N_("Developer and contributor: fixed Sly 1's shadow on macOS"), "hchalin", 0x8E5E87},
+    {"Bachel0r", N_("Contributor and Wii U port"), "bachel0r", 0x57A95F},
 };
 inline constexpr int kDeveloperCount = int(sizeof(kDevelopers) / sizeof(kDevelopers[0]));
 // The Collection menu's Developers page: its first page (as it was made for the first five), then pages of up to six.

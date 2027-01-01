@@ -1159,7 +1159,7 @@ private:
         const std::string source = m_backend.findHackpackSource();
 #if !defined(CANE_ANDROID)
         if (source.empty()) {
-            m_hpNote = hp::kNoRpcs3Game;
+            m_hpNote = hp::findEuropeanRpcs3Game() ? hp::kEuropeanGame : hp::kNoRpcs3Game;
             return;
         }
         if (hp::findFullRap(hp::rpcs3RapFolders(path(source))).empty()) {

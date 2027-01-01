@@ -153,7 +153,11 @@ struct Sly2Settings {
     Sly2VrOptions vr;
     Sly2UpscaleOptions upscale;
     int outlineThickness = 100;   // [Graphics] Outline Thickness (%)
+#ifdef __WIIU__
+    int hudPlacement = HudPlacement_16_9;   // [Display] HUD Placement (Sly2HudPlacement; the Wii U: a 16:9 TV, as the PS3 version)
+#else
     int hudPlacement = HudPlacement_4_3;   // [Display] HUD Placement (Sly2HudPlacement)
+#endif
     int trophyMessages = 1;                // [Display] Trophy Messages (Sly 1, 2 and 3: ape-common/trophies/sly_trophies.h)
     // the save-kept options still to be taken from the newest save (migration; the schema's key names)
     std::vector<std::string> pendingSaveOptions;
@@ -583,13 +587,20 @@ inline const std::vector<Sly2Key>& sly2Schema() {
                                                  { Prompt_MetaQuest, "Meta Quest Touch" }, { Prompt_ValveIndex, "Valve Index" },
                                                  { Prompt_SteamFrame, "Steam Frame" }, { Prompt_ViveWand, "HTC Vive" },
                                                  { Prompt_Pico, "Pico" },
+#ifdef __WIIU__
+                                                 { Prompt_WiiUGamePad, "Wii U GamePad" },
+#endif
                                                  { Prompt_Nintendo, "Nintendo" }, { Prompt_SteamController2026, "Steam Controller 2026" },
                                                  { Prompt_GameCube, "GameCube" }, { Prompt_Switch2, "Switch 2" },
                                                  { Prompt_Wii, "Wii" }, { Prompt_WiiU, "Wii U" } };
             k.push_back({ "Controls", "Button Icons",
                           "Automatic, PlayStation, Xbox, Nintendo Switch, Steam Deck, Steam Controller, PlayStation 4, "
                           "PlayStation 5, Steam Controller (2026), Nintendo GameCube, Nintendo Switch 2, Wii Classic Controller, "
-                          "Wii U Pro Controller, Meta Quest Touch, Valve Index, Steam Frame, HTC Vive, Pico",
+                          "Wii U Pro Controller, "
+#ifdef __WIIU__
+                          "Wii U GamePad, "
+#endif
+                          "Meta Quest Touch, Valve Index, Steam Frame, HTC Vive, Pico",
                           [styles](const Sly2Settings& s) { return names::nameOf(styles, s.system.promptStyle); },
                           [styles](Sly2Settings& s, const std::string& v) {
                               int n = 0;

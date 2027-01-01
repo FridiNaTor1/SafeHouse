@@ -1,6 +1,7 @@
 // See light.h.
 
 #include "fastpaths.h"
+#include "../platform/cane_tls.h"
 #include "light.h"
 
 #include "glob.h"
@@ -314,7 +315,7 @@ void BakeGlobLighting(GLOB& glob, const glm::mat4& matWorld, const glm::vec3& po
     // Point lights whose range does not reach the group's sphere are skipped for the whole group.
 #if SLY2_FASTPATHS
     // (the Switch: each thread's list kept from one bake to the next, the game thread's and the pass helpers')
-    static thread_local std::vector<const LIGHTREC*> apl;
+    CANE_TLS(apl, {}, std::vector<const LIGHTREC*>);
     apl.clear();
 #else
     std::vector<const LIGHTREC*> apl;
@@ -764,7 +765,17 @@ void ForwardGlobLighting(GLOB& glob, const glm::mat4& matWorld, const glm::vec3&
                 if (v.aw[w]) ns += (float(v.aw[w]) / 255.0f) * (glm::mat3((*pamatBone)[std::min<size_t>(v.abone[w], cbone - 1)]) * n);
             n = ns;
         }
+#ifdef __WIIU__
+        // (a table of the same values: the CPU's divide takes 17 cycles a vertex)
+        static const auto s_aIntensity = [] {
+            std::array<float, 256> af{};
+            for (int i = 0; i < 256; ++i) af[size_t(i)] = float(int(float(i) / 255.0f * 127.0f));
+            return af;
+        }();
+        const float intensity = s_aIntensity[size_t(Max3(Ch(v.rgbaSrc, 0), Ch(v.rgbaSrc, 1), Ch(v.rgbaSrc, 2)))];
+#else
         const float intensity = float(int(float(Max3(Ch(v.rgbaSrc, 0), Ch(v.rgbaSrc, 1), Ch(v.rgbaSrc, 2))) / 255.0f * 127.0f));
+#endif
         uint8_t base[4];
         for (int c = 0; c < 3; ++c) base[c] = static_cast<uint8_t>((Ch(v.rgbaSrc, c) * Ch(m, c) + 255) >> 9);
         base[3] = static_cast<uint8_t>((Ch(v.rgbaSrc, 3) * Ch(m, 3) + 255) / 510);
@@ -785,7 +796,7 @@ void ForwardGlobLighting(GLOB& glob, const glm::mat4& matWorld, const glm::vec3&
     };
     static const bool s_fScalar = std::getenv("SLY2N_FWDSCALAR") != nullptr;
     static const bool s_fCheck = std::getenv("SLY2N_FWDCHECK") != nullptr;
-    static thread_local std::vector<uint32_t> s_aA;   // (per thread: scene.cpp lights groups on the pass helpers)
+    CANE_TLS(s_aA, {}, std::vector<uint32_t>);   // (per thread: scene.cpp lights groups on the pass helpers)
     if (s_fCheck)
     {
         s_aA.resize(glob.avtx.size());
@@ -828,7 +839,8 @@ void ForwardGlobLighting(GLOB& glob, const glm::mat4& matWorld, const glm::vec3&
                     std::printf("fwdcheck: vertex %u: scalar %08X %08X, sse %08X %08X\n", sub.ivtxFirst + k, v.rgbaA, v.rgbaB, w.rgbaA, w.rgbaB);
             }
         }
-        static thread_local long s_cglob = 0, s_cdiff = 0;
+        CANE_TLS(s_cglob, {0}, long);
+        CANE_TLS(s_cdiff, {0}, long);
         ++s_cglob;
         if (cdiff) ++s_cdiff;
         if ((s_cglob & 1023) == 0 || cdiff) std::printf("fwdcheck: %ld groups, %ld differ\n", s_cglob, s_cdiff);

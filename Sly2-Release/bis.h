@@ -12,6 +12,7 @@
 #include <glm/glm.hpp>
 
 #include "readtrace.h"
+#include "../platform/le_data.h"
 
 struct GEOM;
 struct BSP;
@@ -106,8 +107,8 @@ public:
     // orig 0x1179B8 Skip
     void Skip(std::size_t cb) { Trace("1179b8"); RawRead(nullptr, cb); }
     // orig 0x117F90 ReadCb12 / 0x117FB0 ReadCb8
-    void ReadCb12(void* pv) { Trace("117f90"); RawRead(pv, 12); }
-    void ReadCb8(void* pv) { Trace("117fb0"); RawRead(pv, 8); }
+    void ReadCb12(void* pv) { Trace("117f90"); RawRead(pv, 12); cane::endian::FixLe32(pv, 3); }  // (3 floats)
+    void ReadCb8(void* pv) { Trace("117fb0"); RawRead(pv, 8); cane::endian::FixLe32(pv, 2); }    // (2 floats)
     // orig 0x118458: a 64-byte file key record
     void ReadRecord64(void* pv, KEYK keyk = KEYK_Other, int id = -1, int lang = -1)
     {
@@ -156,7 +157,10 @@ private:
     void ReadBytesSlow(void* destination, std::size_t cb);
     void Trace(const char* kind) const { if (loadtrace::g_fOn) loadtrace::Read(kind, m_ib); }
     byte RawU8() { byte value{}; ReadRaw(&value, 1); return value; }
-    template <typename T> T Raw() { T value{}; ReadRaw(&value, sizeof(T)); return value; }
+    // (the data is little-endian: a big-endian host swaps each value, platform/le_data.h)
+    template <typename T> T Raw() { T value{}; ReadRaw(&value, sizeof(T)); return cane::endian::FromLe(value); }
+    // n little-endian floats (vectors, matrices)
+    void RawFloats(float* a, std::size_t n) { RawRead(a, n * sizeof(float)); cane::endian::FixLe32(a, n); }
     void RawRead(void* pv, std::size_t cb);
 
     std::vector<std::uint8_t> m_abFile;

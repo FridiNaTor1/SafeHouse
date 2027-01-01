@@ -8,8 +8,15 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <initializer_list>
 #include <string>
 #include <vector>
+
+struct SHD;
 
 // The draw state a sprite / glyph packet carries (0x2174C8 / 0x217058): the 4x4 matrix (rows: x, y, -, origin;
 // screen = row0 * x + row1 * y + row2, biased by 2^19 so the float's low 16 bits are GS 12.4), and the colour
@@ -113,6 +120,31 @@ public:
     // (co-op, coop.h: a shared counter moved into the shared bar) everything queued after the mark scaled by s about
     // pivot, then moved by d (canvas pixels)
     void TransformSince(const MARK& mark, float s, glm::vec2 pivot, glm::vec2 d);
+#ifdef __WIIU__
+    // The two lists change places (hudwidget.cpp: one is drawn while the game's step makes the next)
+    void SwapList(CHud& o)
+    {
+        m_atri.Swap(o.m_atri), m_aline.swap(o.m_aline), m_aquad.swap(o.m_aquad), m_abatch.swap(o.m_abatch);
+        std::swap(m_seal, o.m_seal);
+        m_acover.swap(o.m_acover);
+        std::swap(m_mode, o.m_mode), std::swap(m_fBreakBatch, o.m_fBreakBatch);
+        std::swap(ctri, o.ctri), std::swap(cline, o.cline), std::swap(csprite, o.csprite);
+    }
+#endif
+#ifdef __WIIU__
+    // The list is whole: the lines' and pictures' corners behind the triangles' in their memory, all of it written back,
+    // so that the GPU reads it where it is (Flush). By the thread that made the list. A dialog's line is some hundred
+    // kilobytes of triangles, and copying them from this core's cache was 2 ms of the main thread's frame (run 176).
+    void Seal();
+    // The pictures of quads made on the step's thread, looked up on the main one (before the list is drawn)
+    void ResolveQuads();
+    // What the list covers whole (the binocucom's surround, the speakers' frames, the subtitle box: 40 % of the picture in a
+    // radio talk) drawn before the scene, only into the depths, as near as can be: the scene's pixels behind it are not
+    // worked out. The same corners as in the list, so exactly the same pixels. False: nothing worth it.
+    bool DrawCover(int width, int height);
+    // This list's memory given to lists drawn before, whose own the GPU is done with (after SwapList, for the one made next)
+    void NextMemory() { static VTXLIST s_a[2]; static unsigned s_i = 0; m_atri.Swap(s_a[s_i++ & 1]); m_seal = 0; }
+#endif
     // Draws the frame's 2D into the scene target (over what is there).
     void Flush(int width, int height);
 
@@ -120,7 +152,7 @@ public:
 
 private:
     struct VTX { glm::vec2 pos; glm::vec4 rgba; float z; glm::vec2 uv{0.0f}; };
-    struct QUAD { unsigned tex = 0; int mode = 0; bool fReplace = false; bool fMip = false; bool fAlphaTest = false; bool fOnce = false; size_t ibatch = 0; std::vector<VTX> av; };
+    struct QUAD { unsigned tex = 0; const SHD* pshd = nullptr; int mode = 0; bool fReplace = false; bool fMip = false; bool fAlphaTest = false; bool fOnce = false; size_t ibatch = 0; std::vector<VTX> av; };
     bool m_fBreakBatch = false;   // the next draw starts a new batch (after a quad)
     std::vector<QUAD> m_aquad;
     struct BATCH { int mode; size_t itri, ctri, iline, cline; };
@@ -132,7 +164,109 @@ private:
     BAND m_aband[2];                  // (fVrBandsObj: the top / bottom border's widest polygon)
     bool FClipTriangleToCanvas(const VTX& a, const VTX& b, const VTX& c);
     bool FClipLineToCanvas(VTX& a, VTX& b);
+#ifdef __WIIU__
+    // The frame's triangles in one array that keeps its memory. A text page is some hundred kilobytes of them, and writing
+    // them a word at a time into lines first read from memory was a fifth of its frames: here the lines about to be filled
+    // are claimed (dcbz) and written through the 64-bit registers.
+    class VTXLIST
+    {
+        typedef double __attribute__((may_alias, aligned(4))) F64;
+        typedef float __attribute__((may_alias)) F32;
+        VTX* m_p = nullptr;
+        size_t m_c = 0, m_cMax = 0;
+        bool m_fClaim = false;
+        static void Copy(VTX* d, const VTX* s)
+        {
+            static_assert(sizeof(VTX) == 36);
+            const F64* a = reinterpret_cast<const F64*>(s);
+            F64* b = reinterpret_cast<F64*>(d);
+            const double v0 = a[0], v1 = a[1], v2 = a[2], v3 = a[3];
+            const float v4 = reinterpret_cast<const F32*>(s)[8];
+            b[0] = v0, b[1] = v1, b[2] = v2, b[3] = v3;
+            reinterpret_cast<F32*>(d)[8] = v4;
+        }
+        void Grow(size_t cNeed)
+        {
+            const size_t cMax = std::max<size_t>(cNeed + cNeed / 2, 1024);
+            VTX* p = static_cast<VTX*>(std::aligned_alloc(64, (cMax * sizeof(VTX) + 63) & ~size_t(63)));
+            if (!p) std::abort();
+            if (m_c) std::memcpy(static_cast<void*>(p), m_p, m_c * sizeof(VTX));
+            std::free(m_p);
+            m_p = p, m_cMax = cMax;
+            const uintptr_t u = reinterpret_cast<uintptr_t>(p);
+            m_fClaim = u >= 0x10000000u && u < 0x50000000u;   // (cached MEM2 only: fastmem.c)
+        }
+    public:
+        VTXLIST() = default;
+        VTXLIST(const VTXLIST&) = delete;
+        VTXLIST& operator=(const VTXLIST&) = delete;
+        ~VTXLIST() { std::free(m_p); }
+        size_t size() const { return m_c; }
+        bool empty() const { return !m_c; }
+        void clear() { m_c = 0; }
+        // Room for c more behind the list's own (not part of it)
+        VTX* Tail(size_t c) { if (m_c + c > m_cMax) Grow(m_c + c); return m_p + m_c; }
+        VTX* Memory() { return m_p; }
+        bool FCached() const { return m_fClaim; }
+        void Swap(VTXLIST& o) { std::swap(m_p, o.m_p), std::swap(m_c, o.m_c), std::swap(m_cMax, o.m_cMax), std::swap(m_fClaim, o.m_fClaim); }
+        const VTX* data() const { return m_p; }
+        VTX* begin() { return m_p; }
+        VTX* end() { return m_p + m_c; }
+        VTX& operator[](size_t i) { return m_p[i]; }
+        const VTX& operator[](size_t i) const { return m_p[i]; }
+        void push_back(const VTX& v)
+        {
+            const VTX t = v;   // (v may be one of the list's own)
+            if (m_c == m_cMax) Grow(m_c + 1);
+            Copy(m_p + m_c++, &t);
+        }
+        void insert(const VTX*, std::initializer_list<VTX> a) { for (const VTX& v : a) push_back(v); }
+        // (none of the three in the list itself)
+        void AddTri(const VTX& a, const VTX& b, const VTX& c)
+        {
+            if (m_c + 3 > m_cMax) Grow(m_c + 3);
+            VTX* const p = m_p + m_c;
+            if (m_fClaim)
+            {
+                // (the lines that begin in these 108 bytes; the last one may end past them, within the allocation, where
+                // nothing is kept)
+                const uintptr_t end = reinterpret_cast<uintptr_t>(p + 3);
+                for (uintptr_t u = (reinterpret_cast<uintptr_t>(p) + 31) & ~uintptr_t(31); u < end; u += 32)
+                    __asm__ volatile("dcbz 0,%0" : : "r"(u) : "memory");
+            }
+            Copy(p, &a), Copy(p + 1, &b), Copy(p + 2, &c);
+            m_c += 3;
+        }
+        // A triangle of one colour and depth without a texture: only its corners are read, the rest stays in registers.
+        void AddFlat(const float* a, const float* b, const float* c, const glm::vec4& rgba, float z)
+        {
+            if (m_c + 3 > m_cMax) Grow(m_c + 3);
+            VTX* const p = m_p + m_c;
+            const float ax = a[0], ay = a[1], bx = b[0], by = b[1], cx = c[0], cy = c[1];
+            const float r = rgba.r, g = rgba.g, bl = rgba.b, al = rgba.a;
+            if (m_fClaim)
+            {
+                const uintptr_t end = reinterpret_cast<uintptr_t>(p + 3);
+                for (uintptr_t u = (reinterpret_cast<uintptr_t>(p) + 31) & ~uintptr_t(31); u < end; u += 32)
+                    __asm__ volatile("dcbz 0,%0" : : "r"(u) : "memory");
+            }
+            F32* f = reinterpret_cast<F32*>(p);
+            f[0] = ax, f[1] = ay, f[2] = r, f[3] = g, f[4] = bl, f[5] = al, f[6] = z, f[7] = 0.0f, f[8] = 0.0f;
+            f[9] = bx, f[10] = by, f[11] = r, f[12] = g, f[13] = bl, f[14] = al, f[15] = z, f[16] = 0.0f, f[17] = 0.0f;
+            f[18] = cx, f[19] = cy, f[20] = r, f[21] = g, f[22] = bl, f[23] = al, f[24] = z, f[25] = 0.0f, f[26] = 0.0f;
+            m_c += 3;
+        }
+    };
+    VTXLIST m_atri;
+    std::vector<VTX> m_aline;
+    void FindCover();
+    static void MakeArray(unsigned& vao, unsigned& vbo);   // (a vertex array of VTX with a buffer of its own)
+    std::vector<VTX> m_acover;   // (Seal: DrawCover's triangles)
+    size_t m_seal = 0;   // (Seal: all corners, 0: not sealed)
+    size_t CvtxAll() const { size_t c = m_atri.size() + m_aline.size(); for (const QUAD& q : m_aquad) c += q.av.size(); return c; }
+#else
     std::vector<VTX> m_atri, m_aline;
+#endif
     std::vector<BATCH> m_abatch;
     int m_mode = 0;
 };

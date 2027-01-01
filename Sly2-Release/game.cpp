@@ -41,6 +41,10 @@
 #include <functional>
 #include "actor.h"
 #include "gadget.h"
+#include "binoc.h"
+#ifdef __WIIU__
+#include "../platform/wiiu/wiiu_runtime.h"
+#endif
 #include "damage.h"
 #include "jt.h"
 #include "gang.h"
@@ -82,6 +86,7 @@ extern uint32_t g_uRandState;  // xfmath.cpp
 #include "display.h"
 #include "emitter.h"
 #include "gl.h"
+#include "fmv.h"
 #include "frontend.h"
 #include "hudwidget.h"
 #include "joy.h"
@@ -790,6 +795,9 @@ int RunGame(const GAMEOPTS& goIn)
         }
         auto stepSim = [&](int frame) {
         g_iframeMain = frame;  // (debug prints: SLY2N_TRANSLOG)
+#ifdef __WIIU__
+        if (++g_cHudStep == 0) ++g_cHudStep;   // (hudwidget.h)
+#endif
         InvalidateSceneDrawnTests();   // (scenesw.h: the placement's FAloDrawn answers do not outlive a step)
         // orig 0x20E890: a pending world change
         // (a transition with a wipe is pending only once the wipe is out (0x22B220 -> WIPES_Loading): the queued
@@ -811,7 +819,15 @@ int RunGame(const GAMEOPTS& goIn)
             CaneSwitch::LoadingBoost boost;   // (the CPU's loading profile while the world loads and its scene builds)
 #endif
             stall::Phase("world load");
+#ifdef __WIIU__
+            const double tLoad0 = now();
+            CaneWiiU::LoadPictures(g_transition.wipes == WIPES_Loading);
+#endif
             psw = PswUpdateTransition(std::move(psw));
+#ifdef __WIIU__
+            const double tLoad1 = now();
+            double tLoad2 = tLoad1, tLoad3 = tLoad1, tLoadScene = tLoad1;
+#endif
             stall::Phase("world load: the scene");
             scene = SCENE{};
             apalo.clear();
@@ -820,11 +836,25 @@ int RunGame(const GAMEOPTS& goIn)
             if (fDraws)
             {
                 CBuildSceneFromSw(psw.get(), scene, &apalo);
+#ifdef __WIIU__
+                tLoadScene = now();
+#endif
                 ApproximateBakeLighting(scene);
+#ifdef __WIIU__
+                tLoad2 = now();
+#endif
                 BuildSceneGpu(scene);
+#ifdef __WIIU__
+                tLoad3 = now();
+#endif
                 stall::Phase("world load: prewarm");
                 PrewarmRenderer(g_transition.iwrecCur);
             }
+#ifdef __WIIU__
+            CaneWiiU::LoadPictures(false);
+            std::printf("world %d loaded: the world %.0f ms, its scene %.0f and light %.0f, its geometry to the GPU %.0f, the rest %.0f\n", g_transition.iwrecCur, tLoad1 - tLoad0, tLoadScene - tLoad1, tLoad2 - tLoadScene,
+                        tLoad3 - tLoad2, now() - tLoad3);
+#endif
             stall::Phase("steps");
         }
         else if (FPcCharTakeSceneRebuild() && fDraws)
@@ -1710,6 +1740,26 @@ int RunGame(const GAMEOPTS& goIn)
         UpdateWipe(psw.get());
         UpdateHud(psw.get());
         coop::UpdateAfterStep(psw.get());   // (co-op, coop.h: the players joining, hidden in cutscenes, back after them)
+#ifdef __WIIU__
+        // (test: SLY2N_PLAYAS=class at frame 150: 55 Bentley, 54 Murray; SLY2N_RUMBLEAT=frame: the pad's rumble, kind 3)
+        if (static const char* const s_szAs = std::getenv("SLY2N_PLAYAS"); s_szAs && frame == 150)
+        {
+            extern void DebugPlayAs(SW* psw, int cid);
+            DebugPlayAs(psw.get(), std::atoi(s_szAs));
+        }
+        // (test: SLY2N_PLAYMOVIE=id,id...: the movies played at frame 100)
+        if (static const char* const s_szMovie = std::getenv("SLY2N_PLAYMOVIE"); s_szMovie && frame == 100)
+            for (const char* sz = s_szMovie; sz; sz = std::strchr(sz, ',') ? std::strchr(sz, ',') + 1 : nullptr)
+                for (const auto& [va, fk] : g_disc.ElfKeys())
+                    if (fk.id == std::strtoul(sz, nullptr, 10)) { QueueMovie(g_disc.PbElf(va, 64)); break; }
+        if (static const char* const s_szRumble = std::getenv("SLY2N_RUMBLEAT"); s_szRumble && frame == std::atoi(s_szRumble))
+        {
+            extern void EnableVibration();
+            EnableVibration();
+            extern void TriggerJoyRumbleRumk(int rumk, float dt, const char* psz);
+            TriggerJoyRumbleRumk(3, 0.6f, "test");
+        }
+#endif
         // debug: SLY2N_F6AT=frame does F6 headless
         static const int s_iframeF6 = std::getenv("SLY2N_F6AT") ? std::atoi(std::getenv("SLY2N_F6AT")) : -1;
         if (frame == s_iframeF6) DebugUnlockAll(psw.get());
@@ -1805,12 +1855,20 @@ int RunGame(const GAMEOPTS& goIn)
             }
         }
         const int cstep = accum.fActive ? accum.Steps(now() / 1000.0) : 1;
+#ifdef __WIIU__
+        // (this frame's step made while the frame before was drawn, below)
+        static bool s_fStepped = false;
+        const bool fStepped = s_fStepped;
+        s_fStepped = false;
+#else
+        constexpr bool fStepped = false;
+#endif
         for (int k = 0; k < cstep; ++k)
         {
             if (k > 0) ++frame;
             if (!accum.fActive)
             {
-                stepSim(frame);
+                if (!fStepped) stepSim(frame);
                 vrfp::NoteStep(psw.get());   // (VR First Person: the player's place; --fixed-dt draws each step as it is)
                 continue;
             }
@@ -1845,7 +1903,22 @@ int RunGame(const GAMEOPTS& goIn)
             // frame shown stays up meanwhile and the next one is the scene's end, with no blackout; the window's
             // events are polled meanwhile. Only a longer one (a stuck scene) goes on over more frames, behind
             // skipcut.cpp's fade. The drawn scene is brought up to date once, after it.)
+#ifdef __WIIU__
+            // (the Wii U: a step takes some 7 ms, so a minute's scene would hold the picture for half a minute. Steps of
+            // 1/30 s, the longest the original's own clock gives a frame (clock.cpp), so half as many; the picture stands for
+            // at most a third of a second, then a black one with a turning ring (skipcut.cpp DrawSkipCut) until the end.
+            // oldskip.txt on the SD card, SLY2N_OLDSKIP=1: as before)
+            static const bool s_fOldSkip = std::getenv("SLY2N_OLDSKIP") || CaneWiiU::SwitchOn("oldskip.txt");
+            static bool s_fSkipOn = false;
+            static double s_tSkipBegan = 0.0, s_msSkipSteps = 0.0;
+            static int s_cSkipSteps = 0;
+            if (FSkipCutFastForward() && !s_fSkipOn) s_fSkipOn = true, s_tSkipBegan = tNowSkip, s_msSkipSteps = 0.0, s_cSkipSteps = 0;
+            const float dtSkipStep = s_fOldSkip ? DT_FRAME_NTSC : 1.0f / 30.0f;
+            const double tEnd = tNowSkip + (s_fOldSkip ? 5000.0 : s_tSkipBegan == tNowSkip ? 330.0 : 110.0);
+#else
+            constexpr float dtSkipStep = DT_FRAME_NTSC;
             const double tEnd = tNowSkip + 5000.0;
+#endif
             double tPoll = tNowSkip;
             bool fSkipped = false;
             static const bool s_fSkipPrint = std::getenv("SLY2N_SKIPPRINT") != nullptr;
@@ -1878,12 +1951,27 @@ int RunGame(const GAMEOPTS& goIn)
                 ++frame;
                 fSkipped = true;
                 const float dtFixedSave = g_dtFixedStep;
-                g_dtFixedStep = DT_FRAME_NTSC;
+                g_dtFixedStep = dtSkipStep;
+#ifdef __WIIU__
+                ++s_cSkipSteps;
+#endif
                 stepSim(frame);
                 g_dtFixedStep = dtFixedSave;
                 if (fWindow && now() - tPoll > 50.0) { glfwPollEvents(); stall::Beat(); tPoll = now(); }
                 if (!FSkipCutStep()) break;
             }
+#ifdef __WIIU__
+            if (s_fSkipOn)
+            {
+                s_msSkipSteps += now() - tNowSkip;
+                if (!FSkipCutFastForward())
+                {
+                    s_fSkipOn = false;
+                    std::printf("cutscene skipped: %d steps of %.1f ms in %.2f s, %.2f ms a step\n", s_cSkipSteps, dtSkipStep * 1000.0f, (now() - s_tSkipBegan) / 1000.0,
+                                s_msSkipSteps / std::max(s_cSkipSteps, 1));
+                }
+            }
+#endif
 #ifdef __SWITCH__
             if (fBoostSkip) CaneSwitch::EndLoadingBoost();
 #endif
@@ -1967,6 +2055,12 @@ int RunGame(const GAMEOPTS& goIn)
         {
             g_gl.KeepOverlaySourceFrame(FAnimatedOverlayNeedsFrame());   // (before anything is drawn over the last frame)
             stall::Phase("draw");
+#ifdef __WIIU__
+            {
+                extern void LoadWantedPrompts();   // (promptglyph.cpp: the button icons of a controller just taken up)
+                LoadWantedPrompts();
+            }
+#endif
             static const bool s_fDrawAll0 = std::getenv("SLY2N_DRAWALL") != nullptr;
             // the spawners' run-time clones (and their parts) into the scene (scenesw.h; AI code)
             CAMERA camStep = CameraFromCm(g_cm);
@@ -1999,6 +2093,38 @@ int RunGame(const GAMEOPTS& goIn)
                     }
                 }
             }
+#ifdef __WIIU__
+            // While the binocucom is looked through on the GamePad (cplcy.cpp CPRECON::Update counts), the TV keeps the
+            // game's view: every other picture is drawn from the camera as it was before, with the parts of Sly the view
+            // hides. The step has the binocucom's all along (g_cm is given back before the next one starts).
+            static CM s_cmTv;
+            static decltype(psw->serial) s_serialTv{};
+            static uint32_t s_grfCmTv = 0;
+            static unsigned s_cLookSeen = 0;
+            static int s_nLookLast = 0;
+            static bool s_fCmTv = false;
+            LO* const ploLook = PloPoCurrent(psw.get());
+            const bool fLook = s_cLookSeen != CaneWiiU::g_cLook && s_fCmTv && s_serialTv == psw->serial && !accum.fActive && !fFreeCam &&
+                               !CaneWiiU::g_fOnGamePad && !FMenuShown() && FBinocOwnView(ploLook);
+            s_cLookSeen = CaneWiiU::g_cLook;
+            // (put down: the GamePad has its panel again at once, and while the frame closes the TV has the game without the HUD)
+            static int s_cClosing = 0;
+            s_cClosing = fLook || s_nLookLast == 0 ? 0 : s_cClosing + 1;
+            const bool fClosing = s_cClosing && s_cClosing < 120 && !accum.fActive && !fFreeCam && !CaneWiiU::g_fOnGamePad && !FMenuShown() &&
+                                  s_serialTv == psw->serial && FBinocFrameDrawn();
+            CaneWiiU::g_nLookFrame = !fLook ? 0 : s_nLookLast == 1 ? 2 : 1;
+            s_nLookLast = fLook ? CaneWiiU::g_nLookFrame : fClosing ? 1 : 0;
+            const bool fTvPicture = CaneWiiU::g_nLookFrame == 2, fTvNoHud = fTvPicture || fClosing;
+            const uint32_t grfCmGame = g_actview.grfCm;
+            if (!fLook) s_cmTv = g_cm, s_serialTv = psw->serial, s_grfCmTv = grfCmGame, s_fCmTv = true;
+            if (fTvPicture)
+            {
+                std::swap(g_cm, s_cmTv);
+                g_actview.grfCm = s_grfCmTv;
+                ShowBinocParts(ploLook, true);
+                TurnBinocBody(ploLook, apalo, true);
+            }
+#endif
             if (!accum.fActive)
             {
                 if (CAddNewAlosToScene(psw.get(), scene, &apalo) > 0) BuildSceneGpu(scene);
@@ -2010,7 +2136,43 @@ int RunGame(const GAMEOPTS& goIn)
             // step's movement) are not told apart, while relighting every moving object at every drawn frame was a
             // third of an uncapped frame's time. (60 Hz and below: every frame is a step.)
             static const bool s_fRelightAll = std::getenv("SLY2N_RELIGHTALL") != nullptr;   // (debug: every drawn frame, as before)
+#ifdef __WIIU__
+            // (the Wii U: every other frame, as the display rates above 60 Hz do between two steps: the lighting of the
+            // moving objects took about a seventh of a frame. At once when objects or the world came anew)
+            static size_t s_centryRelit = 0;
+            static decltype(psw->serial) s_serialRelit{};
+            static bool s_fRelitLast = false;
+            // (now half of them a frame, on helper 1 beside the drawing, their colours to the GPU for the next frame: the
+            // frames that relit were 7 ms longer than the others. SLY2N_RELIGHTSYNC=1: as before)
+            static const bool s_fRelightSync = std::getenv("SLY2N_RELIGHTSYNC") != nullptr;
+            static int s_ihalfNext = 0;
+            // (relightout.txt / SLY2N_RELIGHTOUT=1: also what is out of the picture, as before. After a cut all that shows
+            // is lit before it is drawn)
+            static const bool s_fRelightOut = std::getenv("SLY2N_RELIGHTOUT") || CaneWiiU::SwitchOn("relightout.txt");
+            const RELIGHTVIEW rvWas = g_relightview;
+            g_relightview.fOn = !s_fRelightOut && !accum.fActive && !fLook && !fTvPicture;
+            g_relightview.pos = g_cm.pos;
+            g_relightview.dir = g_cm.mat[0], g_relightview.left = g_cm.mat[1], g_relightview.up = g_cm.mat[2];
+            g_relightview.yTan = g_cm.yScreenRange, g_relightview.xTan = std::max(g_cm.xScreenRange, g_cm.yScreenRange * 1.7778f);
+            const bool fViewJumped = rvWas.fOn && g_relightview.fOn &&
+                                     (glm::distance(rvWas.pos, g_relightview.pos) > 400.0f || glm::dot(rvWas.dir, g_relightview.dir) < 0.94f ||
+                                      g_relightview.yTan > rvWas.yTan * 1.15f);
+            const bool fRelightAnew = fViewJumped || s_centryRelit != scene.aglobset.size() || s_serialRelit != psw->serial;
+            bool fRelight = s_fRelightAll || !s_fRelitLast || fRelightAnew;
+            s_fRelitLast = fRelight;
+            int ihalfRelight = -1;
+            if (!s_fRelightSync && !s_fRelightAll)
+            {
+                fRelight = true;
+                if (!fRelightAnew) ihalfRelight = s_ihalfNext, s_ihalfNext ^= 1;
+                else s_ihalfNext = 0;
+            }
+            const std::vector<uint8_t>& ahalfRelight = HalvesOfRelight(scene);
+            s_centryRelit = scene.aglobset.size();
+            s_serialRelit = psw->serial;
+#else
             const bool fRelight = !accum.fActive || cstep > 0 || s_fRelightAll;
+#endif
             // the light contexts' positions: each entry's root object (0x1F2500: the top without a parent)
             auto posLightOf = [&](size_t k) {
                 const ALO* proot = apalo[k];
@@ -2034,7 +2196,17 @@ int RunGame(const GAMEOPTS& goIn)
                     for (size_t j = 0; j < proot->axf.size() && j < 8; ++j)
                         std::printf("   xf %zu %p %.0f %.0f %.0f\n", j, (const void*)proot->axf[j].get(), proot->axf[j]->matWorld[3][0], proot->axf[j]->matWorld[3][1], proot->axf[j]->matWorld[3][2]);
                 // (a frame without a relight (below) keeps the flag for the next one that relights)
-                sgs.fPosLightMoved = (!fRelight && sgs.fPosLightMoved) || !sgs.fPosLight || pos != sgs.posLight;
+#ifdef __WIIU__
+                const bool fRelightMe = fRelight && (ihalfRelight < 0 || ahalfRelight[k] == ihalfRelight);
+#else
+                const bool fRelightMe = fRelight;
+#endif
+#ifdef __WIIU__
+                sgs.fPosLightMoved = ((!fRelightMe || sgs.fRelightSkipped) && sgs.fPosLightMoved)
+#else
+                sgs.fPosLightMoved = (!fRelightMe && sgs.fPosLightMoved)
+#endif
+                                     || !sgs.fPosLight || pos != sgs.posLight;
                 sgs.fPosLight = true;
                 sgs.posLight = pos;
             };
@@ -2074,8 +2246,33 @@ int RunGame(const GAMEOPTS& goIn)
                 }
                 scene.nForeground = s_fAnyForeground ? 1 : 0;
             }
+#ifdef __WIIU__
+            static bool s_fRelightDue = false, s_fRelightBeside = false;
+            static int s_ihalfDue = -1;
+            s_ihalfDue = ihalfRelight;
+            static SCENE* s_psceneRelight = nullptr;
+            s_fRelightDue = false;
+            s_psceneRelight = &scene;
+            static void (*const relightDue)(bool) = [](bool fBeside) {
+                if (!s_fRelightDue) return;
+                s_fRelightDue = false;
+                RelightPrepare(*s_psceneRelight);
+                if (fBeside)
+                {
+                    s_fRelightBeside = true;
+                    PassHelpers().StartBeside([] { RelightCompute(*s_psceneRelight, WorldLights(), true, s_alightsRtgt, s_ihalfDue); });
+                    return;
+                }
+                RelightCompute(*s_psceneRelight, WorldLights(), true, s_alightsRtgt, s_ihalfDue);
+                RelightUpload(true);
+            };
+#endif
             // the lights move with their objects; the forward-lit groups take their light context again (0x1A4478)
+#ifdef __WIIU__
+            if (fRelight && ihalfRelight <= 0) UpdateWorldLightsFromSw(psw.get());   // (the second half: with the first's lights)
+#else
             if (fRelight) UpdateWorldLightsFromSw(psw.get());
+#endif
             if (!fRelight) {}
             else if (static const char* const e = std::getenv("SLY2_RAMLIGHTS"); e)   // debugging: the lights of a RAM dump (a savestate's)
             {
@@ -2083,7 +2280,14 @@ int RunGame(const GAMEOPTS& goIn)
                 static const bool s_f = FLightsFromRam(e, s_lights);
                 RelightForward(scene, s_f ? s_lights : WorldLights(), true, s_alightsRtgt);
             }
+#ifdef __WIIU__
+            // (beside the next step instead, once it runs: it reads only the SCENE and the lights copied above. Not with
+            // a render target owned: its pictures come first)
+            else s_fRelightDue = true;
+            if (s_fRelightDue && (fRelightAnew || !FAnimatedOverlayDrawNormal())) relightDue(false);
+#else
             else RelightForward(scene, WorldLights(), true, s_alightsRtgt);
+#endif
             UpdateShaderAnimations(g_clock.t, accum.fActive ? g_clock.dt * float(cstep) : g_clock.dt);
             msScene += now() - t1;
             // the native camera (F1: the free camera from where it is)
@@ -2093,6 +2297,15 @@ int RunGame(const GAMEOPTS& goIn)
                 ApplyCmFog(g_cm, &opts);
             }
             else cam.fMat = false;
+#ifdef __WIIU__
+            if (fTvPicture)
+            {
+                std::swap(g_cm, s_cmTv);
+                g_actview.grfCm = grfCmGame;
+                ShowBinocParts(ploLook, false);
+                TurnBinocBody(ploLook, apalo, false);
+            }
+#endif
             ApplyDebugFreezeCam(cam);   // (debugmenu.h: the Free Camera page's freeze camera, Shift+F1)
             if (!go.cameraRam.empty())
             {
@@ -2164,6 +2377,14 @@ int RunGame(const GAMEOPTS& goIn)
             STEREOVIEW sv;
             const bool fEyes = fVr && !vr::FUnfocused() && FAnimatedOverlayDrawNormal() && !FAnimatedOverlayNeedsFrame() && vr::FEyeViews(cam, &sv);
             bool fCoopViews = false;
+#ifdef __WIIU__
+            // (the screen objects of this frame's own state were made after its step: they are drawn, and the picture shown,
+            // while the next step runs, and only then the wait for it. Whatever else is drawn from the game's state after
+            // the world: in line after the step, as before. oldhud.txt on the SD card, SLY2N_OLDHUD=1: always)
+            bool fOwnHud = false;
+#else
+            constexpr bool fOwnHud = false;
+#endif
             if (FAnimatedOverlayDrawNormal()) {
                 if (fEyes)
                 {
@@ -2186,7 +2407,7 @@ int RunGame(const GAMEOPTS& goIn)
                     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
                     g_fHudAlphaLayer = true;
                 }
-                else if (fVr && vr::FUnfocused())
+                else if ((fVr && vr::FUnfocused()) || FSkipCutHidesWorld())
                 {
                     // (VR, the headset's focus lost: no world (the system menu is in front; the least GPU work), only the
                     // game picture: the pause menu on the screen)
@@ -2215,17 +2436,106 @@ int RunGame(const GAMEOPTS& goIn)
                     });
                     coop::DrawSharedOverlay(psw.get());
                 }
-                else RenderScene(scene, cam, opts);
+                else
+                {
+#ifdef __WIIU__
+                    // The next frame's step beside this one's drawing (it was about a third of a frame, one after the
+                    // other): from where the drawing has taken all it reads of the game besides its own SCENE. Not where
+                    // a step may load, call the graphics or wait for a drawn frame: a world change, films, menus, skips.
+                    // (nostepthread.txt on the SD card: off. SLY2N_STEPAHEAD: 0 off, 1 at that place but on this thread,
+                    // which shows what the drawing still reads of the game)
+                    static const int s_kStepAhead = [] {
+                        if (const char* psz = std::getenv("SLY2N_STEPAHEAD")) return std::atoi(psz);
+                        return CaneWiiU::SwitchOn("nostepthread.txt") ? 0 : 2;
+                    }();
+                    static std::function<void()> s_fnStep;
+                    if (s_kStepAhead && fWindow && !accum.fActive && (go.cframe < 0 || frame + 1 < go.cframe) && !fFreeCam && !g_transition.fPending &&
+                        !g_transition.fWipeReq && g_transition.wipes == WIPES_Idle && !FMoviesQueued() && !FPcCharSceneRebuildDue() &&
+                        !FSkipCutFastForward() && !cut::FCutsceneSeeking() && !FPhotoCapturePending() && !FAnimatedOverlayNeedsFrame() &&
+                        // (in the menus and at the title only while nothing is pressed: what a button does there may
+                        // load or change the picture's settings; the pads were read above, before this step)
+                        ((!FMenuShown() && !FTitleShown()) || (CaneWiiU::PadsIdle() && g_joy.grfbtn == 0)) && !FDebugMenuOpen() && frame > 2)
+                    {
+                        static bool s_fHudAhead;
+                        s_fHudAhead = s_kStepAhead == 2;
+                        // (the speakers' windows: their pictures are drawn before the step starts, the first thing of
+                        // RenderScene, so the step may put them into the list)
+                        static const bool s_fTalkOld = std::getenv("SLY2N_NOTALKAHEAD") || CaneWiiU::SwitchOn("notalkahead.txt");
+                        if (s_fTalkOld)
+                            for (int i = 0; i < CRTGT; ++i)
+                                if (const RTGT* p = PrtgtGet(i); p && p->powner) s_fHudAhead = false;   // (its picture uses the same)
+                        static const bool s_fOldHud = std::getenv("SLY2N_OLDHUD") || CaneWiiU::SwitchOn("oldhud.txt");
+                        fOwnHud = !s_fOldHud && s_fHudAhead && FHudReady() && !g_pcinput.fDebugKeys && !FDebugVisAny() && !FModNotices() &&
+                                  std::none_of(scene.aglobset.begin(), scene.aglobset.end(), [](const SCENEGLOBSET& s) { return s.fForeground; });
+                        s_fnStep = [&stepSim, &psw, frame] {
+                            stepSim(frame + 1);
+                            if (!s_fHudAhead) return;
+                            static OSTime s_tHud = 0;   // (the log: the screen objects' part of the step)
+                            static int s_cHud = 0;
+                            const OSTime tHud0 = OSGetSystemTime();
+                            HudAhead(psw.get());
+                            s_tHud += OSGetSystemTime() - tHud0;
+                            if (++s_cHud < 300) return;
+                            std::printf("the screen's graphics take %.2f ms of a step\n", double(OSTicksToMicroseconds(s_tHud)) / 300e3);
+                            s_tHud = 0, s_cHud = 0;
+                        };
+                        g_pfnSceneGathered = [] {
+                            g_pfnSceneGathered = nullptr;
+                            s_fStepped = true;
+                            if (s_kStepAhead == 1) s_fnStep();
+                            else CaneWiiU::StartStep([] { s_fnStep(); });
+                            relightDue(!s_fRelightSync);
+                        };
+                    }
+                    else HudDrop();
+                    // (a speaker's window that opens or changes hands: its first pictures with the light of their own
+                    // state; then as the rest of the scene, the light of the picture before, made beside the step.
+                    // talksync.txt on the SD card, SLY2N_TALKSYNC=1: always their own, before the step starts)
+                    static const bool s_fTalkSync = std::getenv("SLY2N_TALKSYNC") || CaneWiiU::SwitchOn("talksync.txt");
+                    static const void* s_apownerSeen[CRTGT] = {};
+                    static int s_cframeTalkSync = 0;
+                    bool fRtgt = false;
+                    for (int i = 0; i < CRTGT; ++i)
+                    {
+                        const RTGT* p = PrtgtGet(i);
+                        const void* const powner = p ? p->powner : nullptr;
+                        if (powner && powner != s_apownerSeen[i]) s_cframeTalkSync = 3;
+                        s_apownerSeen[i] = powner;
+                        if (powner) fRtgt = true;
+                    }
+                    if (s_cframeTalkSync > 0) --s_cframeTalkSync;
+                    else fRtgt = fRtgt && s_fTalkSync;
+                    if (!g_pfnSceneGathered || fRtgt) relightDue(false);
+                    g_pfnSceneCover = fOwnHud && !fTvNoHud ? DrawHudCover : nullptr;
+                    RenderScene(scene, cam, opts);
+                    g_pfnSceneCover = nullptr;
+                    relightDue(false);   // (never so far: the pass always gathers)
+                    g_pfnSceneGathered = nullptr;
+                    if (!fOwnHud) CaneWiiU::WaitStep(), HudTake();
+#else
+                    RenderScene(scene, cam, opts);
+#endif
+                }
                 if (!fCoopViews)
                 {
                 g_gl.BeginNativeUi(true);   // (upscaling, gl.h: the scene scaled up; the rest at the picture's size)
                 const double tHud = s_fFpsLog ? now() : 0.0;
                 if (FGpuMarks()) GpuMark("hud");
+#ifdef __WIIU__
+                if (fTvNoHud) {}   // (the HUD now is the binocucom's)
+                else if (fOwnHud) DrawHudReady(g_gl.renderWidth, g_gl.renderHeight);
+                else
+#endif
                 DrawHud(psw.get(), g_gl.renderWidth, g_gl.renderHeight);
                 if (s_fFpsLog) g_msHudFpsLog += now() - tHud;
-                if (!fEyes && !(fVr && vr::FUnfocused())) RenderSceneForeground(scene, cam, opts);   // kinds 22..25 over the HUD (group 10, 0x157CF0)
+                if (!fOwnHud)
+                {
+                if (!fEyes && !(fVr && vr::FUnfocused()) && !FSkipCutHidesWorld()) RenderSceneForeground(scene, cam, opts);   // kinds 22..25 over the HUD (group 10, 0x157CF0)
+                }
                 }
                 if (!fEyes && !fVr) coop::DrawFrameOverlay(psw.get());   // (co-op: joining, the safe house's choices)
+                if (!fOwnHud)
+                {
                 DrawRemapOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (remappage.h: the Remap page over the pause menu)
                 DrawTrophyPage(g_gl.renderWidth, g_gl.renderHeight);     // (trophies.h: the Trophies page over the pause menu)
                 NoteDebugVisCamera(cam, !fEyes && !fVr);   // (debugvis.h: the overlays' projection, this frame's camera)
@@ -2233,13 +2543,14 @@ int RunGame(const GAMEOPTS& goIn)
                 DrawModNotices(g_gl.renderWidth, g_gl.renderHeight);     // (modnotice.h: a mod that could not be used, a few seconds)
                 DrawSpeedrun(g_gl.renderWidth, g_gl.renderHeight);       // (speedrun.h: speedrunner mode's timer)
                 DrawTrophyMessage(psw.get(), g_gl.renderWidth, g_gl.renderHeight);   // (trophies.h: a new trophy's line)
+                }
                 g_fHudAlphaLayer = false;
                 if (FGpuMarks()) GpuMark("overlay capture");
                 g_gl.RememberOverlaySourceFrame(FAnimatedOverlayNeedsFrame());
                 if (FGpuMarks()) GpuMark("animated overlay");
             }
             g_gl.BeginNativeUi(false);   // (upscaling: the overlay's own frames at the picture's size too)
-            DrawAnimatedOverlayFrame();  // orig: 0x1477D8, capture then clear/draw the exclusive surfaces
+            if (!fOwnHud) DrawAnimatedOverlayFrame();  // orig: 0x1477D8, capture then clear/draw the exclusive surfaces
             if (!go.screenshot.empty() && frame + 1 == go.cframe)
             {
                 glFinish();
@@ -2259,6 +2570,14 @@ int RunGame(const GAMEOPTS& goIn)
                 else std::snprintf(ach, sizeof ach, "/frame_%06d_t%.2f.png", frame + 1, g_clock.t);
                 g_gl.FWriteScreenshot(s_strShotDir + ach);
             }
+#ifdef __WIIU__
+            if (s_fRelightBeside)
+            {
+                const OSTime tWait = OSGetSystemTime();
+                PassHelpers().FinishBeside();
+                CaneWiiU::g_usBesideWait = CaneWiiU::g_usBesideWait + unsigned(OSTicksToMicroseconds(OSGetSystemTime() - tWait));
+            }
+#endif
             t2 = now();
             if (fWindow)
             {
@@ -2279,6 +2598,14 @@ int RunGame(const GAMEOPTS& goIn)
             g_gl.EndNativeUi();   // (without a window: Present did not)
             g_gl.RestoreAfterViews();   // (co-op: the scene's MSAA target back for the next frame)
             if (!fWindow && FRendererVulkan()) cane::gl::SwapBuffers(g_gl.window);
+#ifdef __WIIU__
+            if (s_fRelightBeside)
+            {
+                s_fRelightBeside = false;
+                RelightUpload(true);   // (this frame's drawing has its colours; the next has these)
+            }
+            if (fOwnHud) stall::Phase("step"), CaneWiiU::WaitStep(), HudTake();
+#endif
         }
         else PrepareAnimatedOverlayFrame();  // same logical boundary for frames without a GL target
         const double tSwapped = now();
@@ -2293,6 +2620,9 @@ int RunGame(const GAMEOPTS& goIn)
         // the game's drifted against the vblanks; false: no display link (the app in the background), the timer)
         else if (fWindow && g_display.fSwapPacesFrames && g_display.displayFps > 0 &&
                  cane::gl_metal::WaitForDisplayFrame(g_display.displayFps)) {}
+#endif
+#ifdef __WIIU__
+        else if (fWindow && g_display.fSwapPacesFrames) {}   // (the swap waits: gl_gx2.cpp WaitForPendingFlip)
 #endif
         else if (fWindow && g_display.frameRate < DISP_FRAMERATE_UNCAPPED)   // the frame-rate cap (with or without VSync)
             pacer.Wait(g_display.frameRate, g_display.fSwapPacesFrames, g_display.swapGeneration);

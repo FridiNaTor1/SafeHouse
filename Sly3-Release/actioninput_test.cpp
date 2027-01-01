@@ -12,6 +12,7 @@
 #include "carry.h"
 #include "pocket.h"
 #include "binoc3.h"
+#include "rtgt.h"
 #include "skipcut.h"
 #include "vtnative.h"
 #include "asega.h"
@@ -389,6 +390,20 @@ int sly2actions::SelfTest() {
         check(position.pctrlFirst && !rotation.pctrlFirst, "a new one-point binding drives only translation");
         world.reset();
         check(!position.pctrlFirst && !rotation.pctrlFirst, "world destruction unlinks active float controllers");
+    }
+
+    // A world change can interrupt a call before either speaker releases its camera.
+    {
+        auto world = std::make_unique<SW>();
+        g_psw = world.get();
+        int speakers[4] = {};
+        check(IrtgtAcquire(&speakers[0]) == 0 && IrtgtAcquire(&speakers[1]) == 1,
+              "a Binocucom call reserves both portrait targets");
+        world.reset();
+        check(IrtgtAcquire(&speakers[2]) == 0 && IrtgtAcquire(&speakers[3]) == 1,
+              "an interrupted call leaves both targets available for the next pair");
+        ReleaseRtgt(&speakers[2]);
+        ReleaseRtgt(&speakers[3]);
     }
 
     // c_oil_drum switches off its PE for the player pass, then reuses that

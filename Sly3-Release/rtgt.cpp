@@ -101,12 +101,9 @@ void ReleaseRtgt(const void* powner)
     if (g_pfnRtgtGiven) g_pfnRtgtGiven(powner);
 }
 
-void ResetRtgtOwners()
+void ResetRtgts()
 {
-    // Unloading during a Binocucom call discards the screen players without
-    // their closing keys. Both cameras belong to the outgoing world. Avoid
-    // the normal release callback, which removes actors from a live world.
-    for (RTGT& target : s_artgt) target.powner = nullptr;
+    for (RTGT& r : s_artgt) r.powner = nullptr;
 }
 
 void SetRtgtCamera(int irtgt, const glm::vec3& pos, const glm::vec3& b0, const glm::vec3& b1, const glm::vec3& b2,

@@ -29,6 +29,13 @@ void InitHudWidgets(SW* psw);
 // orig: 0x001D9648 (every frame), then the screen objects' updates (screenrt.h)
 void UpdateHud(SW* psw);
 // The frame's 2D: the shown screen objects into g_hud and flushed into the scene target.
+extern unsigned g_cHudStep;   // (Wii U: the game's steps, counted by game.cpp: which one a list belongs to)
+void HudTake();               // (after the step's thread is done: the list it made is the one to draw)
+void HudDrop();               // (no step beside this frame: nothing made ahead is used)
+bool FHudReady();             // (the list of the state now drawn is there, before the next step starts)
+bool DrawHudCover(int width, int height);   // (what that list covers whole, into the depths before the scene)
+void DrawHudReady(int width, int height);   // (that list, while the next step runs: reads nothing of the game)
+void HudAhead(SW* psw);   // (Wii U: its triangles made on the step's thread, for the DrawHud that follows)
 void DrawHud(SW* psw, int width, int height);
 // (co-op, coop.h) the character gauge's state swapped for player iplayer's own (its context)
 void SwapHudForPlayer(int iplayer);

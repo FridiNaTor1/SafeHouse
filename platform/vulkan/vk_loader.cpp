@@ -1,5 +1,6 @@
 // The Vulkan loader opened at run time: see vk_loader.h.
 #include "vk_loader.h"
+#include "vk_compat.h"
 
 #include <cstdlib>
 
@@ -219,6 +220,8 @@ bool LoadDevice(VkDevice device, uint32_t apiVersion, std::string* error)
     };
     for (const ALIAS& a : aalias)
         if (apiVersion < a.version) *a.ppfn = reinterpret_cast<void*>(vkGetDeviceProcAddr(device, a.ext));
+    // (an older device: replacements behind the entry points it has not got, vk_compat.h)
+    if (!compat::Install(device, error)) return false;
 #define CANE_VK_CHECK(name) \
     if (!name && ok) { ok = false; if (error) *error = std::string("missing ") + #name; }
     CANE_VK_DEVICE(CANE_VK_CHECK)

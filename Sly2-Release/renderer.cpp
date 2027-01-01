@@ -16,6 +16,7 @@
 #include "gl_context.h"
 #include "platform.h"
 #include "renderer_choice.h"
+#include "older_vulkan.h"
 #include "sly2_version.h"
 #include "vr.h"
 #if CANE_VULKAN
@@ -173,7 +174,7 @@ GLFWwindow* PwindowVulkan(int width, int height, bool fVisible, const char* titl
 #endif
 #if CANE_VULKAN
     // (the start marker's rules and counts, platform/renderer_choice.h decideAt)
-    const cane::renderer::Decision decision =
+    cane::renderer::Decision decision =
         cane::renderer::decideAt(cane::renderer::Choice(int(r)), fBuilt, MarkerPath(), SLY2_PORT_VERSION);
 #else
     const cane::renderer::Decision decision =
@@ -188,6 +189,12 @@ GLFWwindow* PwindowVulkan(int width, int height, bool fVisible, const char* titl
 #else
     const bool fVr = r != RENDERER::OpenGL && vr::FRequested();
 #endif
+#endif
+#if CANE_VULKAN
+    // (platform/older_vulkan.h: a driver older than the renderer asks for; not for VR)
+    const bool olderDrivers = !fVr && cane::renderer::older::allow(cane::renderer::Choice(int(r)), false, cane::userDirectory(), SLY2_PORT_VERSION);
+    decision.tryVulkan |= cane::renderer::older::again(decision.skipped && olderDrivers);
+    cane::renderer::older::notStarted(decision.skipped && !fVr, decision.why);
 #endif
     if (!decision.tryVulkan)
     {
@@ -213,6 +220,7 @@ GLFWwindow* PwindowVulkan(int width, int height, bool fVisible, const char* titl
     if (!cane::vk::LoadLoader(&error))
     {
         std::printf("Vulkan: %s: OpenGL instead\n", error.c_str());
+        cane::renderer::older::notStarted(false, error);
         if (fVr) vr::VulkanFailed();
         return nullptr;
     }
@@ -260,7 +268,12 @@ GLFWwindow* PwindowVulkan(int width, int height, bool fVisible, const char* titl
         error = "SLY2N_VKFORCEFAIL is set";
         return fallBack(window);
     }
-    if (!CaneVk::Initialize(window, options, &error)) return fallBack(window);
+    options.olderDrivers = olderDrivers;
+    if (!CaneVk::Initialize(window, options, &error))
+    {
+        cane::renderer::older::notStarted(CaneVk::OlderDriverRefused() && !fVr, error);
+        return fallBack(window);
+    }
     std::string missing;
     if (!FProgramsComplete(&missing))
     {
@@ -365,6 +378,26 @@ void GpuMark(const char* label)
     (void)label;
 #endif
 }
+
+bool FOlderVulkanPossible()
+{
+#if CANE_VULKAN
+    return cane::renderer::older::possible();
+#else
+    return false;
+#endif
+}
+bool FOpenGlFailed(const std::string& why)
+{
+#if CANE_VULKAN
+    return cane::renderer::older::openGlFailed(why, cane::userDirectory(), SLY2_PORT_VERSION, MarkerPath());
+#else
+    (void)why;
+    return false;
+#endif
+}
+
+void RendererCannotRun(const std::string& openGl) { cane::renderer::older::cannotRun(openGl); }
 
 unsigned IdVulkanProgram(const char* vertexFile, const char* geometryFile, const char* fragmentFile, const char* prefix)
 {

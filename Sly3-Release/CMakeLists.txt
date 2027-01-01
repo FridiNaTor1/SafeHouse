@@ -207,7 +207,7 @@ if(SLY3_VULKAN)
               --glslang ${SLY3N_GLSLANG} --game Sly3-Release
       DEPENDS ${sly2n_shaders} ${sly3n_vk_native_shaders} mod_atmosphere.h mod_surface_water.h
               ${CANE_ROOT}/cmake/vulkan_shaders.py ${CANE_ROOT}/cmake/switch_shaders.py VERBATIM)
-    target_sources(Sly3-Release PRIVATE "${CANE_ROOT}/platform/vulkan/gl_vulkan.cpp" "${CANE_ROOT}/platform/vulkan/vk_loader.cpp"
+    target_sources(Sly3-Release PRIVATE "${CANE_ROOT}/platform/vulkan/gl_vulkan.cpp" "${CANE_ROOT}/platform/vulkan/vk_loader.cpp" "${CANE_ROOT}/platform/vulkan/vk_compat.cpp"
                    "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders.cpp")
     target_include_directories(Sly3-Release PRIVATE "${CANE_ROOT}/platform/vulkan")
     target_compile_definitions(Sly3-Release PRIVATE CANE_VULKAN=1)

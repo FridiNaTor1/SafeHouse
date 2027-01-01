@@ -5,6 +5,7 @@
 // reference), m_14B1A0_p3.cpp (0x14C6A0 / 0x14C6D8 / 0x14C748).
 
 #include "so.h"
+#include "../platform/cane_tls.h"
 
 #include "mat.h"
 #include "vtnative.h"
@@ -388,7 +389,8 @@ void MarkEmbeddedVertices(SOE* pso, SOE* psoOther, int cipos, const int* aipos, 
 void MarkBspBsp(SOE* pso0, SOE* pso1, const std::vector<BSPN>& absp, const BSPSEL& bsp1, XP** ppxp)
 {
     XP* pxpFirst = *ppxp;
-    static thread_local std::vector<LSG> s_alsg0, s_alsg1;
+    CANE_TLS(s_alsg0, {}, std::vector<LSG>);
+    CANE_TLS(s_alsg1, {}, std::vector<LSG>);
     s_alsg0.assign(0x80, LSG{});
     s_alsg1.assign(0x80, LSG{});
     const int clsg0 = ClsgClipSoAllEdges(pso0, bsp1, 0x80, s_alsg0.data());

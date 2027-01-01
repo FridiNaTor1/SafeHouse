@@ -5,6 +5,7 @@
 // m_16E1A8.cpp.
 
 #include "fastpaths.h"
+#include "../platform/le_data.h"
 #include "glob.h"
 #include "worldglobals.h"
 
@@ -238,13 +239,17 @@ void LoadGlobMesh0FromBrx(GLOBSET* pglobset, int iglob, int csub, bool fDraw, CB
         const int c = pbis->U8Read();
         struct ENT { uint32_t count, ishd, grf; };
         std::vector<ENT> aent(static_cast<size_t>(c));
-        for (ENT& ent : aent) pbis->ReadBytes(&ent, sizeof(ent));
+        for (ENT& ent : aent) { pbis->ReadBytes(&ent, sizeof(ent)); cane::endian::FixLe32(&ent, 3); }
         const int M = pbis->U8Read();
         apos.resize(size_t(M)); anormal.resize(size_t(M)); auv.resize(size_t(M)); argba.resize(size_t(M));
         pbis->ReadBytes(apos.data(), size_t(M) * 12);
         pbis->ReadBytes(auv.data(), size_t(M) * 8);
         pbis->ReadBytes(anormal.data(), size_t(M) * 12);
         pbis->ReadBytes(argba.data(), size_t(M) * 4);
+        cane::endian::FixLe32(apos.data(), size_t(M) * 3);
+        cane::endian::FixLe32(auv.data(), size_t(M) * 2);
+        cane::endian::FixLe32(anormal.data(), size_t(M) * 3);
+        cane::endian::FixLe32(argba.data(), size_t(M));
         for (uint32_t& rgba : argba) AdjustRgba(&rgba);
         // The alpha control: whether each vertex's alpha byte is sent (else the RGB5A1 alpha bit).
         const int nAlpha = pbis->S8Read();
@@ -343,6 +348,7 @@ void LoadGlobMesh1FromBrx(GLOBSET* pglobset, int iglob, int csub, bool fDraw, CB
         const int cv = pbis->U8Read();
         cel.apos.resize(size_t(cv));
         pbis->ReadBytes(cel.apos.data(), size_t(cv) * 12);
+        cane::endian::FixLe32(cel.apos.data(), size_t(cv) * 3);
         if (pglob->cbone != 0)
         {
             cel.cw = pbis->U8Read();
@@ -378,6 +384,7 @@ void LoadGlobMesh2FromBrx(GLOBSET* pglobset, int iglob, int csub, bool fDraw, CB
         const int cv = pbis->U8Read();
         fx.apos.resize(size_t(cv));
         pbis->ReadBytes(fx.apos.data(), size_t(cv) * 12);
+        cane::endian::FixLe32(fx.apos.data(), size_t(cv) * 3);
         if (pglob->cbone != 0)
         {
             fx.cw = pbis->U8Read();
@@ -425,6 +432,7 @@ void LoadGlobMesh3FromBrx(GLOBSET* pglobset, int iglob, int csub, bool fDraw, CB
         pbis->ReadBytes(fx.aipos.data(), size_t(cv));
         fx.amask.resize(size_t((cv + 31) / 32));
         pbis->ReadBytes(fx.amask.data(), fx.amask.size() * 4);
+        cane::endian::FixLe32(fx.amask.data(), fx.amask.size());
         ++g_globstats.cfx;
         pglob->asubfx.push_back(std::move(fx));
     }
@@ -494,6 +502,7 @@ void LoadGlobsetFromBrx(GLOBSET* pglobset, ALO* palo, CBinaryInputStream* pbis)
         {
             int16_t afilter[128];
             pbis->ReadBytes(afilter, size_t(cfilter) * 2);
+            cane::endian::FixLe16(afilter, size_t(cfilter));
             const int32_t cbSkip = pbis->S32Read();
             if (!FFilterMatches(cfilter, afilter))
             {

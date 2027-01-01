@@ -56,6 +56,10 @@ enum PTX : int
     PTX_Uncapped,
     // the display options' Long Shadows (settings v16, render.cpp FBuildShadow2)
     PTX_LongShadows,
+    // the display options' Anti-Aliasing on the Wii U (on or off: display.cpp)
+    PTX_AntiAliasing,
+    // the options page's talk rows on the Wii U (talkwiiu.h)
+    PTX_PlaySubtitles, PTX_RadioOnPad,
     // the display options' Fast Shadows (settings v20, display.h fFastShadows; not on the Switch: always on there)
     PTX_FastShadows,
     // Invert Controls... (settings v17): its page entry, the controller's camera (with the right stick's icon), the

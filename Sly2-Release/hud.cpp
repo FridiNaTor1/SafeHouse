@@ -2,6 +2,10 @@
 
 #include "fastpaths.h"
 #include "hud.h"
+#ifdef __WIIU__
+#include "../platform/wiiu/wiiu_runtime.h"
+#include <coreinit/cache.h>
+#endif
 #include "texmod.h"
 #include "region.h"
 
@@ -51,7 +55,13 @@ glm::vec2 ScreenFromGs(float tx, float ty)
     // on the desktop. v - 4096 trunc(v / 4096) is the same value: the scalings by a power of two are exact, and so is the
     // difference of two floats of the same sign within a factor of two of each other (Sterbenz); only an exact zero's
     // sign may differ, which the offsets below do not see)
-    auto mod4096 = [](float v) { return v - 4096.0f * std::trunc(v * (1.0f / 4096.0f)); };
+#ifdef __WIIU__
+    // (the PowerPC's own conversion for what fits an int, the same value: std::trunc is a call there)
+    auto trunc1 = [](float v) { return std::fabs(v) < 1.0e9f ? float(int(v)) : std::trunc(v); };
+#else
+    auto trunc1 = [](float v) { return std::trunc(v); };
+#endif
+    auto mod4096 = [&](float v) { return v - 4096.0f * trunc1(v * (1.0f / 4096.0f)); };
     const float gx = mod4096(tx - GS_BIAS), gy = mod4096(ty - GS_BIAS);
     return glm::vec2((gx - FRAME_OFX) * 1.25f, (gy - FRAME_OFY) * 2.0f);
 }
@@ -144,7 +154,123 @@ void CHud::Begin()
     m_abatch.clear();
     m_mode = 0;
     ctri = cline = csprite = 0;
+#ifdef __WIIU__
+    m_seal = 0;
+    m_acover.clear();
+#endif
 }
+#ifdef __WIIU__
+namespace CaneWiiU   // (gl_gx2.cpp)
+{
+void BufferExternal(unsigned buffer, void* p, size_t cb);
+}
+void CHud::Seal()
+{
+    CloseBatch();
+    FindCover();
+    m_seal = 0;
+    // (Cemu keeps copies of the memory it draws from, and now and then kept one with an old corner in it, the memory itself
+    // being right: a corner of a speaker's window or of a letterbox bar off every fourth picture. There the list is copied.)
+    static const bool s_fOff = std::getenv("SLY2N_HUDCOPY") || CaneWiiU::SwitchOn("hudcopy.txt") || (CaneWiiU::IsCemu() && !std::getenv("SLY2N_HUDSEAL"));
+    const size_t c = CvtxAll();
+    if (s_fOff || !c) return;
+    VTX* p = m_atri.Tail(c - m_atri.size());
+    if (!m_atri.FCached()) return;
+    auto put = [&](const VTX* pv, size_t n) { if (n) std::memcpy(static_cast<void*>(p), pv, n * sizeof(VTX)), p += n; };
+    put(m_aline.data(), m_aline.size());
+    for (const QUAD& q : m_aquad) put(q.av.data(), q.av.size());
+    DCStoreRange(m_atri.Memory(), uint32_t(c * sizeof(VTX)));
+    m_seal = c;
+}
+#endif
+
+#ifdef __WIIU__
+void CHud::FindCover()
+{
+    m_acover.clear();
+    static const bool s_fOff = std::getenv("SLY2N_NOCOVER") || CaneWiiU::SwitchOn("nocover.txt");
+    if (s_fOff) return;
+    // The list is drawn with a depth test of its own (nearer or equal passes) over cleared depths. A solid triangle covers
+    // the scene for certain when nothing see-through before it is nearer: that would keep it out and show the scene.
+    float zClear = 0.0f, area = 0.0f;   // (the nearest see-through depth so far; the area found)
+    size_t iquad = 0;
+    auto quads = [&](size_t ib) {
+        for (; iquad < m_aquad.size() && m_aquad[iquad].ibatch <= ib; ++iquad)
+            for (const VTX& v : m_aquad[iquad].av) zClear = std::max(zClear, v.z);
+    };
+    for (size_t ib = 0; ib < m_abatch.size(); ++ib)
+    {
+        quads(ib);
+        const BATCH& b = m_abatch[ib];
+        if (b.mode == 1 || b.mode == 2) continue;   // (only the stencil)
+        for (size_t i = b.itri; i < b.itri + b.ctri; i += 3)
+        {
+            const VTX *const v = &m_atri[i];
+            const float z = std::max(v[0].z, std::max(v[1].z, v[2].z));
+            const bool fSolid = v[0].rgba.a >= 128.0f && v[1].rgba.a >= 128.0f && v[2].rgba.a >= 128.0f;
+            if (!fSolid) { zClear = std::max(zClear, z); continue; }
+            if (b.mode == 3 || std::min(v[0].z, std::min(v[1].z, v[2].z)) < zClear) continue;
+            const float a = 0.5f * std::fabs((v[1].pos.x - v[0].pos.x) * (v[2].pos.y - v[0].pos.y) - (v[2].pos.x - v[0].pos.x) * (v[1].pos.y - v[0].pos.y));
+            if (a < 24.0f || m_acover.size() >= 3 * 1024) continue;
+            area += a;
+            for (int k = 0; k < 3; ++k) { VTX w = v[k]; w.z = 1.0f; m_acover.push_back(w); }
+        }
+        for (size_t i = b.iline; i < b.iline + b.cline; ++i) if (m_aline[i].rgba.a < 128.0f) zClear = std::max(zClear, m_aline[i].z);
+    }
+    if (area < 640.0f * 448.0f * 0.08f) m_acover.clear();
+}
+
+void CHud::MakeArray(unsigned& vao, unsigned& vbo)
+{
+    if (!vao)
+    {
+        vbo = GlNewBuffer(GL_ARRAY_BUFFER, 0, nullptr, GL_STREAM_DRAW);
+        glGenVertexArrays(1, &vao);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(VTX), reinterpret_cast<void*>(offsetof(VTX, pos)));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(VTX), reinterpret_cast<void*>(offsetof(VTX, rgba)));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(VTX), reinterpret_cast<void*>(offsetof(VTX, z)));
+        glEnableVertexAttribArray(3);
+        glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(VTX), reinterpret_cast<void*>(offsetof(VTX, uv)));
+    }
+}
+
+bool CHud::DrawCover(int width, int height)
+{
+    if (m_acover.empty()) return false;
+    static unsigned s_vaoCover = 0, s_vboCover = 0;
+    MakeArray(s_vaoCover, s_vboCover);
+    glViewport(0, 0, width, height);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_GEQUAL);
+    glDepthMask(GL_TRUE);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glHudShader.Use();
+    glUniform4f(glHudShader.Loc("uCanvas"), g_display.uiScale.x, g_display.uiScale.y, g_display.uiOffset.x, g_display.uiOffset.y);
+    glUniform1i(glHudShader.Loc("fTextured"), 0);
+    glUniform1i(glHudShader.Loc("fAlphaNonZero"), 0);
+    glBindVertexArray(s_vaoCover);
+    glBindBuffer(GL_ARRAY_BUFFER, s_vboCover);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(m_acover.size() * sizeof(VTX)), m_acover.data(), GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, GLsizei(m_acover.size()));
+    glBindVertexArray(0);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    return true;
+}
+
+void CHud::ResolveQuads()
+{
+    for (QUAD& q : m_aquad)
+        if (q.pshd) q.tex = GlTextureOfShd(q.pshd, 0), q.pshd = nullptr;
+}
+#endif
 
 void CHud::SetMode(int mode)
 {
@@ -159,19 +285,100 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
     if (m_abatch.empty() || m_abatch.back().mode != m_mode || m_fBreakBatch)
         { m_abatch.push_back({m_mode, m_atri.size(), 0, m_aline.size(), 0}); m_fBreakBatch = false; }
     int cvtxLeft = st.cvtxReveal;
+#ifdef __WIIU__
+    uint32_t rgbaLast = 0;   // (most of a glyph's polygons have one colour)
+    glm::vec4 cLast(0.0f);
+    bool fLast = false;
+    // The plain polygons (letters and icons: nearly all of a text page) without the steps below that only backgrounds,
+    // hair-thin bars and the binocucom need; any of those goes the long way. The GS's wrap is worked out for the first
+    // vertex and kept while it holds: the conversions to int and back were most of the time.
+    const bool fPlainObj = !fNoBarsObj && g_gl.renderWidth > 0 && g_gl.renderHeight > 0;
+    const glm::vec2 pxThin = fPlainObj ? glm::vec2(640.0f / (float(g_gl.renderWidth) * g_display.uiScale.x), 448.0f / (float(g_gl.renderHeight) * g_display.uiScale.y)) : glm::vec2(0.0f);
+    float wrapX = GS_BIAS, wrapY = GS_BIAS;
+    const bool fClipObj = fClipCanvasObj && g_display.uiScale.x < 1.0f;   // (the episode menu: cut at the canvas's sides)
+#else
     // (the polygons well inside the canvas, nearly all of a text's or a frame's: nothing below changes a vertex of theirs)
     static const bool s_fDebug = std::getenv("SLY2N_HUDPOS") || std::getenv("SLY2_HUDCENTERDBG") || std::getenv("SLY2N_SPANDBG") || std::getenv("SLY2N_HUDEDGEDBG");
     const bool fPlain = !s_fDebug && g_gl.renderWidth > 0 && g_gl.renderHeight > 0;
     const glm::vec2 pxThin(640.0f / (float(std::max(g_gl.renderWidth, 1)) * g_display.uiScale.x), 448.0f / (float(std::max(g_gl.renderHeight, 1)) * g_display.uiScale.y));
+#endif
     for (const SPOLY& poly : elem.apoly)
     {
 #if SLY2_FASTPATHS
         if (&poly + 3 < elem.apoly.data() + elem.apoly.size()) __builtin_prefetch((&poly + 3)->axy.data());
 #endif
         // colour = clamp(rgba x scale + offset) (P_K21; 0x2160D8 for text)
+#ifdef __WIIU__
+        if (!fLast || poly.rgba != rgbaLast)
+        {
+            cLast = glm::floor(glm::clamp(Rgba(poly.rgba) * st.scale + st.offset, glm::vec4(0.0f), glm::vec4(255.0f)));
+            rgbaLast = poly.rgba, fLast = true;
+        }
+        const glm::vec4 c = cLast;
+#else
         glm::vec4 c = glm::clamp(Rgba(poly.rgba) * st.scale + st.offset, glm::vec4(0.0f), glm::vec4(255.0f));
         c = glm::floor(c);
+#endif
         const float z = (float(poly.control) * 100.0f + st.depth) / 16777216.0f;
+#ifdef __WIIU__
+        if (const size_t cv = poly.axy.size(); fPlainObj && cv && cv <= 64 && (poly.primitive == 1 || poly.primitive == 2) && cvtxLeft >= int(cv))
+        {
+            float ap[64][2];
+            const float m0 = st.m[0], m1 = st.m[1], m4 = st.m[4], m5 = st.m[5], m8 = st.m[8], m9 = st.m[9];
+            const std::array<int16_t, 2>* const pxy = poly.axy.data();
+            float x0 = FLT_MAX, y0 = FLT_MAX, x1 = -FLT_MAX, y1 = -FLT_MAX;
+            for (size_t i = 0; i < cv; ++i)
+            {
+                const float x = pxy[i][0] / 16.0f, y = pxy[i][1] / 16.0f;
+                const float tx = m0 * x + m4 * y + m8, ty = m1 * x + m5 * y + m9;
+                if (!i)
+                {
+                    auto wrap = [](float t, float& w) {
+                        // (inside the kept wrap, and not near where the remainder of a negative number begins)
+                        if (t - w > 0.0f && t - w < 4096.0f && w >= GS_BIAS) return;
+                        const float v = t - GS_BIAS;
+                        w = GS_BIAS + 4096.0f * (std::fabs(v) < 1.0e9f ? float(int(v * (1.0f / 4096.0f))) : std::trunc(v * (1.0f / 4096.0f)));
+                    };
+                    wrap(tx, wrapX), wrap(ty, wrapY);
+                }
+                const float px = ((tx - wrapX) - FRAME_OFX) * 1.25f, py = ((ty - wrapY) - FRAME_OFY) * 2.0f;
+                ap[i][0] = px, ap[i][1] = py;
+                x0 = px < x0 ? px : x0, x1 = px > x1 ? px : x1, y0 = py < y0 ? py : y0, y1 = py > y1 ? py : y1;
+            }
+            constexpr float eps = 0.5f;
+            const float dx = x1 - x0, dy = y1 - y0;
+            const bool fSpan = (x0 <= eps && x1 >= 640.0f - eps) || (y0 <= eps && y1 >= 448.0f - eps);
+            const bool fThin = poly.primitive == 2 && cv == 4 && (dx < pxThin.x || dy < pxThin.y);
+            // (a binocucom frame's: only what is clear of the canvas's borders, where nothing is continued past them:
+            // ExtendEdgeTriangle's tolerance, 2)
+            const bool fAtEdge = fWideEdgesObj && !(x0 > 2.5f && x1 < 637.5f && y0 > 2.5f && y1 < 445.5f);
+            if (dx < 2560.0f && dy < 4096.0f && !fSpan && !fThin && !fAtEdge)
+            {
+                cvtxLeft -= int(cv);
+                const uint8_t* const pb = poly.fVertexBytes ? poly.ab.data() : nullptr;
+                const bool fFan = poly.primitive == 1;
+                if (fClipObj && (x0 < 0.0f || x1 > 640.0f))
+                {
+                    if (x1 < 0.0f || x0 > 640.0f) continue;   // (wholly beside the canvas)
+                    for (size_t i = 2; i < cv; ++i)
+                    {
+                        if (pb && (pb[i] & 0x80)) continue;
+                        const float *const pa = ap[fFan ? 0 : i - 2], *const pq = ap[i - 1], *const pr = ap[i];
+                        if (!FClipTriangleToCanvas({{pa[0], pa[1]}, c, z}, {{pq[0], pq[1]}, c, z}, {{pr[0], pr[1]}, c, z}))
+                            m_atri.AddFlat(pa, pq, pr, c, z), ++ctri;
+                    }
+                    continue;
+                }
+                for (size_t i = 2; i < cv; ++i)
+                {
+                    if (pb && (pb[i] & 0x80)) continue;
+                    m_atri.AddFlat(ap[fFan ? 0 : i - 2], ap[i - 1], ap[i], c, z);
+                    ++ctri;
+                }
+                continue;
+            }
+        }
+#else
         static std::vector<glm::vec2> s_apos;
         glm::vec2 loPoly, hiPoly;
         if (fPlain && poly.primitive != 3 && poly.axy.size() >= 3 && FPlacePolygon(poly, st, s_apos, loPoly, hiPoly) && loPoly.x > 2.0f && loPoly.y > 2.0f &&
@@ -195,6 +402,7 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
             m_atri.resize(size_t(pvtx - m_atri.data()));
             continue;
         }
+#endif
         // (one array for every polygon, kept, not one allocated per polygon; the HUD is drawn on the game thread only)
         static std::vector<VTX> s_av;
         std::vector<VTX>& av = s_av;
@@ -328,9 +536,13 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
             {
                 const VTX& va = poly.primitive == 1 ? av[0] : av[i - 2];
                 if (fClipCanvasObj && FClipTriangleToCanvas(va, av[i - 1], av[i])) continue;
+#ifdef __WIIU__
+                m_atri.AddTri(va, av[i - 1], av[i]);
+#else
                 m_atri.push_back(va);
                 m_atri.push_back(av[i - 1]);
                 m_atri.push_back(av[i]);
+#endif
                 ++ctri;
                 if (fWideEdgesObj) ExtendEdgeTriangle(m_atri[m_atri.size() - 3], m_atri[m_atri.size() - 2], m_atri[m_atri.size() - 1]);
             }
@@ -420,17 +632,20 @@ bool CHud::FClipTriangleToCanvas(const VTX& a, const VTX& b, const VTX& c)
     if (g_display.uiScale.x >= 1.0f) return false;
     auto inside = [](const VTX& v, int side) { return side ? v.pos.x <= 640.0f : v.pos.x >= 0.0f; };
     if (inside(a, 0) && inside(b, 0) && inside(c, 0) && inside(a, 1) && inside(b, 1) && inside(c, 1)) return false;
-    std::vector<VTX> apoly = {a, b, c}, anext;
-    for (int side = 0; side < 2 && !apoly.empty(); ++side)
+    // (a triangle cut twice: five corners at most)
+    VTX aBuf[2][8] = {{a, b, c}};
+    VTX *apoly = aBuf[0], *anext = aBuf[1];
+    size_t cpoly = 3;
+    for (int side = 0; side < 2 && cpoly; ++side)
     {
         const float xEdge = side ? 640.0f : 0.0f;
-        anext.clear();
-        for (size_t i = 0; i < apoly.size(); ++i)
+        size_t cnext = 0;
+        for (size_t i = 0; i < cpoly; ++i)
         {
             const VTX& p = apoly[i];
-            const VTX& q = apoly[(i + 1) % apoly.size()];
+            const VTX& q = apoly[i + 1 < cpoly ? i + 1 : 0];
             const bool fp = inside(p, side), fq = inside(q, side);
-            if (fp) anext.push_back(p);
+            if (fp) anext[cnext++] = p;
             if (fp != fq)
             {
                 const float u = (xEdge - p.pos.x) / (q.pos.x - p.pos.x);
@@ -440,12 +655,13 @@ bool CHud::FClipTriangleToCanvas(const VTX& a, const VTX& b, const VTX& c)
                 r.rgba = glm::mix(p.rgba, q.rgba, u);
                 r.z = p.z + (q.z - p.z) * u;
                 r.uv = glm::mix(p.uv, q.uv, u);
-                anext.push_back(r);
+                anext[cnext++] = r;
             }
         }
-        apoly.swap(anext);
+        std::swap(apoly, anext);
+        cpoly = cnext;
     }
-    for (size_t i = 2; i < apoly.size(); ++i)
+    for (size_t i = 2; i < cpoly; ++i)
     {
         m_atri.push_back(apoly[0]);
         m_atri.push_back(apoly[i - 1]);
@@ -528,6 +744,9 @@ void CHud::ExtendEdgeLine(VTX v)
 // orig: 0x002177E0 (kind 7: the piece's texture (0x2155C0: TEX0 of the shader draw record with the element's
 // id, 0x1EC880; TEX1 0x60, CLAMP 5) and the element's GIF sprite through P_K21 0x650: STQ (0,1) (1,1) (0,0) (1,0)
 // at the rect's corners, RGBA 0x80808080, ALPHA 0x44)
+#ifdef __WIIU__
+bool g_fHudAheadNeedsGl = false;
+#endif
 void CHud::DrawQuad(const SELEM& elem, const HUDSTATE& st)
 {
     if (elem.kind != SELEMK_Quad) return;
@@ -559,8 +778,17 @@ void CHud::DrawQuad(const SELEM& elem, const HUDSTATE& st)
                     (void*)sel.pbmp, sel.pbmp ? sel.pbmp->dx : 0, sel.pbmp ? sel.pbmp->dy : 0, sel.pbmp ? sel.pbmp->psm : 0,
                     sel.pbmp ? sel.pbmp->texk : 0, (void*)sel.pclut, sel.pclut ? sel.pclut->ccolor : 0);
     }
+#ifdef __WIIU__
+    // (on the step's thread the picture itself waits for ResolveQuads; the launcher's logo, loaded with the first quad that
+    // shows it, for the main thread: hudwidget.cpp HudAhead makes the list there instead)
+    const bool fStep = CaneWiiU::OnStepThread();
+    if (fStep && !FTexLogoKnown(pshd)) { g_fHudAheadNeedsGl = true; return; }
+#else
+    constexpr bool fStep = false;
+#endif
     QUAD q;
-    q.tex = GlTextureOfShd(pshd, 0);
+    if (fStep) q.pshd = pshd;
+    else q.tex = GlTextureOfShd(pshd, 0);
     // the sprite's own RGBA (0x80808080: the texture as is); the draw state's alpha fades it
     const glm::vec4 c(128.0f, 128.0f, 128.0f, 128.0f * std::clamp(st.scale.a, 0.0f, 1.0f));
     if ([] { static const bool f = std::getenv("SLY2_QUADDBG") != nullptr; return f; }()) std::printf("  state offset %.1f %.1f %.1f %.1f scale %.2f %.2f %.2f %.2f\n", st.offset.r, st.offset.g, st.offset.b, st.offset.a, st.scale.r, st.scale.g, st.scale.b, st.scale.a);
@@ -581,6 +809,7 @@ void CHud::DrawQuad(const SELEM& elem, const HUDSTATE& st)
             const glm::vec2 a = at(arect[0], arect[1]), b = at(arect[2], arect[1]), d = at(arect[0], arect[3]), e = at(arect[2], arect[3]);
             p00 = a; p10 = b; p01 = d; p11 = e;
             q.tex = texHq;
+            q.pshd = nullptr;
             q.fMip = true;
         }
     }
@@ -809,7 +1038,20 @@ bool CHud::FBoundsSince(const MARK& mark, glm::vec2& lo, glm::vec2& hi) const
     lo = glm::vec2(FLT_MAX);
     hi = glm::vec2(-FLT_MAX);
     auto add = [&](const VTX& v) { lo = glm::min(lo, v.pos); hi = glm::max(hi, v.pos); };
+#ifdef __WIIU__
+    {
+        // (some thousand triangles for a text page: the bounds in registers)
+        float x0 = lo.x, y0 = lo.y, x1 = hi.x, y1 = hi.y;
+        for (const VTX *p = m_atri.data() + mark.ctri, *pEnd = m_atri.data() + m_atri.size(); p < pEnd; ++p)
+        {
+            const float x = p->pos.x, y = p->pos.y;
+            x0 = x < x0 ? x : x0, x1 = x > x1 ? x : x1, y0 = y < y0 ? y : y0, y1 = y > y1 ? y : y1;
+        }
+        lo = glm::vec2(x0, y0), hi = glm::vec2(x1, y1);
+    }
+#else
     for (size_t i = mark.ctri; i < m_atri.size(); ++i) add(m_atri[i]);
+#endif
     for (size_t i = mark.cline; i < m_aline.size(); ++i) add(m_aline[i]);
     for (size_t i = mark.cquad; i < m_aquad.size(); ++i)
         for (const VTX& v : m_aquad[i].av) add(v);
@@ -1179,15 +1421,38 @@ void CHud::Flush(int width, int height)
     std::vector<size_t> aivtxQuad;
     size_t cvtx = m_atri.size() + m_aline.size();
     for (const QUAD& q : m_aquad) { aivtxQuad.push_back(cvtx); cvtx += q.av.size(); }
+#ifdef __WIIU__
+    const bool fSealed = m_seal && m_seal == cvtx;
+    // (test: SLY2N_HUDCHECK: the pictures' corners in the sealed memory as in their list; and the memory of the lists before, still
+    // as it was when they were drawn)
+    if (static const bool s_fCheck = std::getenv("SLY2N_HUDCHECK") != nullptr; s_fCheck && fSealed)
+    {
+        static struct { const void* p; size_t cb; uint32_t h; } s_ah[4];
+        static unsigned s_n = 0, s_cBad = 0, s_cOld[4] = {};
+        auto hash = [](const void* p, size_t cb) { uint32_t h = 2166136261u; for (const uint32_t *q = static_cast<const uint32_t*>(p), *e = q + cb / 4; q < e; ++q) h = (h ^ *q) * 16777619u; return h; };
+        for (size_t i = 0; i < m_aquad.size(); ++i)
+            if (std::memcmp(static_cast<const void*>(m_atri.Memory() + aivtxQuad[i]), m_aquad[i].av.data(), m_aquad[i].av.size() * sizeof(VTX))) ++s_cBad;
+        for (unsigned k = 1; k < 4 && k <= s_n; ++k) { const auto& o = s_ah[(s_n - k) & 3]; if (hash(o.p, o.cb) != o.h) ++s_cOld[k]; }
+        s_ah[s_n++ & 3] = {m_atri.Memory(), cvtx * sizeof(VTX), hash(m_atri.Memory(), cvtx * sizeof(VTX))};
+        if (s_n % 100 == 0) std::printf("hud check: %u lists, pictures' corners wrong %u, changed after 1 / 2 / 3 frames: %u %u %u\n", s_n, s_cBad, s_cOld[1], s_cOld[2], s_cOld[3]);
+    }
+    if (fSealed) CaneWiiU::BufferExternal(s_vbo, m_atri.Memory(), cvtx * sizeof(VTX));
+    else
+#else
+    constexpr bool fSealed = false;
+#endif
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(cvtx * sizeof(VTX)), nullptr, GL_STREAM_DRAW);
     size_t ivtx = 0;
     auto put = [&](const VTX* pv, size_t c) {
         if (c) glBufferSubData(GL_ARRAY_BUFFER, GLintptr(ivtx * sizeof(VTX)), GLsizeiptr(c * sizeof(VTX)), pv);
         ivtx += c;
     };
+    if (!fSealed)
+    {
     put(m_atri.data(), m_atri.size());
     put(m_aline.data(), m_aline.size());
     for (const QUAD& q : m_aquad) put(q.av.data(), q.av.size());
+    }
 #else
     std::vector<VTX> av = m_atri;
     av.insert(av.end(), m_aline.begin(), m_aline.end());

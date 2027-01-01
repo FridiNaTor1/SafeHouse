@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "bis.h"
 #include "region.h"
 #include "geom.h"
@@ -89,6 +90,9 @@ void CBinaryInputStream::ReadBytesSlow(
         throw std::invalid_argument("CBinaryInputStream::ReadBytes received a null destination");
     }
 
+#ifdef __WIIU__
+    std::fprintf(stderr, "bis: read of %zu bytes past the end (bisk %d, size %zu)\n", cb, int(m_bisk), std::size_t(m_cb));
+#endif
     switch (m_bisk)
     {
         case BISK_File:
@@ -165,7 +169,7 @@ glm::vec3 CBinaryInputStream::ReadVector()
 {
     Trace("vec");
     float a[3];
-    RawRead(a, sizeof(a));
+    RawFloats(a, 3);
     return glm::vec3(a[0], a[1], a[2]);
 }
 
@@ -173,7 +177,7 @@ glm::vec4 CBinaryInputStream::ReadVector4()
 {
     Trace("mat4");
     float a[4];
-    RawRead(a, sizeof(a));
+    RawFloats(a, 4);
     return glm::vec4(a[0], a[1], a[2], a[3]);
 }
 
@@ -182,7 +186,7 @@ glm::mat3 CBinaryInputStream::ReadMatrix()
     // Three consecutive VECTORs (rows of the original's MATRIX3, glm columns).
     Trace("vec4");
     float a[9];
-    RawRead(a, sizeof(a));
+    RawFloats(a, 9);
     glm::mat3 m(1.0f);
     for (int i = 0; i < 3; ++i) m[i] = glm::vec3(a[3 * i], a[3 * i + 1], a[3 * i + 2]);
     return m;
@@ -193,7 +197,7 @@ glm::mat4 CBinaryInputStream::ReadMatrix4()
     // A MATRIX3 then the translation; w column (0, 0, 0, 1).
     Trace("mat");
     float a[12];
-    RawRead(a, sizeof(a));
+    RawFloats(a, 12);
     glm::mat4 m(1.0f);
     for (int i = 0; i < 3; ++i) m[i] = glm::vec4(a[3 * i], a[3 * i + 1], a[3 * i + 2], 0.0f);
     m[3] = glm::vec4(a[9], a[10], a[11], 1.0f);
@@ -210,7 +214,7 @@ void CBinaryInputStream::ReadGeom(GEOM* pgeom)
     for (int i = 0; i < cpos; ++i)
     {
         float a[3];
-        RawRead(a, sizeof(a));
+        RawFloats(a, 3);
         pgeom->apos[i] = glm::vec3(a[0], a[1], a[2]);
     }
     const int csurf = Raw<uint16_t>();

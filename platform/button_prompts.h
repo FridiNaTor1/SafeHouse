@@ -105,7 +105,11 @@ namespace prompt_atlas {
 // kPromptKeyRects. Atlas index == Family; index 0 (Keyboard) is the keyboard
 // and mouse atlas.
 #include "prompt_atlas_rects.inc"
+#ifdef __WIIU__
+static_assert(kPromptAtlasCount == kFamilyCount - 1);   // (the Wii U GamePad: the Wii U's atlas, iconFamily)
+#else
 static_assert(kPromptAtlasCount == kFamilyCount);
+#endif
 static_assert(sizeof(kPromptRects[0]) / sizeof(kPromptRects[0][0]) == kButtonCount);
 } // namespace prompt_atlas
 namespace embedded {
@@ -216,8 +220,17 @@ public:
         gl.pixelStorei(kGlUnpackSkipRows, 0);
         gl.pixelStorei(kGlUnpackSkipPixels, 0);
         bool ok = true;
+#ifdef __WIIU__
+        std::array<unsigned, kFamilyCount> textures = m_textures;
+#else
         std::array<unsigned, kFamilyCount> textures{};
-        for (int atlas = 0; atlas < kFamilyCount && ok; ++atlas) {
+#endif
+        for (int atlas = 0; atlas < prompt_atlas::kPromptAtlasCount && ok; ++atlas) {
+#ifdef __WIIU__
+            // (the Wii U: its own icons, the others when first asked for (texture(), loadWanted()): all 19 atlases would
+            // take ~50 MB of its memory)
+            if (!((m_load >> atlas) & 1u)) continue;
+#endif
             embedded::Image image = embedded::decodePromptAtlas(atlas);
             if (!image.rgba || image.width != prompt_atlas::kPromptAtlasSize[atlas].w ||
                 image.height != prompt_atlas::kPromptAtlasSize[atlas].h) {
@@ -243,8 +256,12 @@ public:
             }
             ok = textures[atlas] != 0;
         }
+#ifdef __WIIU__
+        unsigned devices = m_devices;   // (the later atlases: made already)
+#else
         unsigned devices = 0;
-        if (ok) {
+#endif
+        if (ok && !devices) {
             embedded::Image image = embedded::decodePromptDevices();
             if (image.rgba && image.width == prompt_atlas::kPromptDevicesSize.w &&
                 image.height == prompt_atlas::kPromptDevicesSize.h) {
@@ -274,6 +291,9 @@ public:
         gl.pixelStorei(kGlUnpackRowLength, rowLength);
         gl.pixelStorei(kGlUnpackSkipRows, skipRows);
         gl.pixelStorei(kGlUnpackSkipPixels, skipPixels);
+#ifdef __WIIU__
+        if (!ok && m_devices) ok = true;   // (a later atlas that failed: the ones made before stay)
+#endif
         if (!ok) {
             for (unsigned& texture : textures)
                 if (texture) gl.deleteTextures(1, &texture);
@@ -296,7 +316,7 @@ public:
         };
         bool ok = true;
         std::array<unsigned, kFamilyCount> textures{};
-        for (int atlas = 0; atlas < kFamilyCount && ok; ++atlas) {
+        for (int atlas = 0; atlas < prompt_atlas::kPromptAtlasCount && ok; ++atlas) {
             embedded::Image image = embedded::decodePromptAtlas(atlas);
             ok = image.rgba && image.width == prompt_atlas::kPromptAtlasSize[atlas].w &&
                  image.height == prompt_atlas::kPromptAtlasSize[atlas].h;
@@ -322,6 +342,18 @@ public:
         return true;
     }
     bool uploaded() const { return m_uploaded; }
+#ifdef __WIIU__
+    // The families asked for and not there yet, each tried once (the drawing's thread, once a frame).
+    void loadWanted() {
+        const unsigned load = m_want & ~m_tried;
+        if (!m_uploaded || !load) return;
+        m_tried |= load;
+        m_load = load;
+        m_uploaded = false;
+        upload();
+        m_uploaded = true;
+    }
+#endif
     // Deletes the textures (needs the context they were created in). A later
     // upload() creates them again, e.g. after the GL context was recreated.
     void release() {
@@ -335,12 +367,18 @@ public:
         m_textures = {};
         m_devices = 0;
         m_uploaded = false;
+#ifdef __WIIU__
+        m_tried = m_load = m_want | 1u << static_cast<int>(Family::WiiU);
+#endif
     }
     // 0 when unavailable: callers then draw buttonLabel() text. Keyboard has
     // no button icons and always returns 0 (see keyboardTexture()).
     unsigned texture(Family family) const {
-        const int index = static_cast<int>(family);
+        const int index = static_cast<int>(iconFamily(family));
         if (family == Family::Keyboard || index < 0 || index >= kFamilyCount) return 0;
+#ifdef __WIIU__
+        if (!m_textures[index]) m_want |= 1u << index;   // (loaded before the next picture)
+#endif
         return m_textures[index];
     }
     // Unflipped upload, same convention as the game's font quads:
@@ -349,7 +387,7 @@ public:
     // square. valid == false before upload() and when the family has no icon
     // for the button (PlayStation has no Guide icon).
     IconUV uv(Family family, Button button) const {
-        const int atlas = static_cast<int>(family), index = static_cast<int>(button);
+        const int atlas = static_cast<int>(iconFamily(family)), index = static_cast<int>(button);
         if (!m_uploaded || family == Family::Keyboard || atlas < 0 || atlas >= kFamilyCount || index < 0 ||
             index >= kButtonCount)
             return {};
@@ -393,6 +431,10 @@ public:
 
 private:
     std::array<unsigned, kFamilyCount> m_textures{};
+#ifdef __WIIU__
+    mutable volatile unsigned m_want = 0;
+    unsigned m_tried = 1u << static_cast<int>(Family::WiiU), m_load = 1u << static_cast<int>(Family::WiiU);
+#endif
     unsigned m_devices = 0;
     bool m_uploaded = false;
 };

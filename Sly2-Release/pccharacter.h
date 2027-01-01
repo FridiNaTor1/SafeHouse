@@ -154,6 +154,7 @@ void PcCharOnWorldLoaded(SW* psw);
 void AppendPcCharSceneAlos(std::vector<ALO*>& apalo);
 int NPcCharDrawOverride(const ALO* palo);
 bool FPcCharTakeSceneRebuild();
+bool FPcCharSceneRebuildDue();   // (without taking it)
 
 // The puppet, for pcguard.cpp (the guards' movesets drive it): its kept world, its root object, its animation by oid
 // (played from its start; looped or held), the animation's time, the attack's time left (no ground moves meanwhile).

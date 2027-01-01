@@ -54,9 +54,48 @@ vec4 PosWorld(int i)
     return vec4(q.xyz, 1.0);
 }
 
-void Cull() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 float Cross2D(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
 
+#ifdef CANE_GX2
+// (straight-line code, one choice of position at the end: Cemu's Wii U shader recompiler failed on this program with its
+// early returns and its integer division, and the borders were never drawn; the same result as the branches below)
+void main()
+{
+    int q = int((float(gl_VertexID) + 0.5) * (1.0 / 6.0));   // (exact for any vertex count a draw has)
+    int iedge = edgeBase + q;
+    int icorner = gl_VertexID - q * 6;
+    vec4 A = matWorldToClip * PosWorld(iedge * 4 + 0);
+    vec4 B = matWorldToClip * PosWorld(iedge * 4 + 1);
+    vec4 C = matWorldToClip * PosWorld(iedge * 4 + 2);
+    vec4 D = matWorldToClip * PosWorld(iedge * 4 + 3);
+    float wMin = min(min(A.w, B.w), min(C.w, D.w));
+    vec4 w = max(vec4(A.w, B.w, C.w, D.w), vec4(1e-6));
+    vec2 a = A.xy / w.x, b = B.xy / w.y, c = C.xy / w.z, d = D.xy / w.w;
+    // P_A 160..: facing of the two faces beside the edge in projected space; a silhouette when they differ.
+    vec2 d2 = b - a;
+    float facingA = Cross2D(a - c, d2);
+    float facingB = Cross2D(d - b, d2);
+    // The line is pushed sideways, away from face A (side = sign of facing A), and extended at E1 along the
+    // edge (P_A: +-0.00024 projected units); natively it is a quad one line wide on that side, in pixels.
+    vec2 dirPx = d2 / halfWidthNdc;
+    float len = length(dirPx);
+    vec2 unit = dirPx / max(len, 1e-6);
+    float side = facingA < 0.0 ? -1.0 : 1.0;
+    vec2 perp = vec2(unit.y, -unit.x) * side;
+    // corners: 0 a, 1 a+, 2 b+, 3 a, 4 b+, 5 b   (+ = one line width outward)
+    float fB = (icorner == 2 || icorner == 4 || icorner == 5) ? 1.0 : 0.0;
+    float fOut = (icorner == 1 || icorner == 2 || icorner == 4) ? 1.0 : 0.0;
+    vec4 P = mix(A, B, fB);
+    vec2 off = perp * (2.0 * fOut) + unit * ((2.0 * fB - 1.0) * 0.5);
+    P.xy += off * halfWidthNdc * P.w;
+    // At the edge's own depth, as the original (TEST 0x73001: ZTST GREATER, no offset): the quad lies outside the
+    // silhouette, and any bias toward the camera lets edges hidden behind thin parts (fingers, lips) show through.
+    // Culled: behind the camera, not a silhouette, or a degenerate edge.
+    bool fKeep = wMin > 0.0 && facingA * facingB < 0.0 && len >= 1e-6;
+    gl_Position = fKeep ? P : vec4(2.0, 2.0, 2.0, 1.0);
+}
+#else
+void Cull() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 void main()
 {
     int iedge = edgeBase + gl_VertexID / 6;
@@ -90,3 +129,4 @@ void main()
     // silhouette, and any bias toward the camera lets edges hidden behind thin parts (fingers, lips) show through.
     gl_Position = P;
 }
+#endif

@@ -26,6 +26,7 @@ struct RENDEROPTS;
 // The particle drawing for the frame pass (render.cpp calls it where kind 12 is drawn).
 // (VR, both eyes in one pass on Vulkan: pmatView1 / pposView1 the second eye's; the program's two-view stage draws it)
 // fStencilOff: the stencil test turned off first (glDisable(GL_STENCIL_TEST), or in the draw packets' states).
+void GatherParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera);   // (their vertices now, drawn by the next DrawParticles)
 void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, float aspect, const glm::mat4* pmatView1 = nullptr,
                    const glm::vec3* pposView1 = nullptr, bool fStencilOff = false);
 
@@ -53,6 +54,10 @@ void SetParticleCamera(const glm::vec3& pos, const glm::vec3& dirView, const glm
 struct LO;
 bool EmitLoParticlesAt(LO* plo, int c, const glm::vec3* apos, const glm::vec3* avel, const float* at0, const float* at1);
 float GEmitterLo(LO* plo, bool fEmitb, int off);
+// A field of an emitter's / explosion's record (EOPID with a getter, grf 0x2000) a script sets at run time; nothing for
+// another object.
+struct OPTVAL;
+void SetEmitterOption(LO* plo, int eopid, const OPTVAL& v);
 // Prints the emitters (oid, position, kinds, shader) for finding them.
 void DumpEmitters();
 

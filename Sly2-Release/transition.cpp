@@ -15,6 +15,7 @@ void ResetTriggers();
 #include "physworld.h"
 
 #include "screenrt.h"
+#include "../platform/load_tick.h"
 #include "hudwidget.h"
 
 #include "actor.h"
@@ -55,6 +56,11 @@ void ResetTriggers();
 #include <cstdlib>
 #include <algorithm>
 #include <cstring>
+#ifdef __WIIU__
+#include <chrono>
+#include <future>
+namespace CaneWiiU { void NextThreadOnCore(int core); }
+#endif
 
 TRANSITION g_transition;
 int g_cTransitionLoads = 0;
@@ -103,6 +109,22 @@ bool FSpriteAnimPlaying(LO* plo)
     return FScreenObjBusy(plo, 0x314);
 }
 
+#ifdef __WIIU__
+}
+void AdvanceScreenObj(LO* plo, float dt);   // (screenrt.cpp)
+namespace
+{
+// The uncovering from a little way in: the picture that stands while a world loads, and the first after it.
+void SkipWipeStart(LO* plo)
+{
+    SPRITESET* p = dynamic_cast<SPRITESET*>(plo);
+    if (!p) return;
+    constexpr float kIn = 0.1f;
+    AdvanceScreenObj(plo, 0.0f);
+    AdvanceScreenObj(plo, kIn);
+    p->tAnimEnd -= kIn;
+}
+#endif
 // orig 0x22B090: the wipe's state change
 void SetWipeState(WIPES wipes)
 {
@@ -119,8 +141,19 @@ void SetWipeState(WIPES wipes)
         if (t.ploWipe) HideScreenObj(t.ploWipe);   // vt slot 50: the wipe's end
         break;
     case WIPES_Out: PlaySpriteAnim(t.ploWipe, 0x311); break;
-    case WIPES_In: PlaySpriteAnim(t.ploWipe, 0x30F); break;
+    case WIPES_In:
+        PlaySpriteAnim(t.ploWipe, 0x30F);
+#ifdef __WIIU__
+        SkipWipeStart(t.ploWipe);
+#endif
+        break;
     case WIPES_Loading:
+#ifdef __WIIU__
+        // (the load takes seconds here and the last picture stands meanwhile: the old world without a wipe, as its sprite
+        // has ended. Instead the picture the uncovering goes on from)
+        PlaySpriteAnim(t.ploWipe, 0x30F);
+        SkipWipeStart(t.ploWipe);
+#endif
         SetPending(t.reqWipe);
         t.fWipeReq = false;
         t.reqWipe = TRANSREQ{};
@@ -280,6 +313,45 @@ void TriggerWarp(LO* pwarp)
     BroadcastTaskEvent(g_psw, 0x1A, pwarp);
 }
 
+#ifdef __WIIU__
+// The next world's file read on a thread of its own while the wipe closes over the old one (about a second from the SD
+// card), and the boot world's kept from its records' read to its load. Where the 48 MB are not free, or the read
+// failed: the load reads it itself, as before.
+static struct PREREAD
+{
+    FK fk{};
+    std::future<std::vector<uint8_t>> fut;
+    std::vector<uint8_t> ab;
+} s_preread;
+
+static void StartPreread(const FK& fk)
+{
+    static const bool s_fOff = std::getenv("SLY2N_NOPREREAD") != nullptr;
+    if (s_fOff || !fk.cb || s_preread.fut.valid()) return;
+    void* const pv = std::malloc(48u << 20);
+    std::free(pv);
+    if (!pv) return (void)std::printf("world file: not read ahead (too little memory free)\n");
+    s_preread.fk = fk;
+    std::vector<uint8_t>().swap(s_preread.ab);
+    CaneWiiU::NextThreadOnCore(0);
+    s_preread.fut = std::async(std::launch::async, [fk]() -> std::vector<uint8_t> {
+        try { return g_disc.ReadWorld(fk); }
+        catch (const std::exception&) { return {}; }   // (the load reads it again and says what is wrong)
+    });
+}
+
+void KeepWorldFile(const FK& fk, const std::vector<uint8_t>& ab) { s_preread.fk = fk; s_preread.ab = ab; }
+
+std::vector<uint8_t> TakeWorldFile(const FK& fk)
+{
+    if (s_preread.fut.valid()) s_preread.ab = s_preread.fut.get();
+    std::vector<uint8_t> ab = std::move(s_preread.ab);
+    std::vector<uint8_t>().swap(s_preread.ab);
+    if (s_preread.fk.isector != fk.isector || s_preread.fk.cb != fk.cb) ab = {};
+    return ab;
+}
+#endif
+
 // orig 0x0022B490
 void RequestTransition(SW* psw, const uint8_t* pchk, OID oidPoint, OID oidKey, int flags, OID oidWipe)
 {
@@ -309,6 +381,9 @@ void RequestTransition(SW* psw, const uint8_t* pchk, OID oidPoint, OID oidKey, i
     t.fWipeReq = true;
     t.reqWipe = req;
     t.oidWipe = oidWipe;
+#ifdef __WIIU__
+    StartPreread(FkFromRecord(req.abChk));
+#endif
     SetWipeState(WIPES_Out);
 }
 
@@ -412,6 +487,7 @@ void UnloadWorld(std::unique_ptr<SW>& psw, bool fEndTasks)
     ResetTriggers();  // (trigger.cpp)
     ClearDeferredSpliceEvents();
     ResetPos(psw.get());
+    LOADTICK("old world: ended");
     ResetScpts();
     ResetLoListeners();
     ResetSpawners();
@@ -419,6 +495,7 @@ void UnloadWorld(std::unique_ptr<SW>& psw, bool fEndTasks)
     StopJoyRumble();   // (0x20E068: SetRumbleRums(0x2E0CCC, Stop))
     g_transition.ploPlayer = nullptr;  // (the old world's player: freed with it; 0x1C4840 reads it while the new world loads)
     psw.reset();
+    LOADTICK("old world: deleted");
 }
 
 // orig 0x0020E890
@@ -469,7 +546,19 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
         }
     }
     OnReplayWorldLoaded(iwrec, req.flags);   // (QoL Replay Jobs: the front end / the title end a replay)
+    LOADTICK("world: the rest");
+#ifdef __WIIU__
+    {
+        // (on a thread of its own, for the pictures meanwhile: it reads the SD card)
+        CaneWiiU::NextThreadOnCore(0);
+        auto fut = std::async(std::launch::async, LoadSoundBank);
+        while (fut.wait_for(std::chrono::milliseconds(4)) != std::future_status::ready) LOADTICK("sound bank");
+        fut.get();
+    }
+    LOADTICK("sound bank");
+#else
     LoadSoundBank();  // orig 0x1FD5E8 (the end of 0x13DA18)
+#endif
     if (!psw->awrec.empty())
     {
         s_awrec = psw->awrec;
@@ -493,6 +582,7 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
     BroadcastTaskEvent(psw.get(), 3, nullptr);
     // orig 0x20E740 (with the broadcast 4: a queued task changes the request's point)
     OnPcWorldLoaded(psw.get());    // (PC addition, debug menu only: the guests' copies made before the start, pcloader.h)
+    LOADTICK("camera, records");
     StartSw(psw.get(), true, [](SW* psw) {
         // orig: 0x001400B8 starts with 0x00203A38, then initializes the
         // player's parts/counters before the world's deferred start calls.
@@ -500,6 +590,7 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
         InitWorldActors(psw);
         InitWorldGang(psw);
     });
+    LOADTICK("start: event 4");
     OnPcWorldStarted(psw.get());   // (PC addition, debug menu only: pcloader.h)
     if (dtTimerResume > 0.0f) StartHudTimer(dtTimerResume, psw.get());  // 0x1618F8 after 0x20E740
     if (psw->tasks.oidPointNext != -1) req.oidPoint = psw->tasks.oidPointNext;
@@ -689,8 +780,10 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
         std::fprintf(stderr, "world start: current player %d (cid 0x%X), %d registered\n", t.ploPlayer ? t.ploPlayer->oid : -1,
                      t.ploPlayer ? (int)t.ploPlayer->Cid() : 0, CpoRegistered());
     // the camera: updated now and cut (0x14D478 / 0x14D8C0), then the broadcast 5 (the tasks from the save)
+    LOADTICK("checkpoint, player");
     CmOnWorldStart();
     BroadcastTaskEvent(psw.get(), 5, nullptr);
+    LOADTICK("event 5");
     t.oidTaskQueued = -1;
     // orig 0x22B420: the wipe uncovers the new world
     if (t.wipes == WIPES_Loading || t.oidWipe != -1)

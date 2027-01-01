@@ -19,7 +19,6 @@ void ResetTriggers();
 #include "physworld.h"
 
 #include "screenrt.h"
-#include "rtgt.h"
 #include "screen3.h"
 #include "frontend.h"
 #include "epmenu3.h"
@@ -547,7 +546,6 @@ void UnloadWorld(std::unique_ptr<SW>& psw, bool fEndTasks)
     g_grfjoyLock = 0;  // (0x20E068: the pad's lock bits cleared with the old world, without 0x1870D0)
     StopJoyRumble();   // (0x20E068: SetRumbleRums(0x2E0CCC, Stop))
     g_transition.ploPlayer = nullptr;  // (the old world's player: freed with it; 0x1C4840 reads it while the new world loads)
-    ResetRtgtOwners();
     psw.reset();
 }
 

@@ -25,6 +25,7 @@
 //   (framebuffer 0) is an offscreen image, copied flipped into it.
 #include "gl_vulkan.h"
 #include "vk_loader.h"
+#include "vk_compat.h"
 #include "vk_shaders.h"
 #include "../switch/sly1/deko/texture_decode.h"   // (CaneDeko::DecodeBc: BC1 / BC3 blocks to RGBA8)
 
@@ -114,7 +115,7 @@ void (*g_onFatal)(const char* why) = nullptr;   // (Options::onFatal)
 }
 // (tests: SLY2N_VKFAIL=<stage>[,<stage>...] makes a stage fail as a driver would: feature (no device has a required
 // feature), oldloader / olddriver (a loader / driver older than Vulkan 1.1), device (vkCreateDevice), swapchain, program (no program compiled for Vulkan), pipeline (the first pipeline
-// creation), postpipeline (only a new optional post pipeline), devicelost (the first submission))
+// creation), postpipeline (only a new optional post pipeline), computefill (FillCache's pipeline), devicelost (the first submission))
 bool FForcedFailure(const char* stage)
 {
     static const std::string s_list = [] {
@@ -150,13 +151,16 @@ struct Features
     VkExtent2D fdmTexel{32, 32};   // (GL_SRC1_* factors: Sly 2's glob CANE_BLEND1 on Android)
     bool geometry = false, wideLines = false, anisotropy = false, mdi = false, firstInstance = false, nonUniform = false;
     bool fillModeNonSolid = false;
-    bool vertexStores = false;   // (Sly 1's glob.vert writes its cached lighting from the vertex stage)
+    bool vertexStores = false;   // (Sly 1's glob.vert writes its cached lighting from the vertex stage; without the
+                                 // feature its CANE_CACHEREAD or CANE_NOVTXSTORE variant: CreateProgram)
+    bool computeFill = false;    // (a compute stage can write it then: FillCache)
     bool largePoints = false;    // (Sly 1's TV flecks: gl_PointSize above 1)
     bool bc = false;             // (textureCompressionBC: BC1-3 images sampled as they are; SetNativeBlockCompression)
     bool provokingLast = false;
     bool eds3 = false;
     bool float16 = false;           // (shaderFloat16: the SLY2N_VKFP16 experiment)
     bool demote = false;            // (VK_EXT_extended_dynamic_state3: blend and colour mask dynamic, fewer pipelines)   // (VK_EXT_provoking_vertex: GL's flat outputs come from a primitive's last vertex)
+    bool plainSmallTargets = false; // small sampled colour targets are made so that the driver keeps them uncompressed (SmallTargets)
     bool pushDescriptors = true;    // (VK_KHR_push_descriptor: the storage buffers pushed; else per-frame descriptor sets)
     uint32_t pushBytes = 256;       // the push-constant bytes used (a program with a larger block reads it from set 2)
     bool classicFetch = false;      // (no local read: the in-place read in a render pass object's subpass, the colour also its
@@ -169,6 +173,12 @@ struct Features
 #if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     VkImageFormatProperties postFloat{};
 #endif
+    uint32_t compat = 0;         // (cane::vk::compat: what vk_compat.h replaces; 0 on a device with everything)
+    bool hostQueryReset = true;  // (without: no GPU timings)
+    bool storeNone = false, renderPass2 = true;   // (for the replaced dynamic rendering)
+    // (no descriptor indexing) 0: the one set with every texture; else each draw's textures in a set of this many
+    // samplers, 2D images and arrays (BindTextureSet): sampler k of a program reads place k
+    uint32_t textureSet = 0;
     bool memoryBudget = false;
     VkSampleCountFlags samples = VK_SAMPLE_COUNT_1_BIT;
 } g_feat;
@@ -432,6 +442,9 @@ struct Buffer
     bool keepShadow = false;
     bool persistentMap = false;    // glBufferStorage with GL_MAP_PERSISTENT_BIT (Options::persistentMaps): mapped for its life
     uint32_t version = 1;
+    // (FillCache) the render pass instances that last read it and whose draws' vertices fillLo .. fillHi - 1 were filled
+    uint64_t readInstance = 0, fillInstance = 0;
+    uint32_t fillLo = 0, fillHi = 0;
 };
 struct Attrib
 {
@@ -582,6 +595,7 @@ struct Bound
 {
     bool targetDirty = true, viewportDirty = true, rasterDirty = true, depthDirty = true, stencilDirty = true;
     bool blendConstDirty = true, lineDirty = true, pipelineDirty = true, blendDirty = true;
+    bool blendEquationSet = false;   // (eds3: the command buffer has an equation; a draw needs one even with blending off)
     // the target
     bool hasColor = false, hasDepth = false;
     uint32_t width = 0, height = 0, samples = 1;
@@ -609,6 +623,7 @@ struct Bound
     uint64_t genericVersion = 0;   // (g_genericVersion when bound)
     GLuint storageProgram = ~0u;
     bool storageMv = false;
+    VkDescriptorSet textures = VK_NULL_HANDLE;   // (g_feat.textureSet)
     uint64_t storageEpoch = 0, storageAddrEpoch = 0;
     const VertexArray* vertexVao = nullptr;
     uint32_t vertexVaoVersion = 0;
@@ -709,6 +724,7 @@ struct Frame
     std::vector<VkDescriptorPool> setPools;
     size_t setPoolIndex = 0;
     std::vector<std::tuple<VkBuffer, uint32_t, VkDescriptorSet>> uniformSets;
+    std::map<std::vector<uint32_t>, VkDescriptorSet> textureSets;   // (g_feat.textureSet: by their images' and samplers' slots)
     // (SLY2N_VKGPUTIME) the render-pass instances timed in this frame: their sizes and attachments
     uint32_t passTimed = 0;
     std::vector<std::array<uint32_t, 3>> passInfo;
@@ -1137,6 +1153,23 @@ VkCommandBuffer AllocCommandBuffer(Frame& f)
 
 struct Upload { VkBuffer buffer; VkDeviceSize offset; uint8_t* cpu; };
 void DrainRing();
+// SLY2N_VKRING=<KB>: a small ring for tests (it is then drained all the time; the counts are printed at the end).
+struct RingSize
+{
+    VkDeviceSize chunk = kRingChunkSize, budget = kRingBudget;
+    bool test = false;
+    RingSize()
+    {
+        const char* e = std::getenv("SLY2N_VKRING");
+        const unsigned long kb = e ? std::strtoul(e, nullptr, 10) : 0;
+        if (kb < 64 || kb > (128u << 10)) return;
+        test = true;
+        budget = VkDeviceSize(kb) << 10;
+        chunk = std::min(chunk, budget);
+    }
+};
+const RingSize g_ringSize;
+uint64_t g_ringDrains = 0, g_ringDrawDrains = 0;   // (all; those a draw asked for before it began)
 // Transient memory of this frame (reused once the frame has retired).
 Upload Ring(VkDeviceSize size, VkDeviceSize alignment = 256)
 {
@@ -1162,13 +1195,13 @@ Upload Ring(VkDeviceSize size, VkDeviceSize alignment = 256)
     };
     if (const Upload u = findSpace(); u.cpu) return u;
     // A world load can fill the ring with texture uploads. At the budget, submit and wait before reusing it.
-    if (f.ring.size() * kRingChunkSize >= kRingBudget)
+    if (f.ring.size() * g_ringSize.chunk >= g_ringSize.budget)
     {
         DrainRing();
         if (const Upload u = findSpace(); u.cpu) return u;
     }
     RingChunk c;
-    c.alloc = AllocBuffer(std::max(kRingChunkSize, Align(size, 4096)), 256);
+    c.alloc = AllocBuffer(std::max(g_ringSize.chunk, Align(size, 4096)), 256);
     c.cursor = size;
     f.ring.push_back(c);
     f.ringIndex = f.ring.size() - 1;
@@ -1177,15 +1210,19 @@ Upload Ring(VkDeviceSize size, VkDeviceSize alignment = 256)
 
 // ------------------------------------------------------------------------------------------------ barriers
 struct LayoutScope { VkPipelineStageFlags2 stage; VkAccessFlags2 access; };
-constexpr VkPipelineStageFlags2 kShaderStages = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT |
-                                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+// (the geometry stage may be named only on a device that has it enabled)
+VkPipelineStageFlags2 ShaderStages()
+{
+    return VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+           (g_feat.geometry ? VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT : VkPipelineStageFlags2(0));
+}
 LayoutScope ScopeOf(VkImageLayout layout)
 {
     switch (layout)
     {
     case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL: return {VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT};
     case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL: return {VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT};
-    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: return {kShaderStages, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
+    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: return {ShaderStages(), VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
     case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
         return {VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
     case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
@@ -1262,6 +1299,9 @@ std::vector<VkSampler> g_vkSamplers;
 struct SamplerKeyHash { size_t operator()(uint64_t k) const { return size_t(k ^ (k >> 29)); } };
 std::unordered_map<uint64_t, int, SamplerKeyHash> g_samplerSlots;
 
+// (g_feat.textureSet: no set with every texture to write into; what each slot is, for the draws' own sets)
+std::vector<VkImageView> g_slotViews2D, g_slotViewsArray;
+
 uint64_t SamplerKey(const SamplerParams& p)
 {
     auto filter = [](GLenum f) -> uint64_t {
@@ -1310,6 +1350,11 @@ int SamplerSlot(const SamplerParams& p)
     VkSampler sampler;
     VKCHECK(vkCreateSampler(g_device, &ci, nullptr, &sampler));
     g_vkSamplers.push_back(sampler);
+    if (g_feat.textureSet)
+    {
+        g_samplerSlots.emplace(key, slot);
+        return slot;
+    }
     VkDescriptorImageInfo ii{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstSet = g_textureSet;
@@ -1335,6 +1380,14 @@ void WriteImageDescriptor(Image& im)
             if (next >= (im.array ? kMaxArrays : kMaxImages)) Fatal("texture descriptor capacity exceeded");
             im.slot = int(next++);
         }
+    }
+    if (g_feat.textureSet)
+    {
+        auto& views = im.array ? g_slotViewsArray : g_slotViews2D;
+        if (views.size() <= size_t(im.slot)) views.resize(size_t(im.slot) + 1);
+        if (views[size_t(im.slot)] != im.view) Cur().textureSets.clear();   // (a slot with a new view: its sets made again)
+        views[size_t(im.slot)] = im.view;
+        return;
     }
     VkDescriptorImageInfo ii{VK_NULL_HANDLE, im.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
@@ -1410,6 +1463,9 @@ std::unique_ptr<Image> MakeImage(uint32_t width, uint32_t height, uint32_t layer
     im->inputAttachment = !sampledOnly && (g_feat.localRead || g_feat.classicFetch) && !im->depth && !block && samples <= 1 && im->renderSamples <= 1;
     if (im->inputAttachment) ci.usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
     ci.usage |= extraUsage;
+    if (g_feat.plainSmallTargets && fClear && sampled && (ci.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) && format == VK_FORMAT_R8G8B8A8_UNORM &&
+        samples == 1 && !im->renderSamples && width <= 960 && height <= 540)
+        ci.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
     im->usage = ci.usage;
     ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VKCHECK(vkCreateImage(g_device, &ci, nullptr, &im->image));
@@ -1662,7 +1718,10 @@ void ExecuteXfers(VkCommandBuffer cmd, XferList& list)
             }
             else
             {
-                const VkClearColorValue v{};
+                // (diagnosis: SLY2N_VKPOISON=1 fills new images with magenta: whatever is read before it is drawn shows)
+                static const bool s_fPoison = std::getenv("SLY2N_VKPOISON") && std::atoi(std::getenv("SLY2N_VKPOISON")) != 0;
+                VkClearColorValue v{};
+                if (s_fPoison) v.float32[0] = v.float32[2] = v.float32[3] = 1.0f;
                 const VkImageSubresourceRange r{VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
                 vkCmdClearColorImage(cmd, op.image->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &r);
             }
@@ -1923,6 +1982,47 @@ VkFramebuffer ClassicFramebuffer(const ClassicFbKey& k)
 }  // the instance's colour attachment is in VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR
 struct PendingClear { bool color = false, depth = false, stencil = false; VkClearValue colorValue{}, depthValue{}; } g_pendingClear;
 
+// (FillCache: see there) the compute stage that writes a buffer the vertex stage only reads, and the fills of one render
+// pass instance. The commands are recorded on the game's thread and replayed later, so the fills go into a list whose place
+// is before the instance's begin while the instance's draws are still being recorded.
+struct FillStage
+{
+    const Shaders::Program* info = nullptr;
+    VkShaderModule module = VK_NULL_HANDLE;
+    VkDescriptorSetLayout set = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+} g_fill;
+struct Fill { VkDescriptorSet set; uint32_t groups; const Fill* next; };
+struct FillList { const Fill* first; Fill* last; };
+FillList* g_fillList = nullptr;    // the open instance's (nullptr: none, or not recorded for later)
+uint64_t g_instanceSerial = 1;     // the render pass instances begun
+void RunFills(VkCommandBuffer cmd, const FillStage& stage, const Fill* fill)
+{
+    if (!fill) return;
+    VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    di.memoryBarrierCount = 1;
+    di.pMemoryBarriers = &mb;
+    // (the draws and fills before this have read and written the buffers)
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    cane::vk::vkCmdPipelineBarrier2(cmd, &di);
+    cane::vk::vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, stage.pipeline);
+    for (; fill; fill = fill->next)
+    {
+        cane::vk::vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, stage.layout, 0, 1, &fill->set, 0, nullptr);
+        cane::vk::vkCmdDispatch(cmd, fill->groups, 1, 1);
+    }
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+    cane::vk::vkCmdPipelineBarrier2(cmd, &di);
+}
+
 void TimePassBegin();
 void TimePassEnd(uint32_t kind, uint32_t width, uint32_t height);
 void BeginRenderingNow()
@@ -2018,6 +2118,14 @@ void BeginRenderingNow()
     if (g_target.color) ++g_target.color->writes;
     if (g_target.depth) ++g_target.depth->writes;
     TimePassBegin();
+    ++g_instanceSerial;
+    if (g_fill.pipeline && g_threaded)
+    {
+        Stream& stream = S(cmd);
+        g_fillList = static_cast<FillList*>(stream.Alloc(sizeof(FillList)));
+        *g_fillList = FillList{};
+        stream.Rec([list = g_fillList, stage = g_fill](VkCommandBuffer c) { RunFills(c, stage, list->first); });
+    }
     g_instanceClassic = classic;
     if (classic)
     {
@@ -2075,10 +2183,11 @@ void EnsureRendering()
 {
     if (g_pendingBegin) BeginRenderingNow();
 }
+bool g_storeAlways = false;        // (StoreAlways) every instance stores its attachments
 void StoreNoneUnwritten()
 {
     static const bool s_fOff = std::getenv("SLY2N_VKSTORENONE") && std::atoi(std::getenv("SLY2N_VKSTORENONE")) == 0;
-    if (s_fOff) return;
+    if (s_fOff || g_storeAlways) return;
     const bool color = !g_instWroteColor && g_target.color && !g_target.color->external;
     const bool depth = !g_instWroteDepth && g_target.depth;
     if (!color && !depth) return;
@@ -2101,11 +2210,23 @@ void StoreNoneUnwritten()
         if (changed) g_recClassic->renderPass = ClassicRenderPass(ck);
     }
 }
+// (glMemoryBarrier's storage bit) the vertex stage's storage writes so far made visible to the draws after the instance
+// that wrote them: recorded where the instance ends, as a render pass instance allows no such barrier inside it.
+bool g_storeBarrier = false;
+void FlushStoreBarrier()
+{
+    if (!g_storeBarrier) return;
+    g_storeBarrier = false;
+    Barriers bar;
+    bar.Memory(VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+               VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    bar.Flush(g_main);
+}
 // The instance ends (a transfer, a read-back, another target, the submission); the next draw on the target resumes it.
 void EndRendering()
 {
     if (g_pendingBegin && (g_pendingClear.color || g_pendingClear.depth || g_pendingClear.stencil)) BeginRenderingNow();
-    if (!g_inRendering) return;
+    if (!g_inRendering) return FlushStoreBarrier();
     StoreNoneUnwritten();
     g_endedDepth = nullptr;
     if (g_target.depth && (g_recDepth || (g_instanceClassic && g_recClassic)))
@@ -2122,8 +2243,10 @@ void EndRendering()
         g_instanceClassic = false;
     }
     else vkCmdEndRendering(g_main);
+    FlushStoreBarrier();
     TimePassEnd(0, 0, 0);
     g_inRendering = false;
+    g_fillList = nullptr;
     g_recColor = g_recDepth = g_recStencil = nullptr;
     g_recClassic = nullptr;
     g_invalidatedColor = g_invalidatedDepth = false;
@@ -2146,6 +2269,7 @@ void Submit(VkSemaphore wait = VK_NULL_HANDLE, VkSemaphore signal = VK_NULL_HAND
 // stream buffers still in the ring move to persistent storage (they may be drawn later in the frame).
 void DrainRing()
 {
+    ++g_ringDrains;
     Frame& f = Cur();
     for (GLuint name : f.streamBuffers)
     {
@@ -2330,6 +2454,7 @@ void RetireFrame(Frame& f)
     for (VkDescriptorPool pool : f.setPools) vkResetDescriptorPool(g_device, pool, 0);
     f.setPoolIndex = 0;
     f.uniformSets.clear();
+    f.textureSets.clear();
 #if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     for (VkPipeline pipeline : f.retiredPostPipelines) vkDestroyPipeline(g_device, pipeline, nullptr);
     f.retiredPostPipelines.clear();
@@ -2360,7 +2485,7 @@ void BeginSegment()
     else g_main = AllocCommandBuffer(Cur());
     g_pre = VK_NULL_HANDLE;
     InvalidateBound();
-    vkCmdBindDescriptorSets(g_main, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelineLayout, 0, 1, &g_textureSet, 0, nullptr);
+    if (!g_feat.textureSet) vkCmdBindDescriptorSets(g_main, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelineLayout, 0, 1, &g_textureSet, 0, nullptr);
     g_inRendering = false;
     g_pendingBegin = false;
     g_target = Target{};
@@ -3574,12 +3699,17 @@ void APIENTRY ClearDepth(GLdouble d) { s.clearDepth = float(std::clamp(d, 0.0, 1
 void APIENTRY ClearDepthf(GLfloat d) { ClearDepth(d); }
 void APIENTRY ClearStencil(GLint v) { s.clearStencil = v; }
 // (Vulkan's depth range is [0, 1] and the framebuffers' rows are GL's: the game's glClipControl(GL_LOWER_LEFT,
-// GL_ZERO_TO_ONE) is how this layer works anyway)
+// GL_ZERO_TO_ONE) is how this layer works anyway; Sly 1 never calls it, its vertex programs are built with the
+// conversion from OpenGL's -w..w: cmake/vulkan_shaders.py gl_clip_range)
 void APIENTRY ClipControl(GLenum, GLenum) {}
 #ifdef MemoryBarrier
 #undef MemoryBarrier   // (winnt.h's macro on ARM64 Windows)
 #endif
-void APIENTRY MemoryBarrier(GLbitfield) {}
+void APIENTRY MemoryBarrier(GLbitfield bits)
+{
+    // (Sly 1's cached lighting, written and read by the vertex stage: FlushStoreBarrier)
+    if ((bits & GL_SHADER_STORAGE_BARRIER_BIT) && g_feat.vertexStores) g_storeBarrier = true;
+}
 void APIENTRY Flush() { if (g_recording) Submit(); }
 
 // ------------------------------------------------------------------------------------------------ state application
@@ -3769,8 +3899,9 @@ void ApplyDynamic()
     {
         const VkBool32 enable = s.blend ? VK_TRUE : VK_FALSE;
         vkCmdSetColorBlendEnableEXT(cmd, 0, 1, &enable);
-        if (s.blend)
+        if (s.blend || !b.blendEquationSet)
         {
+            b.blendEquationSet = true;
             const VkColorBlendEquationEXT eq{Factor(s.blendSrc), Factor(s.blendDst), BlendOpOf(s.blendEq), Factor(s.blendSrcAlpha),
                                              Factor(s.blendDstAlpha), BlendOpOf(s.blendEqAlpha)};
             vkCmdSetColorBlendEquationEXT(cmd, 0, 1, &eq);
@@ -4443,11 +4574,13 @@ VkDescriptorSet FrameSet(VkDescriptorSetLayout layout)
     {
         if (f.setPoolIndex == f.setPools.size())
         {
-            const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kSetPoolSize * kMaxBindings},
-                                                   {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, kSetPoolSize}};
+            const VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kSetPoolSize * kMaxBindings},
+                                                   {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, kSetPoolSize},
+                                                   {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kSetPoolSize * 2 * g_feat.textureSet},
+                                                   {VK_DESCRIPTOR_TYPE_SAMPLER, kSetPoolSize * g_feat.textureSet}};
             VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
             pi.maxSets = kSetPoolSize;
-            pi.poolSizeCount = 2;
+            pi.poolSizeCount = g_feat.textureSet ? 4 : 2;
             pi.pPoolSizes = sizes;
             VkDescriptorPool pool;
             VKCHECK(vkCreateDescriptorPool(g_device, &pi, nullptr, &pool));
@@ -4479,14 +4612,70 @@ VkDescriptorSet UniformSet(VkBuffer buffer, uint32_t bytes)
     return set;
 }
 
+// (g_feat.textureSet) a set with these images and samplers (place k: a 2D image's or an array's slot, a sampler's slot),
+// one a frame for each combination; the places left over hold the black textures, as every one of a set must be valid.
+struct SetPlace { uint32_t image = 0, sampler = 0; bool array = false; };
+VkDescriptorSet TextureSet(const SetPlace* places, uint32_t count)
+{
+    Frame& f = Cur();
+    static std::vector<uint32_t> key;
+    key.clear();
+    for (uint32_t k = 0; k < count; ++k) key.push_back(places[k].image << 1 | (places[k].array ? 1u : 0u)), key.push_back(places[k].sampler);
+    if (const auto it = f.textureSets.find(key); it != f.textureSets.end()) return it->second;
+    const Texture *black = g_textures.Get(g_blackTexture), *blackArray = g_textures.Get(g_blackArray);
+    const uint32_t n = g_feat.textureSet;
+    std::array<std::array<VkDescriptorImageInfo, kMaxUnits>, 3> infos{};
+    for (uint32_t k = 0; k < n; ++k)
+    {
+        const SetPlace at = k < count ? places[k] : SetPlace{};
+        const bool is2D = k < count && !at.array, isArray = k < count && at.array;
+        infos[0][k] = {VK_NULL_HANDLE, is2D ? g_slotViews2D[at.image] : black->image->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        infos[1][k] = {g_vkSamplers[at.sampler], VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+        infos[2][k] = {VK_NULL_HANDLE, isArray ? g_slotViewsArray[at.image] : blackArray->image->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    }
+    const VkDescriptorSet set = FrameSet(g_setLayoutTextures);
+    std::array<VkWriteDescriptorSet, 3> w{};
+    for (uint32_t i = 0; i < 3; ++i)
+    {
+        w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w[i].dstSet = set;
+        w[i].dstBinding = i;
+        w[i].descriptorCount = n;
+        w[i].descriptorType = i == 1 ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        w[i].pImageInfo = infos[i].data();
+    }
+    vkUpdateDescriptorSets(g_device, 3, w.data(), 0, nullptr);
+    f.textureSets.emplace(key, set);
+    return set;
+}
+
+// What a storage binding holds, for a command recorded now (nothing bound: zeros).
+VkDescriptorBufferInfo StorageInfo(const Range& r)
+{
+    Buffer* buf = g_buffers.Get(r.buffer);
+    if (!buf || !buf->size || !buf->vk || r.offset >= buf->size) return {g_nullStorage.Buffer(), g_nullStorage.offset, 256};
+    Use(*buf);
+    const uint32_t sz = r.whole || !r.size ? buf->size - r.offset : std::min(r.size, buf->size - r.offset);
+    return {buf->vk, buf->offset + r.offset, std::max<VkDeviceSize>(sz, 4)};
+}
 void ApplyResources(Program& p)
 {
     VkCommandBuffer cmd = g_main;
     const bool fProgram = b.program != s.program;
+    std::array<SetPlace, kMaxUnits> places;
     for (unsigned k = 0; k < p.samplerCount; ++k)
     {
         const auto [image, sampler] = TextureSlots(p.samplerUnit[k], p.samplerArray[k]);
         uint32_t pair[2] = {image, sampler};
+        if (g_feat.textureSet)
+        {
+            // (a unit that still holds the texture being drawn into: every image of a set must be readable, so the black one)
+            const Texture* t = g_textures.Get(s.units[p.samplerUnit[k]][p.samplerArray[k] ? 1 : 0]);
+            const bool target = t && t->image && (t->image.get() == g_target.color || t->image.get() == g_target.depth) && uint32_t(t->image->slot) == image;
+            places[k] = {target ? uint32_t(g_textures.Get(p.samplerArray[k] ? g_blackArray : g_blackTexture)->image->slot) : image, sampler,
+                         p.samplerArray[k] != 0};
+            pair[0] = pair[1] = k;
+        }
         const uint32_t offset = p.samplerOffset[k];
         uint8_t* at = p.constants.data() + offset;
         if (std::memcmp(at, pair, 8) != 0)
@@ -4496,6 +4685,12 @@ void ApplyResources(Program& p)
             p.dirtyHi = std::max(p.dirtyHi, offset + 8);
         }
     }
+    if (g_feat.textureSet && p.samplerCount)
+        if (const VkDescriptorSet set = TextureSet(places.data(), p.samplerCount); set != b.textures)
+        {
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelineLayout, 0, 1, &set, 0, nullptr);
+            b.textures = set;
+        }
     // (the push constants outlive pipeline binds: only the bytes that differ from what the command buffer holds are
     // pushed, whichever program pushed them; the glob variants share one layout)
     const uint32_t size = p.info->pushSize;
@@ -4554,16 +4749,8 @@ void ApplyResources(Program& p)
         {
             const unsigned slot = unsigned(std::countr_zero(mask));
             mask &= mask - 1;
-            const Range& r = s.storage[slot];
-            Buffer* buf = g_buffers.Get(r.buffer);
             VkDescriptorBufferInfo& info = infos[n];
-            info = {g_nullStorage.Buffer(), g_nullStorage.offset, 256};
-            if (buf && buf->size && buf->vk && r.offset < buf->size)
-            {
-                Use(*buf);
-                uint32_t sz = r.whole || !r.size ? buf->size - r.offset : std::min(r.size, buf->size - r.offset);
-                info = {buf->vk, buf->offset + r.offset, std::max<VkDeviceSize>(sz, 4)};
-            }
+            info = StorageInfo(s.storage[slot]);
             VkWriteDescriptorSet& w = writes[n++];
             w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w.dstBinding = slot;
@@ -4658,9 +4845,29 @@ void ApplyFetch()
     vkCmdPipelineBarrier2(cmd, &di);
 }
 
+// A draw takes ring memory itself (its uniform block, the generic attributes), after its pipeline is bound. Draining the
+// ring there would submit the commands so far, and the draw would follow in a command buffer without a pipeline, a
+// render pass or its other bindings (a crash in the driver). So a full ring is drained before the draw begins.
+void ReserveDrawRing()
+{
+    const Frame& f = Cur();
+    if (f.ring.size() * g_ringSize.chunk < g_ringSize.budget) return;
+    const VkDeviceSize need = Align(kUniformBlockBytes, 16) + 512;
+    size_t index = f.ringIndex;
+    for (size_t i = 0; i < f.ring.size(); ++i)
+    {
+        const RingChunk& c = f.ring[index];
+        if (Align(c.cursor, std::max<VkDeviceSize>(g_uniformAlign, 16)) + need <= c.alloc.size) return;
+        if (++index == f.ring.size()) index = 0;
+    }
+    ++g_ringDrawDrains;
+    DrainRing();
+}
+
 bool PrepareDraw(GLenum mode)
 {
     if (!g_recording) BeginFrame();
+    ReserveDrawRing();
     FlushCopies();
     ApplyTarget();
     Program* p = g_programs.Get(s.program);
@@ -4685,6 +4892,86 @@ bool PrepareDraw(GLenum mode)
     ApplyVertexInput();
     ++g_stats.draws;
     return true;
+}
+
+// ------------------------------------------------------------------------------------------------ a compute stage for the
+// vertex stage's writes (Sly 1's cached lighting on a device without vertexPipelineStoresAndAtomics)
+// The program's CANE_CACHEREAD variant reads the buffer in its vertex stage; the compute stage, made of the same source
+// (cmake/vulkan_shaders.py CACHE_FILL), writes it: one dispatch for each draw that would have written, over its vertices,
+// with the same buffers, record and uniforms. Within a render pass instance a buffer's contents are fixed (an update ends
+// the instance), so the dispatch may run before the instance begins and still sees what the draw sees.
+constexpr unsigned kFillOutput = 7, kFillVertices = 8, kFillParams = 12, kFillUniforms = 15;   // (bindings; the last three: vulkan_shaders.py FILL_*)
+constexpr uint32_t kFillGroup = 64;
+struct FillParams { int32_t first; uint32_t count, draw, stride, attrib[8]; };   // (in 32-bit words; vulkan_shaders.py CaneFill)
+// (the uniforms as the last fills read them: one copy for the fills of a pass, which mostly share them)
+struct FillUniforms { uint64_t segment = 0; std::vector<uint8_t> bytes; VkBuffer buffer = VK_NULL_HANDLE; VkDeviceSize offset = 0; } g_fillUniforms;
+
+bool MakeFillStage(const Shaders::Program& info)
+{
+    if (g_fill.info == &info) return g_fill.pipeline != VK_NULL_HANDLE;
+    if (!info.spirvComp || g_fill.info || !g_feat.computeFill) return false;
+    g_fill.info = &info;
+    std::array<VkDescriptorSetLayoutBinding, kMaxBindings> bindings{};
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < kMaxBindings; ++i)
+        if (info.storageMaskComp & (1u << i)) bindings[n++] = {i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+    if (n > g_props.limits.maxPerStageDescriptorStorageBuffers) return false;
+    VkDescriptorSetLayoutCreateInfo li{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    li.bindingCount = n;
+    li.pBindings = bindings.data();
+    VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    mi.codeSize = info.spirvCompSize;
+    mi.pCode = info.spirvComp;
+    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    pli.setLayoutCount = 1;
+    pli.pSetLayouts = &g_fill.set;
+    VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    const bool made = !FForcedFailure("computefill") && vkCreateDescriptorSetLayout(g_device, &li, nullptr, &g_fill.set) == VK_SUCCESS &&
+                      vkCreatePipelineLayout(g_device, &pli, nullptr, &g_fill.layout) == VK_SUCCESS &&
+                      vkCreateShaderModule(g_device, &mi, nullptr, &g_fill.module) == VK_SUCCESS && [&] {
+                          ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+                          ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+                          ci.stage.module = g_fill.module;
+                          ci.stage.pName = "main";
+                          ci.layout = g_fill.layout;
+                          return vkCreateComputePipelines(g_device, g_pipelineCache, 1, &ci, nullptr, &g_fill.pipeline) == VK_SUCCESS;
+                      }();
+    if (!made) g_fill.pipeline = VK_NULL_HANDLE;
+    std::printf("Vulkan: %s: %s\n", info.key, made ? "no storage writes in the vertex stage, a compute stage makes them"
+                                                   : "the compute stage for the vertex stage's storage writes cannot be made");
+    return made;
+}
+void DestroyFillStage()
+{
+    if (g_fill.pipeline) vkDestroyPipeline(g_device, g_fill.pipeline, nullptr);
+    if (g_fill.module) vkDestroyShaderModule(g_device, g_fill.module, nullptr);
+    if (g_fill.layout) vkDestroyPipelineLayout(g_device, g_fill.layout, nullptr);
+    if (g_fill.set) vkDestroyDescriptorSetLayout(g_device, g_fill.set, nullptr);
+    g_fill = FillStage{};
+    g_fillList = nullptr;
+    g_fillUniforms = FillUniforms{};
+}
+// The bound vertex array as the compute stage reads it: one buffer, its attributes as the words the vertex stage's inputs
+// are made of (at least as many components as those have).
+Buffer* FillSource(const Shaders::Program& info, FillParams& params)
+{
+    const VertexArray* vao = g_arrays.Get(s.vertexArray);
+    GLuint name = 0;
+    for (unsigned i = 0; vao && i < 8; ++i)
+    {
+        const Attrib& a = vao->attribs[i];
+        if (!(info.inputMask & (1u << i)) || a.divisor) continue;   // (divisor: the draw's record number, in params)
+        const bool fUint = ((info.inputKinds >> (2 * i)) & 3u) == 2u;
+        if (!a.enabled || !a.buffer || (name && a.buffer != name) || !a.stride || (a.stride | a.offset) % 4 ||
+            (params.stride && params.stride != a.stride / 4) || a.type != GLenum(fUint ? GL_UNSIGNED_INT : GL_FLOAT))
+            return nullptr;
+        name = a.buffer;
+        params.stride = a.stride / 4;
+        params.attrib[i] = a.offset / 4;
+    }
+    Buffer* buf = g_buffers.Get(name);
+    if (!buf || !buf->vk || (uint64_t(params.first) + params.count) * params.stride * 4 > buf->size) return nullptr;
+    return buf;
 }
 
 void APIENTRY DrawArraysInstancedBaseInstance(GLenum mode, GLint first, GLsizei count, GLsizei instances, GLuint baseInstance)
@@ -5366,6 +5653,9 @@ void ClearMasked(bool color, bool depth, bool stencil)
     {
         const VkBool32 off = VK_FALSE;
         vkCmdSetColorBlendEnableEXT(cmd, 0, 1, &off);
+        // (a draw needs an equation even with blending off, and this may be the command buffer's first)
+        const VkColorBlendEquationEXT eq{VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD};
+        vkCmdSetColorBlendEquationEXT(cmd, 0, 1, &eq);
         const VkColorComponentFlags mask = color ? s.colorMask : 0;
         vkCmdSetColorWriteMaskEXT(cmd, 0, 1, &mask);
     }
@@ -5403,6 +5693,7 @@ void ClearMasked(bool color, bool depth, bool stencil)
     // (the GL state's own again at the next draw)
     b.pipeline = VK_NULL_HANDLE;
     b.pipelineDirty = b.viewportDirty = b.rasterDirty = b.depthDirty = b.stencilDirty = b.blendDirty = true;
+    b.blendEquationSet = false;
     b.program = ~0u;
 }
 void APIENTRY Clear(GLbitfield mask)
@@ -6192,7 +6483,7 @@ VkCommandBuffer WorkerRecord(Frame& f, const Stream& stream)
     return cmd;
 }
 // (recorded as one deferred command: the image index is the worker's)
-struct WindowPicture { VkImage image; uint32_t width, height; uint32_t rotation = 0, imageSlot = 0, samplerSlot = 0; };
+struct WindowPicture { VkImage image; uint32_t width, height; uint32_t rotation = 0, imageSlot = 0, samplerSlot = 0; VkDescriptorSet set = VK_NULL_HANDLE; };
 void RecordPresentDraw(VkCommandBuffer cmd, uint32_t index, const WindowPicture& win);
 void RecordSwapBlit(VkCommandBuffer cmd, uint32_t index, WindowPicture win)
 {
@@ -6328,6 +6619,16 @@ void StopWorker()
     g_freeStreams.clear();
 }
 
+// (test, desktop: SLY2N_VKPREROTATE=1 / 2 / 3 takes Android's pre-rotated present with that quarter turn: the picture
+// reaches the window turned; for the headless surface, SLY2N_VKHEADLESSWSI, and validation)
+uint32_t ForcedRotation()
+{
+    static const uint32_t s_rotation = [] {
+        const char* sz = std::getenv("SLY2N_VKPREROTATE");
+        return sz ? uint32_t(std::clamp(std::atoi(sz), 0, 3)) : 0u;
+    }();
+    return s_rotation;
+}
 // (pre-rotation) the present program's pipeline for the swapchain's format: no vertex input, no depth, no blending
 void CreatePresentPipeline(VkFormat format)
 {
@@ -6381,42 +6682,48 @@ void CreatePresentPipeline(VkFormat format)
     if (vkCreateGraphicsPipelines(g_device, g_pipelineCache, 1, &ci, nullptr, &g_presentPipeline) != VK_SUCCESS) g_presentPipeline = VK_NULL_HANDLE;
     g_presentPipelineFormat = g_presentPipeline ? format : VK_FORMAT_UNDEFINED;
 }
+// (PresentDrawRight) the image the start's check draws into in place of a swapchain image, as index kCheckIndex
+struct PresentCheck { VkImage image = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; VkExtent2D extent{}; } g_presentCheck;
+constexpr uint32_t kCheckIndex = UINT32_MAX - 1;
 // (the worker) the window's picture drawn turned into swapchain image `index` (pre-rotation; else RecordSwapBlit's copy)
 void RecordPresentDraw(VkCommandBuffer cmd, uint32_t index, const WindowPicture& win)
 {
     Program* p = g_programs.Get(g_presentProgram);
+    const bool check = index == kCheckIndex;
+    const VkExtent2D extent = check ? g_presentCheck.extent : g_swapExtent;
     VkImageMemoryBarrier2 sw{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
     sw.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    if (check) sw.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;   // (the check's own clear)
     sw.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     sw.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
     sw.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     sw.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     sw.srcQueueFamilyIndex = sw.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    sw.image = g_swapImages[index];
+    sw.image = check ? g_presentCheck.image : g_swapImages[index];
     sw.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     di.imageMemoryBarrierCount = 1;
     di.pImageMemoryBarriers = &sw;
     cane::vk::vkCmdPipelineBarrier2(cmd, &di);
     VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    ca.imageView = g_swapViews[index];
+    ca.imageView = check ? g_presentCheck.view : g_swapViews[index];
     ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     ca.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
-    ri.renderArea = {{0, 0}, g_swapExtent};
+    ri.renderArea = {{0, 0}, extent};
     ri.layerCount = 1;
     ri.colorAttachmentCount = 1;
     ri.pColorAttachments = &ca;
     cane::vk::vkCmdBeginRendering(cmd, &ri);
     if (p && g_presentPipeline)
     {
-        const VkViewport viewport{0.0f, 0.0f, float(g_swapExtent.width), float(g_swapExtent.height), 0.0f, 1.0f};
-        const VkRect2D scissor{{0, 0}, g_swapExtent};
+        const VkViewport viewport{0.0f, 0.0f, float(extent.width), float(extent.height), 0.0f, 1.0f};
+        const VkRect2D scissor{{0, 0}, extent};
         cane::vk::vkCmdSetViewport(cmd, 0, 1, &viewport);
         cane::vk::vkCmdSetScissor(cmd, 0, 1, &scissor);
         cane::vk::vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_presentPipeline);
-        cane::vk::vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelineLayout, 0, 1, &g_textureSet, 0, nullptr);
+        cane::vk::vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelineLayout, 0, 1, win.set ? &win.set : &g_textureSet, 0, nullptr);
         // (the program's push constants: the picture's slot pair, the turn)
         uint8_t push[64] = {};
         for (uint32_t i = 0; i < p->info->uniformCount; ++i)
@@ -6434,8 +6741,92 @@ void RecordPresentDraw(VkCommandBuffer cmd, uint32_t index, const WindowPicture&
     sw.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     sw.dstAccessMask = 0;
     sw.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    sw.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    sw.newLayout = check ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     cane::vk::vkCmdPipelineBarrier2(cmd, &di);
+}
+// (pre-rotation, at the start) a small picture drawn through the pre-rotated present, the same pipeline, descriptors and
+// push constants, into an image of the swapchain's format, and read back: 1 right, 0 wrong, -1 not checked (another
+// format). On a device where it comes out wrong CreateSwapchain leaves the turn to the system (a copy, no draw).
+int PresentDrawRight(uint32_t rotation, VkFormat format)
+{
+    if (format != VK_FORMAT_R8G8B8A8_UNORM || !g_threaded || !g_presentPipeline) return -1;
+    constexpr GLsizei w = 16, h = 8;
+    const GLsizei dw = rotation & 1 ? h : w, dh = rotation & 1 ? w : h;
+    std::array<uint8_t, w * h * 4> src;
+    for (GLsizei y = 0; y < h; ++y)
+        for (GLsizei x = 0; x < w; ++x)
+        {
+            uint8_t* px = &src[size_t(y * w + x) * 4];
+            px[0] = uint8_t(8 + 16 * x), px[1] = uint8_t(16 + 32 * y), px[2] = 200, px[3] = 0;   // (alpha 0: the present makes it 1)
+        }
+    const State saved = s;
+    s = State{};
+    s.unpackAlignment = s.packAlignment = 4;
+    if (!g_recording) BeginFrame();
+    GLuint tex[2] = {}, fb = 0;
+    GenTextures(2, tex);
+    BindTexture(GL_TEXTURE_2D, tex[1]);
+    TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, dw, dh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    GenFramebuffers(1, &fb);
+    BindFramebuffer(GL_FRAMEBUFFER, fb);
+    FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[1], 0);
+    ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    Clear(GL_COLOR_BUFFER_BIT);
+    BindTexture(GL_TEXTURE_2D, tex[0]);
+    TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, src.data());
+    FlushCopies();
+    EndRendering();
+    int result = -1;
+    Texture* from = g_textures.Get(tex[0]);
+    Texture* to = g_textures.Get(tex[1]);
+    if (from && from->image && to && to->image)
+    {
+        Image &a = *from->image, &d = *to->image;
+        SamplerParams sp;
+        sp.minFilter = sp.magFilter = GL_NEAREST;
+        sp.wrapS = sp.wrapT = GL_CLAMP_TO_EDGE;
+        sp.maxLevel = 0;
+        WindowPicture pic{a.image, uint32_t(w), uint32_t(h), rotation, uint32_t(a.slot), uint32_t(SamplerSlot(sp))};
+        if (g_feat.textureSet)   // (as Present does)
+        {
+            const SetPlace place{pic.imageSlot, pic.samplerSlot};
+            pic.set = TextureSet(&place, 1);
+            pic.imageSlot = pic.samplerSlot = 0;
+        }
+        Barriers bar;
+        if (a.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) bar.Image(a, a.layout, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        a.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        bar.Flush(g_main);
+        a.useSegment = d.useSegment = g_segment;
+        g_presentCheck = {d.image, AttachView(d, 0, 0), {uint32_t(dw), uint32_t(dh)}};
+        g_streamMain->Rec([pic](VkCommandBuffer c) { RecordPresentDraw(c, kCheckIndex, pic); });
+        InvalidateBound();
+        d.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        MarkDirty(d);
+        std::array<uint8_t, w * h * 4> out{};
+        ReadPixels(0, 0, dw, dh, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+        result = 1;
+        for (GLsizei y = 0; y < dh; ++y)
+            for (GLsizei x = 0; x < dw; ++x)
+            {
+                // (present.vert's turn, for this pixel's centre)
+                const float px = (float(x) + 0.5f) / float(dw), py = (float(y) + 0.5f) / float(dh);
+                const float u = rotation == 1 ? py : rotation == 2 ? 1.0f - px : 1.0f - py;
+                const float v = 1.0f - (rotation == 1 ? 1.0f - px : rotation == 2 ? 1.0f - py : px);
+                const uint8_t* want = &src[size_t(int(v * h) * w + int(u * w)) * 4];
+                const uint8_t* got = &out[size_t(y * dw + x) * 4];
+                for (int c = 0; c < 4; ++c)
+                    if (std::abs(int(got[c]) - int(c == 3 ? 255 : want[c])) > 2) result = 0;
+            }
+        g_presentCheck = {};
+    }
+    DeleteFramebuffers(1, &fb);
+    DeleteTextures(2, tex);
+    s = saved;
+    InvalidateBound();
+    b.targetDirty = true;
+    static const bool s_fForced = FForcedFailure("presentcheck");   // (a test of the way round)
+    return s_fForced ? 0 : result;
 }
 
 void DestroySwapchain()
@@ -6452,6 +6843,7 @@ void DestroySwapchain()
     g_swapImages.clear();
 }
 VkPresentModeKHR g_swapMode = VK_PRESENT_MODE_MAX_ENUM_KHR;
+int g_presentDrawState = -1;   // the pre-rotated present (PresentDrawRight): -1 not checked yet, 1 used, 0 wrong on this device
 bool CreateSwapchain(std::string* error)
 {
     if (!g_surface) return true;   // (Android in the background: no surface until the app returns)
@@ -6464,11 +6856,17 @@ bool CreateSwapchain(std::string* error)
     uint32_t rotation = 0;
 #if defined(__ANDROID__)
     static const bool s_fNoPreRotate = std::getenv("SLY2N_VKNOPREROTATE") && std::atoi(std::getenv("SLY2N_VKNOPREROTATE")) != 0;
-    if (g_threaded && g_presentProgram && !s_fNoPreRotate && (caps.supportedTransforms & caps.currentTransform))
+    if (g_threaded && g_presentProgram && !s_fNoPreRotate && g_presentDrawState != 0 && (caps.supportedTransforms & caps.currentTransform))
         rotation = caps.currentTransform == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR ? 1 : caps.currentTransform == VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR ? 2
                  : caps.currentTransform == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR ? 3 : 0;
     // (Android reports the extent as the app sees it: the image in the display's orientation has it the other way)
     if (rotation == 1 || rotation == 3) std::swap(extent.width, extent.height);
+#else
+    if (g_threaded && g_presentProgram && ForcedRotation() && g_presentDrawState != 0)
+    {
+        rotation = ForcedRotation();
+        if (rotation & 1) std::swap(extent.width, extent.height);
+    }
 #endif
     extent.width = std::clamp(extent.width, caps.minImageExtent.width, caps.maxImageExtent.width);
     extent.height = std::clamp(extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
@@ -6487,6 +6885,20 @@ bool CreateSwapchain(std::string* error)
     auto has = [&](VkPresentModeKHR m) { return std::find(modes.begin(), modes.end(), m) != modes.end(); };
     VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
     if (g_swapInterval == 0) mode = has(VK_PRESENT_MODE_IMMEDIATE_KHR) ? VK_PRESENT_MODE_IMMEDIATE_KHR : has(VK_PRESENT_MODE_MAILBOX_KHR) ? VK_PRESENT_MODE_MAILBOX_KHR : mode;
+    if (rotation)
+    {
+        if (g_presentPipelineFormat != chosen.format) CreatePresentPipeline(chosen.format);
+        // (once, at the start: a device whose pre-rotated present cannot be made or draws wrong gets the plain copy)
+        if (g_presentDrawState < 0) g_presentDrawState = !g_presentPipeline ? 0 : PresentDrawRight(rotation, chosen.format) != 0;
+        if (!g_presentPipeline || !g_presentDrawState)
+        {
+            std::printf("Vulkan: the pre-rotated present %s on this device: the system turns the picture\n",
+                        g_presentPipeline ? "draws a wrong picture" : "cannot be made");
+            g_presentDrawState = 0;
+            if (rotation & 1) std::swap(extent.width, extent.height);
+            rotation = 0;
+        }
+    }
     VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     ci.surface = g_surface;
     ci.minImageCount = std::max(caps.minImageCount, 3u);
@@ -6536,7 +6948,6 @@ bool CreateSwapchain(std::string* error)
             VKCHECK(vkCreateImageView(g_device, &vi, nullptr, &v));
             g_swapViews.push_back(v);
         }
-        if (g_presentPipelineFormat != chosen.format) CreatePresentPipeline(chosen.format);
     }
     std::printf("Vulkan: swapchain %ux%u (surface %ux%u, transform 0x%x, %s)\n", extent.width, extent.height, caps.currentExtent.width,
                 caps.currentExtent.height, unsigned(caps.currentTransform), rotation ? "pre-rotated" : "identity");
@@ -6611,11 +7022,13 @@ void ResizeWindowImage()
         g_swapchainStale = true;
     }
 #if defined(__ANDROID__)
-    // (Android: also sampled, by the pre-rotated present's draw: RecordPresentDraw)
-    g_windowImage = MakeImage(w, h, 1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, false, false, VK_IMAGE_USAGE_SAMPLED_BIT);
+    constexpr bool fSampled = true;
 #else
-    g_windowImage = MakeImage(w, h, 1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, false, false);
+    const bool fSampled = ForcedRotation() != 0;
 #endif
+    // (Android: also sampled, by the pre-rotated present's draw: RecordPresentDraw)
+    if (fSampled) g_windowImage = MakeImage(w, h, 1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, false, false, VK_IMAGE_USAGE_SAMPLED_BIT);
+    else g_windowImage = MakeImage(w, h, 1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, false, false);
     g_outputWidth = w;
     g_outputHeight = h;
     b.targetDirty = true;
@@ -6709,6 +7122,7 @@ struct OldFeatures
     VkPhysicalDeviceImagelessFramebufferFeaturesKHR imf{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGELESS_FRAMEBUFFER_FEATURES_KHR};
     VkPhysicalDeviceMultiviewFeatures mv{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES};
     bool hasTimeline = false, hasHostQueryReset = false, hasDescriptorIndexing = false;
+    bool hasRp2 = false;   // (vkCreateRenderPass2 and the depth resolve: core 1.2, or their extensions)
 
     void Query(VkPhysicalDevice pd, uint32_t devApi, const std::vector<VkExtensionProperties>& exts, void* chainOptional,
                VkPhysicalDeviceFeatures2* f2, VkPhysicalDeviceVulkan11Features* f11, VkPhysicalDeviceVulkan12Features* f12,
@@ -6717,7 +7131,7 @@ struct OldFeatures
         api = devApi;
         const bool core12 = devApi >= VK_API_VERSION_1_2;
         // (VK_KHR_dynamic_rendering needs VK_KHR_depth_stencil_resolve, which needs VK_KHR_create_renderpass2: core 1.2)
-        const bool hasRp2 = core12 || (HasExtension(exts, VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME) &&
+        hasRp2 = core12 || (HasExtension(exts, VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME) &&
                                        HasExtension(exts, VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME));
         const bool hasDr = hasRp2 && HasExtension(exts, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
         const bool hasS2 = HasExtension(exts, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
@@ -6766,7 +7180,7 @@ struct OldFeatures
             f12->descriptorBindingUpdateUnusedWhilePending = hasDescriptorIndexing && di.descriptorBindingUpdateUnusedWhilePending;
             f12->shaderSampledImageArrayNonUniformIndexing = hasDescriptorIndexing && di.shaderSampledImageArrayNonUniformIndexing;
             f12->shaderFloat16 = hasFloat16 && f16.shaderFloat16;
-            f12->imagelessFramebuffer = hasImageless && imf.imagelessFramebuffer;
+            f12->imagelessFramebuffer = hasImageless && hasRp2 && imf.imagelessFramebuffer;
             f11->multiview = mv.multiview;
             f11->multiviewGeometryShader = mv.multiviewGeometryShader;
         }
@@ -6776,21 +7190,31 @@ struct OldFeatures
     // vkCreateDevice's chain for the features f11 / f12 / f13 ask for (chain: the optional extensions' structures);
     // returns its head and adds the extensions to enable.
     void* Enable(void* chain, VkPhysicalDeviceVulkan11Features* f11, VkPhysicalDeviceVulkan12Features* f12,
-                 const VkPhysicalDeviceVulkan13Features& f13, bool fMultiview, std::vector<const char*>* pext)
+                 const VkPhysicalDeviceVulkan13Features& f13, bool fMultiview, uint32_t compat, std::vector<const char*>* pext)
     {
         auto add = [&](auto& s) { s.pNext = chain, chain = &s; };
-        dr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
-        dr.dynamicRendering = f13.dynamicRendering;
-        add(dr);
-        s2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR};
-        s2.synchronization2 = f13.synchronization2;
-        add(s2);
-        eds = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT};
-        eds.extendedDynamicState = VK_TRUE;
-        add(eds);
-        pext->push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
-        pext->push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
-        pext->push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
+        // (one the device has not got, or a test switched off, is replaced: vk_compat.h)
+        if (!(compat & cane::vk::compat::kRendering))
+        {
+            dr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
+            dr.dynamicRendering = f13.dynamicRendering;
+            add(dr);
+            pext->push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+        }
+        if (!(compat & cane::vk::compat::kSync2))
+        {
+            s2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR};
+            s2.synchronization2 = f13.synchronization2;
+            add(s2);
+            pext->push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+        }
+        if (!(compat & cane::vk::compat::kDynamicState))
+        {
+            eds = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT};
+            eds.extendedDynamicState = VK_TRUE;
+            add(eds);
+            pext->push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
+        }
         if (f13.shaderDemoteToHelperInvocation)
         {
             dem = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES_EXT};
@@ -6804,24 +7228,36 @@ struct OldFeatures
             f11->pNext = f12;
             return fMultiview ? static_cast<void*>(f11) : static_cast<void*>(f12);
         }
-        pext->push_back(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
-        pext->push_back(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
-        tl = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES_KHR};
-        tl.timelineSemaphore = f12->timelineSemaphore;
-        add(tl);
-        pext->push_back(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
-        hqr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES_EXT};
-        hqr.hostQueryReset = f12->hostQueryReset;
-        add(hqr);
-        pext->push_back(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME);
-        di = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT};
-        di.runtimeDescriptorArray = f12->runtimeDescriptorArray;
-        di.descriptorBindingPartiallyBound = f12->descriptorBindingPartiallyBound;
-        di.descriptorBindingSampledImageUpdateAfterBind = f12->descriptorBindingSampledImageUpdateAfterBind;
-        di.descriptorBindingUpdateUnusedWhilePending = f12->descriptorBindingUpdateUnusedWhilePending;
-        di.shaderSampledImageArrayNonUniformIndexing = f12->shaderSampledImageArrayNonUniformIndexing;
-        add(di);
-        pext->push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+        if (hasRp2)
+        {
+            pext->push_back(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
+            pext->push_back(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
+        }
+        if (!(compat & cane::vk::compat::kTimeline))
+        {
+            tl = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES_KHR};
+            tl.timelineSemaphore = f12->timelineSemaphore;
+            add(tl);
+            pext->push_back(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+        }
+        if (f12->hostQueryReset)
+        {
+            hqr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES_EXT};
+            hqr.hostQueryReset = f12->hostQueryReset;
+            add(hqr);
+            pext->push_back(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME);
+        }
+        if (!(compat & cane::vk::compat::kFixedArrays))
+        {
+            di = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT};
+            di.runtimeDescriptorArray = f12->runtimeDescriptorArray;
+            di.descriptorBindingPartiallyBound = f12->descriptorBindingPartiallyBound;
+            di.descriptorBindingSampledImageUpdateAfterBind = f12->descriptorBindingSampledImageUpdateAfterBind;
+            di.descriptorBindingUpdateUnusedWhilePending = f12->descriptorBindingUpdateUnusedWhilePending;
+            di.shaderSampledImageArrayNonUniformIndexing = f12->shaderSampledImageArrayNonUniformIndexing;
+            add(di);
+            pext->push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+        }
         if (f12->shaderFloat16)
         {
             f16 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES_KHR};
@@ -6848,6 +7284,46 @@ struct OldFeatures
     }
 } g_old;
 uint32_t g_devApi = VK_API_VERSION_1_3;
+bool g_olderRefused = false;   // (OlderDriverRefused)
+constexpr const char* kStoreNoneExtension = "VK_EXT_load_store_op_none";
+// (SLY2N_VKNOFEAT=a,b,...: a feature taken as missing, see Initialize. These by their whole name, as a device of that
+// kind reports it: rendering (dynamic rendering), sync2, dynstate (the extended dynamic state), timeline, hostquery,
+// descindex (descriptor indexing))
+bool NoFeature(const char* name)
+{
+    static const std::string s_list = [] {
+        const char* sz = std::getenv("SLY2N_VKNOFEAT");
+        return sz && *sz ? "," + std::string(sz) + "," : std::string();
+    }();
+    return !s_list.empty() && s_list.find("," + std::string(name) + ",") != std::string::npos;
+}
+// (the most samplers a program of the table has: the places of a draw's own texture set)
+uint32_t TextureSetSize()
+{
+    uint32_t n = 1;
+    for (size_t i = 0; i < Shaders::programCount; ++i) n = std::max<uint32_t>(n, Shaders::programs[i].samplerCount);
+    return std::min<uint32_t>(n, kMaxUnits);
+}
+// (before the device is made known to the loader: what vk_compat.h is to replace)
+void PrepareCompat()
+{
+    cane::vk::compat::Setup setup;
+    setup.need = g_feat.compat;
+    setup.storeNone = g_feat.storeNone;
+    setup.geometry = g_feat.geometry;
+    setup.arraySize = g_feat.textureSet;
+    setup.fatal = [](const char* what, int result) { Fatal("%s failed (%d)", what, result); };
+    if ((setup.need & cane::vk::compat::kRendering) && g_feat.renderPass2)
+    {
+        VkPhysicalDeviceDepthStencilResolveProperties rp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES};
+        VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &rp};
+        vkGetPhysicalDeviceProperties2(g_phys, &p2);
+        setup.depthResolveAlone = rp.independentResolveNone;
+        setup.depthResolve = (rp.supportedDepthResolveModes & VK_RESOLVE_MODE_SAMPLE_ZERO_BIT) &&
+                             (rp.independentResolveNone || (rp.supportedStencilResolveModes & VK_RESOLVE_MODE_SAMPLE_ZERO_BIT));
+    }
+    cane::vk::compat::Prepare(setup);
+}
 
 std::vector<uint8_t> ReadFile(const std::string& path)
 {
@@ -6893,6 +7369,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         DestroyAll();
         return false;
     };
+    g_olderRefused = false;
     if (!LoadLoader(error)) return false;
     uint32_t apiVersion = VK_API_VERSION_1_0;
     if (vkEnumerateInstanceVersion) vkEnumerateInstanceVersion(&apiVersion);
@@ -6901,9 +7378,9 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     if (apiVersion < VK_API_VERSION_1_1 || FForcedFailure("oldloader")) return fail("the Vulkan loader is older than 1.1");
     g_window = window;
     g_visible = options.visible;
-    // (tests: SLY2N_VKHEADLESSWSI=1: a hidden window still gets a swapchain, on VK_EXT_headless_surface, so the acquire /
+    // (tests: SLY2N_VKHEADLESSWSI=1: the window, a hidden one too, gets its swapchain on VK_EXT_headless_surface, so the acquire /
     // copy / present path runs without anything on the screen)
-    const bool fHeadlessWsi = !g_visible && std::getenv("SLY2N_VKHEADLESSWSI") && std::atoi(std::getenv("SLY2N_VKHEADLESSWSI")) != 0;
+    const bool fHeadlessWsi = std::getenv("SLY2N_VKHEADLESSWSI") && std::atoi(std::getenv("SLY2N_VKHEADLESSWSI")) != 0;
     if (fHeadlessWsi) g_visible = true;
     g_headlessWsi = fHeadlessWsi;
     g_swapInterval = std::clamp(options.swapInterval, 0, 1);
@@ -7016,7 +7493,8 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         const bool wantLocalRead = EnvSwitch("SLY2N_SHFETCH", tiler);
         // (SLY2N_VKNOLOCALREAD=1: as a driver without it: the classic fetch, a test where the driver has local read)
         const bool hasLocalRead = wantLocalRead && HasExtension(exts, VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME) &&
-                                  !(std::getenv("SLY2N_VKNOLOCALREAD") && std::atoi(std::getenv("SLY2N_VKNOLOCALREAD")) != 0);
+                                  !(std::getenv("SLY2N_VKNOLOCALREAD") && std::atoi(std::getenv("SLY2N_VKNOLOCALREAD")) != 0) &&
+                                  !NoFeature("rendering");
         VkPhysicalDeviceProvokingVertexFeaturesEXT fpv{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT, &flr};
         const bool hasProvoking = HasExtension(exts, VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME);
         // (a tiler's GL-style MSAA: GL_EXT_multisampled_render_to_texture's Vulkan form; SLY2N_VKMSRTSS=0: real MSAA images,
@@ -7040,14 +7518,43 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         else
         {
             old.Query(pd, devApi, exts, chainOptional, &f2, &f11, &f12, &f13);
-            if (!old.dynamicRendering) { reject("no dynamic rendering (Vulkan 1.3 or VK_KHR_dynamic_rendering)"); continue; }
-            if (!old.synchronization2) { reject("no synchronization2 (Vulkan 1.3 or VK_KHR_synchronization2)"); continue; }
-            if (!old.extendedDynamicState) { reject("no extended dynamic state (Vulkan 1.3 or VK_EXT_extended_dynamic_state)"); continue; }
         }
-        if (!f13.dynamicRendering || !f13.synchronization2) { reject("no dynamic rendering / synchronization2"); continue; }
-        if (!f12.timelineSemaphore || !f12.hostQueryReset) { reject("no timeline semaphores"); continue; }
-        if (!f12.runtimeDescriptorArray || !f12.descriptorBindingPartiallyBound || !f12.descriptorBindingSampledImageUpdateAfterBind ||
-            !f12.descriptorBindingUpdateUnusedWhilePending) { reject("no descriptor indexing"); continue; }
+        // (what a device lacks of Vulkan 1.3 that vk_compat.h replaces; SLY2N_VKNOFEAT switches each off for a test)
+        uint32_t compat = 0;
+        {
+            if (!f13.dynamicRendering || NoFeature("rendering")) compat |= cane::vk::compat::kRendering;
+            if (!f13.synchronization2 || NoFeature("sync2")) compat |= cane::vk::compat::kSync2;
+            if ((devApi < VK_API_VERSION_1_3 && !old.extendedDynamicState) || NoFeature("dynstate")) compat |= cane::vk::compat::kDynamicState;
+            if (!f12.timelineSemaphore || NoFeature("timeline")) compat |= cane::vk::compat::kTimeline;
+            // (its pipelines are made again from a copy, which holds a render pass but not dynamic rendering's own structures)
+            if (compat & cane::vk::compat::kDynamicState) compat |= cane::vk::compat::kRendering;
+        }
+        // (no descriptor indexing: a small set of its textures for each draw, sampled through push-constant indices still)
+        bool indexing = f12.runtimeDescriptorArray && f12.descriptorBindingPartiallyBound && f12.descriptorBindingSampledImageUpdateAfterBind &&
+                              f12.descriptorBindingUpdateUnusedWhilePending && !NoFeature("descindex");
+        // (an older device may have it with less room than the one set of every texture takes)
+        if (compat && indexing)
+        {
+            VkPhysicalDeviceDescriptorIndexingProperties ip{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES};
+            VkPhysicalDeviceProperties2 lp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &ip};
+            vkGetPhysicalDeviceProperties2(pd, &lp);
+            constexpr uint32_t images = kMaxImages + kMaxArrays;
+            indexing = ip.maxPerStageDescriptorUpdateAfterBindSampledImages >= images && ip.maxDescriptorSetUpdateAfterBindSampledImages >= images &&
+                       ip.maxPerStageDescriptorUpdateAfterBindSamplers >= kMaxSamplers && ip.maxDescriptorSetUpdateAfterBindSamplers >= kMaxSamplers &&
+                       ip.maxPerStageUpdateAfterBindResources >= images;
+        }
+        const uint32_t setSize = TextureSetSize();
+        if (!indexing && (!f2.features.shaderSampledImageArrayDynamicIndexing || props.limits.maxPerStageDescriptorSampledImages < 2 * setSize ||
+                          props.limits.maxPerStageDescriptorSamplers < setSize)) { reject("no descriptor indexing, and too few textures in a shader"); continue; }
+        if (!indexing) compat |= cane::vk::compat::kFixedArrays;
+        // (not allowed to use an older driver: refused by the first thing it lacks, as before there were replacements)
+        const char* const older = (compat & cane::vk::compat::kRendering)      ? "no dynamic rendering (Vulkan 1.3 or VK_KHR_dynamic_rendering)"
+                                  : (compat & cane::vk::compat::kSync2)        ? "no synchronization2 (Vulkan 1.3 or VK_KHR_synchronization2)"
+                                  : (compat & cane::vk::compat::kDynamicState) ? "no extended dynamic state (Vulkan 1.3 or VK_EXT_extended_dynamic_state)"
+                                  : (compat & cane::vk::compat::kTimeline) || !f12.hostQueryReset ? "no timeline semaphores"
+                                  : (compat & cane::vk::compat::kFixedArrays)  ? "no descriptor indexing"
+                                                                               : nullptr;
+        if (older && !options.olderDrivers) { g_olderRefused = true; reject(older); continue; }
         VkPhysicalDevicePushDescriptorPropertiesKHR pp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR};
         VkPhysicalDeviceFragmentDensityMapPropertiesEXT pfdm{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_PROPERTIES_EXT, &pp};
         VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, hasFdm ? static_cast<void*>(&pfdm) : static_cast<void*>(&pp)};
@@ -7069,9 +7576,24 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
             if (g_visible) vkGetPhysicalDeviceSurfaceSupportKHR(pd, q, g_surface, &present);
             if (present) family = int(q);
         }
-        if (family < 0) { reject("no graphics queue that can present"); continue; }
+        // (an older phone driver counts no timestamps at all: the queue without them, no GPU timings)
+        bool timestamps = family >= 0;
+        for (uint32_t q = 0; q < nq && family < 0 && options.olderDrivers; ++q)
+        {
+            if (!(queues[q].queueFlags & VK_QUEUE_GRAPHICS_BIT)) continue;
+            VkBool32 present = VK_TRUE;
+            if (g_visible) vkGetPhysicalDeviceSurfaceSupportKHR(pd, q, g_surface, &present);
+            if (present) family = int(q);
+        }
+        if (family < 0)
+        {
+            for (const VkQueueFamilyProperties& q : queues) g_olderRefused |= (q.queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0 && !q.timestampValidBits;
+            reject("no graphics queue that can present");
+            continue;
+        }
         int score = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 4 : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 3
                   : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? 2 : 1;
+        if (!older && score > 1) score += 10;   // (a GPU with everything before an older one)
         if (szWanted && *szWanted)
         {
             char* end = nullptr;
@@ -7095,6 +7617,10 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
 #endif
             g_old = old;
             g_feat = Features{};
+            g_feat.compat = compat;
+            g_feat.hostQueryReset = f12.hostQueryReset && timestamps && !NoFeature("hostquery");
+            g_feat.storeNone = HasExtension(exts, kStoreNoneExtension);
+            g_feat.renderPass2 = devApi >= VK_API_VERSION_1_2 || old.hasRp2;
             g_feat.geometry = f2.features.geometryShader;
             g_feat.dualSrcBlend = f2.features.dualSrcBlend;
             g_feat.depthBounds = f2.features.depthBounds && !(std::getenv("SLY2N_VKDEPTHBOUNDS") && std::atoi(std::getenv("SLY2N_VKDEPTHBOUNDS")) == 0);
@@ -7106,6 +7632,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
             g_feat.firstInstance = f2.features.drawIndirectFirstInstance;
             g_feat.fillModeNonSolid = f2.features.fillModeNonSolid;
             g_feat.vertexStores = f2.features.vertexPipelineStoresAndAtomics;
+            g_feat.computeFill = (queues[family].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
             g_feat.largePoints = f2.features.largePoints;
             g_feat.bc = f2.features.textureCompressionBC;
             g_feat.provokingLast = hasProvoking && fpv.provokingVertexLast;
@@ -7132,9 +7659,18 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
             // (VR's two views in one pass; SLY2N_VKMULTIVIEW=0: not offered)
             g_feat.multiview = f11.multiview && !(std::getenv("SLY2N_VKMULTIVIEW") && std::atoi(std::getenv("SLY2N_VKMULTIVIEW")) == 0);
             g_feat.multiviewGeometry = g_feat.multiview && f11.multiviewGeometryShader;
+            // (a render pass object made for dynamic rendering's instance has none of their structures)
+            if (compat & cane::vk::compat::kRendering)
+                g_feat.msrtss = g_feat.fdm = g_feat.localRead = g_feat.multiview = g_feat.multiviewGeometry = false;
+            // (the third extended dynamic state builds on the first)
+            if (compat & cane::vk::compat::kDynamicState) g_feat.eds3 = false;
+            if (compat & cane::vk::compat::kFixedArrays) g_feat.textureSet = setSize, g_feat.nonUniform = false;
         }
     }
     if (!g_phys) return fail("no suitable Vulkan device (" + reasons + ")");
+    // (only a software device left beside a refused GPU: OpenGL on that GPU first)
+    if (g_olderRefused && g_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU && !(szWanted && *szWanted))
+        return fail("no suitable Vulkan device (" + reasons + "; " + g_props.deviceName + ": a software device)");
     VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
     // (core 1.2: a 1.1 device's driver name stays empty)
     VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, g_devApi >= VK_API_VERSION_1_2 ? &driver : nullptr};
@@ -7155,7 +7691,8 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
 #endif
     // (diagnosis on a device we cannot test: SLY2N_VKNOFEAT=a,b,...: those optional features taken as missing, so the
     // paths without them run: eds3 (dynamic blend), dualsrc, provoking (last provoking vertex), geometry, demote,
-    // float16, nonuniform (bindless textures), depthbounds, multiview)
+    // float16, nonuniform (bindless textures), depthbounds, multiview, vstores (storage writes in the vertex stage), computefill (the compute
+    // stage in their place))
     if (const char* sz = std::getenv("SLY2N_VKNOFEAT"); sz && *sz)
     {
         auto off = [&](const char* name) { return std::strstr(sz, name) != nullptr; };
@@ -7164,6 +7701,8 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         if (off("provoking")) g_feat.provokingLast = false;
         if (off("geometry")) g_feat.geometry = false, g_feat.multiviewGeometry = false;
         if (off("demote")) g_feat.demote = false;
+        if (off("vstores")) g_feat.vertexStores = false;
+        if (off("computefill")) g_feat.computeFill = false;
         if (off("float16")) g_feat.float16 = false;
 #if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
         if (off("postfloat")) g_feat.postFloat = {};
@@ -7212,20 +7751,18 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     if (g_feat.provokingLast) fpv.pNext = chain, chain = &fpv;
     VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, chain};
     void* const chainOptional = chain;
-    f13.dynamicRendering = VK_TRUE;
-    f13.synchronization2 = VK_TRUE;
+    f13.dynamicRendering = (g_feat.compat & cane::vk::compat::kRendering) ? VK_FALSE : VK_TRUE;
+    f13.synchronization2 = (g_feat.compat & cane::vk::compat::kSync2) ? VK_FALSE : VK_TRUE;
     f13.shaderDemoteToHelperInvocation = g_feat.demote;
     VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &f13};
     VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &f12};
     f11.multiview = g_feat.multiview;
     f11.multiviewGeometryShader = g_feat.multiviewGeometry;
-    f12.timelineSemaphore = VK_TRUE;
-    f12.hostQueryReset = VK_TRUE;
+    f12.timelineSemaphore = (g_feat.compat & cane::vk::compat::kTimeline) ? VK_FALSE : VK_TRUE;
+    f12.hostQueryReset = g_feat.hostQueryReset;
     f12.shaderFloat16 = g_feat.float16;
-    f12.runtimeDescriptorArray = VK_TRUE;
-    f12.descriptorBindingPartiallyBound = VK_TRUE;
-    f12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
-    f12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+    f12.runtimeDescriptorArray = f12.descriptorBindingPartiallyBound = f12.descriptorBindingSampledImageUpdateAfterBind =
+        f12.descriptorBindingUpdateUnusedWhilePending = g_feat.textureSet ? VK_FALSE : VK_TRUE;
     f12.shaderSampledImageArrayNonUniformIndexing = g_feat.nonUniform;
     f12.imagelessFramebuffer = g_feat.classicFetch;
     VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, g_feat.multiview ? static_cast<void*>(&f11) : static_cast<void*>(&f12)};
@@ -7250,7 +7787,8 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     if (g_feat.fdm) deviceExtensions.push_back(VK_EXT_FRAGMENT_DENSITY_MAP_EXTENSION_NAME);
     if (g_feat.localRead) deviceExtensions.push_back(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME);
     // (a 1.1 / 1.2 device: the newer features through their extensions, OldFeatures)
-    if (g_devApi < VK_API_VERSION_1_3) f2.pNext = g_old.Enable(chainOptional, &f11, &f12, f13, g_feat.multiview, &deviceExtensions);
+    if (g_devApi < VK_API_VERSION_1_3) f2.pNext = g_old.Enable(chainOptional, &f11, &f12, f13, g_feat.multiview, g_feat.compat, &deviceExtensions);
+    if ((g_feat.compat & cane::vk::compat::kRendering) && g_feat.storeNone) deviceExtensions.push_back(kStoreNoneExtension);
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2;
     dci.queueCreateInfoCount = 1;
@@ -7267,13 +7805,15 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     if (!rayDevice && (g_external ? g_external->createDevice(g_external->user, vkGetInstanceProcAddr, g_phys, &dci, &g_device) != VK_SUCCESS
                                   : vkCreateDevice(g_phys, &dci, nullptr, &g_device) != VK_SUCCESS))
         return fail(g_external ? "the OpenXR runtime could not create the Vulkan device" : "vkCreateDevice failed");
+    PrepareCompat();
     if (!LoadDevice(g_device, g_devApi, error)) return fail(error ? *error : "device entry points");
     // The local vkCmd* wrappers always exist. Check the optional driver entry points they call.
     if (g_feat.pushDescriptors && !cane::vk::vkCmdPushDescriptorSetKHR) return fail("no vkCmdPushDescriptorSetKHR");
     if (!cane::vk::vkCmdSetColorBlendEnableEXT || !cane::vk::vkCmdSetColorBlendEquationEXT || !cane::vk::vkCmdSetColorWriteMaskEXT)
         g_feat.eds3 = false;
     g_vkResetQueryPool = reinterpret_cast<PFN_vkResetQueryPool>(vkGetDeviceProcAddr(g_device, g_devApi >= VK_API_VERSION_1_2 ? "vkResetQueryPool" : "vkResetQueryPoolEXT"));
-    if (!g_vkResetQueryPool) return fail("no vkResetQueryPool");
+    if (!g_feat.hostQueryReset) g_vkResetQueryPool = nullptr;
+    else if (!g_vkResetQueryPool) return fail("no vkResetQueryPool");
     vkGetDeviceQueue(g_device, g_queueFamily, 0, &g_queue);
     g_stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | (g_feat.geometry ? VK_SHADER_STAGE_GEOMETRY_BIT : 0);
 
@@ -7317,8 +7857,12 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         fi.bindingCount = 3;
         fi.pBindingFlags = flags;
         VkDescriptorSetLayoutCreateInfo li{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        li.pNext = &fi;
-        li.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+        if (g_feat.textureSet) for (auto& binding : bindings) binding.descriptorCount = g_feat.textureSet;   // (the draws' own sets)
+        else
+        {
+            li.pNext = &fi;
+            li.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+        }
         li.bindingCount = 3;
         li.pBindings = bindings;
         if (vkCreateDescriptorSetLayout(g_device, &li, nullptr, &g_setLayoutTextures) != VK_SUCCESS) return fail("descriptor set layout");
@@ -7352,6 +7896,8 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
 #ifdef CANE_VK_POST_RAYS
         if (rayDevice) PostRays::CreateLayout(pli);
 #endif
+        if (!g_feat.textureSet)
+        {
         const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kMaxImages + kMaxArrays}, {VK_DESCRIPTOR_TYPE_SAMPLER, kMaxSamplers}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         dpi.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
@@ -7364,6 +7910,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         dai.descriptorSetCount = 1;
         dai.pSetLayouts = &g_setLayoutTextures;
         if (vkAllocateDescriptorSets(g_device, &dai, &g_textureSet) != VK_SUCCESS) return fail("descriptor set");
+        }
     }
     // (pipeline prewarm: the manifest of the pipelines made before, for this device / driver / feature set)
     {
@@ -7380,6 +7927,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         const uint32_t feats[] = {g_feat.eds3, g_feat.dualSrcBlend, g_feat.msrtss, g_feat.fdm, g_feat.provokingLast, g_feat.classicFetch,
                                   g_feat.localRead, g_feat.multiview, g_feat.pushBytes, uint32_t(g_feat.depthStencil), g_feat.geometry};
         g_deviceSignature = Fnv64(feats, sizeof feats, g_deviceSignature);
+        if (g_feat.compat) g_deviceSignature = Fnv64(&g_feat.compat, sizeof g_feat.compat, g_deviceSignature);
         g_manifest.clear(); g_manifestIndex.clear(); g_manifestSaved = 0; g_scopesWarmed.clear(); g_pipeScopeMark.clear();
         g_scope = INT32_MIN;
         if (g_prewarmOn) LoadManifest();
@@ -7409,11 +7957,11 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         VkQueryPoolCreateInfo qpi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         qpi.queryType = VK_QUERY_TYPE_TIMESTAMP;
         qpi.queryCount = kQueries * 2;
-        if (vkCreateQueryPool(g_device, &qpi, nullptr, &g_queryPool) == VK_SUCCESS)
+        if (g_vkResetQueryPool && vkCreateQueryPool(g_device, &qpi, nullptr, &g_queryPool) == VK_SUCCESS)
             for (uint32_t i = kQueries; i-- > 0;) g_freeQueries.push_back(i * 2);
         g_gpuTimeEvery = std::getenv("SLY2N_VKGPUTIME") ? std::max(0, std::atoi(std::getenv("SLY2N_VKGPUTIME"))) : 0;
         qpi.queryCount = kFrameSlots * kPassTimes * 2;
-        if (g_gpuTimeEvery > 0 && g_props.limits.timestampComputeAndGraphics &&
+        if (g_vkResetQueryPool && g_gpuTimeEvery > 0 && g_props.limits.timestampComputeAndGraphics &&
             vkCreateQueryPool(g_device, &qpi, nullptr, &g_passPool) == VK_SUCCESS)
             g_vkResetQueryPool(g_device, g_passPool, 0, qpi.queryCount);
         qpi.queryCount = kFrameSlots * kMarks;
@@ -7442,6 +7990,24 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         std::memcpy(g_generic.Cpu() + 256 + i * 16, iv, 16);
     }
 
+    // SmallTargets. Two players' HD Graphics 620 (Intel's ninth generation, its Windows driver) showed rectangles of
+    // wrong light where a quarter-size target is drawn into the picture (the Hackpack's god rays, bloom and depth of
+    // field): 8 x 4 texels of that target, the unit of this generation's lossless colour compression. Not reproduced
+    // here, and no fault was found in the passes or their barriers: this is a precaution for a likely driver fault, not
+    // a proven repair. That generation cannot compress a storage image, so small colour targets, which are drawn and
+    // sampled in turn, are made with that usage there (the names also match a few older GPUs: harmless).
+    // SLY2N_VKSMALLPLAIN=0 / 1: off / on with any GPU.
+    {
+        const char* name = g_props.deviceName;
+        const bool ninth = std::strstr(name, "HD Graphics 5") || std::strstr(name, "HD Graphics 6") || std::strstr(name, "Iris(R) Graphics 5") ||
+                           std::strstr(name, "Iris(R) Plus Graphics 6") || std::strstr(name, "Iris(R) Pro Graphics 5");
+        g_feat.plainSmallTargets = g_props.vendorID == 0x8086 && driver.driverID == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS && ninth;
+        if (const char* sz = std::getenv("SLY2N_VKSMALLPLAIN"); sz && *sz) g_feat.plainSmallTargets = std::atoi(sz) != 0;
+        VkFormatProperties fp;
+        vkGetPhysicalDeviceFormatProperties(g_phys, VK_FORMAT_R8G8B8A8_UNORM, &fp);
+        if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) g_feat.plainSmallTargets = false;
+        if (g_feat.plainSmallTargets) std::printf("Vulkan: %s: small colour targets without compression\n", name);
+    }
     // Keep the attribute-based draw path on these tested drivers. With the near-clip geometry stage,
     // pulled draws fault the GPU even after the geometry compiler issue is avoided. Other tiler
     // optimizations stay enabled; SLY2N_VKPULL still permits explicit retesting on driver updates.
@@ -7512,9 +8078,10 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     g_blackTexture = MakeBlack(false);
     g_blackArray = MakeBlack(true);
     g_clearProgram = CreateProgram("clear.vert", nullptr, "clear.frag", "");
-#if defined(__ANDROID__)
-    g_presentProgram = CreateProgram("present.vert", nullptr, "present.frag", "");
+#if !defined(__ANDROID__)
+    if (ForcedRotation())
 #endif
+        g_presentProgram = CreateProgram("present.vert", nullptr, "present.frag", "");
     if (g_visible)
     {
         std::string why;
@@ -7527,20 +8094,41 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
                 g_feat.pushBytes < kPushBytes ? " (uniform buffers for the large blocks: few push-constant bytes)" : "");
     // (the optional features the renderer's paths depend on: a driver-specific report says which paths it ran)
     std::printf("Vulkan: features: dynamic blend %s, dual-source blend %s, last provoking vertex %s, geometry %s, demote %s, "
-                "float16 %s, non-uniform indexing %s, depth bounds %s, %s depth\n",
+                "float16 %s, non-uniform indexing %s, depth bounds %s, vertex-stage writes %s, %s depth\n",
                 g_feat.eds3 ? "yes" : "no", g_feat.dualSrcBlend ? "yes" : "no", g_feat.provokingLast ? "yes" : "no",
                 g_feat.geometry ? "yes" : "no", g_feat.demote ? "yes" : "no", g_feat.float16 ? "yes" : "no",
-                g_feat.nonUniform ? "yes" : "no", g_feat.depthBounds ? "yes" : "no",
+                g_feat.nonUniform ? "yes" : "no", g_feat.depthBounds ? "yes" : "no", g_feat.vertexStores ? "yes" : "no",
                 g_feat.depthStencil == VK_FORMAT_D24_UNORM_S8_UINT ? "D24S8" : "D32S8");
+#if defined(__ANDROID__)
+    constexpr bool fLimits = true;
+#else
+    const bool fLimits = EnvSwitch("SLY2N_VKLIMITS", false);
+#endif
+    // (Android, the many drivers we cannot test: the limits the renderer comes near to)
+    if (fLimits)
+    {
+        const VkPhysicalDeviceLimits& l = g_props.limits;
+        std::printf("Vulkan: limits: push constants %u, storage buffers %u a stage / %u a set / range %u MB / alignment %u, dynamic uniform "
+                    "buffers %u, sampled images %u a stage, resources %u a stage, vertex outputs %u, fragment inputs %u, vertex "
+                    "attributes %u\n", l.maxPushConstantsSize, l.maxPerStageDescriptorStorageBuffers, l.maxDescriptorSetStorageBuffers,
+                    l.maxStorageBufferRange >> 20, unsigned(l.minStorageBufferOffsetAlignment), l.maxDescriptorSetUniformBuffersDynamic,
+                    l.maxPerStageDescriptorSampledImages, l.maxPerStageResources, l.maxVertexOutputComponents, l.maxFragmentInputComponents,
+                    l.maxVertexInputAttributes);
+    }
     if (g_feat.tiler)
         std::printf("Vulkan: a tile-based GPU: %s depth, in-place reads %s, MSAA on the tile %s\n",
                     g_feat.depthStencil == VK_FORMAT_D24_UNORM_S8_UINT ? "D24S8" : "D32S8",
                     g_feat.localRead ? "(local read)" : g_feat.classicFetch ? "(render pass objects)" : "off",
                     g_feat.msrtss ? "on" : "off");
+    if (const std::string replaced = cane::vk::compat::Describe(); !replaced.empty())
+        std::printf("Vulkan: an older driver, used with %s; %u storage buffers in a shader, vertex stage writes %s, %s, %u push-constant bytes\n",
+                    replaced.c_str(), g_props.limits.maxPerStageDescriptorStorageBuffers, g_feat.vertexStores ? "yes" : "no",
+                    g_feat.pushDescriptors ? "push descriptors" : "descriptor sets", g_feat.pushBytes);
     return true;
 }
 
 bool Initialized() { return g_device != VK_NULL_HANDLE; }
+bool OlderDriverRefused() { return g_olderRefused; }
 const cane::draw::Packets* DrawPackets() { return &g_packets; }
 
 void PrewarmPipelines(int32_t scope, unsigned waitMs)
@@ -7809,6 +8397,133 @@ void SetSurfaceSerial(uint64_t (*serial)())
     g_surfaceSerial = serial && g_surface ? serial() : 0;
 }
 
+void StoreAlways(bool on) { g_storeAlways = on; }
+bool DropVertexStores(GLuint program, bool fCompute)
+{
+    Program* p = g_programs.Get(program);
+    if (!p || p->uniformBuffer != (p->info->pushSize > g_feat.pushBytes)) return false;
+    const std::string_view read = "CANE_CACHEREAD=1", none = "CANE_NOVTXSTORE=1";
+    std::string_view rest = p->info->defines;
+    if (rest.substr(0, none.size()) == none) return false;
+    if (rest.substr(0, read.size()) == read)
+    {
+        if (fCompute) return false;
+        rest.remove_prefix(std::min(rest.size(), read.size() + 1));
+    }
+    const std::string wanted = std::string(fCompute ? read : none) + (rest.empty() ? "" : ";") + std::string(rest);
+    for (size_t i = 0; i < Shaders::programCount; ++i)
+    {
+        const Shaders::Program& q = Shaders::programs[i];
+        if (std::strcmp(q.vert, p->info->vert) || std::strcmp(q.frag, p->info->frag) || wanted != q.defines || q.pushSize != p->info->pushSize ||
+            q.uniformCount != p->info->uniformCount || (p->uniformBuffer && !q.spirvUbo[0]))
+            continue;
+        // (the same uniforms at the same places: the program keeps its name, locations and values)
+        bool same = true;
+        for (uint32_t k = 0; k < q.uniformCount; ++k)
+            same = same && !std::strcmp(q.uniforms[k].name, p->info->uniforms[k].name) && q.uniforms[k].offset == p->info->uniforms[k].offset &&
+                   q.uniforms[k].type == p->info->uniforms[k].type && q.uniforms[k].binding == p->info->uniforms[k].binding;
+        if (!same || (fCompute && !MakeFillStage(q))) return false;
+        std::unique_ptr<Program> made = MakeProgram(&q, p->uniformBuffer);
+        made->constants = p->constants;
+        made->samplerUnit = p->samplerUnit;
+        for (VkShaderModule m : p->modules) if (m) g_retiredModules.push_back(m);
+        for (VkShaderModule m : p->modulesMv) if (m) g_retiredModules.push_back(m);
+        *p = std::move(*made);
+        InvalidateBound();
+        b.pipelineDirty = true;
+        return true;
+    }
+    return false;
+}
+
+bool CacheFilled(GLuint program)
+{
+    const Program* p = g_programs.Get(program);
+    return p && p->info && p->info->spirvComp && g_fill.info == p->info && g_fill.pipeline;
+}
+void FillCache(GLuint program, GLint first, GLsizei count, GLuint draw)
+{
+    if (!CacheFilled(program) || first < 0 || count <= 0) return;
+    const Program& p = *g_programs.Get(program);
+    const Shaders::Program& info = *p.info;
+    FillParams params{first, uint32_t(count), draw, 0, {}};
+    Buffer* vertices = FillSource(info, params);
+    Buffer* output = g_buffers.Get(s.storage[kFillOutput].buffer);
+    if (!output || !output->vk) return;
+    if (!vertices)
+    {
+        static bool s_said = false;
+        if (!s_said) std::printf("Vulkan: %s: a vertex array the compute stage cannot read, its draw's writes are missing\n", info.key);
+        s_said = true;
+        return;
+    }
+    if (!g_recording) BeginFrame();
+    // the ring memory first, in one piece: taking it may submit what is recorded and begin the ring anew
+    const uint32_t bytes = info.pushSize, place = uint32_t(Align(sizeof(FillParams), 256));
+    bool fUniforms;
+    Upload u;
+    do
+    {
+        fUniforms = g_fillUniforms.segment != g_segment || g_fillUniforms.bytes != p.constants;
+        u = Ring(place + (fUniforms ? bytes : 0), 256);
+    } while (!fUniforms && g_fillUniforms.segment != g_segment);
+    std::memcpy(u.cpu, &params, sizeof params);
+    if (fUniforms)
+    {
+        std::memcpy(u.cpu + place, p.constants.data(), bytes);
+        g_fillUniforms = {g_segment, p.constants, u.buffer, u.offset + place};
+    }
+    // the instance the draw will be in, as PrepareDraw finds it
+    FlushCopies();
+    ApplyTarget();
+    std::array<VkDescriptorBufferInfo, kMaxBindings> infos{};
+    std::array<VkWriteDescriptorSet, kMaxBindings> writes{};
+    uint32_t n = 0;
+    Fill fill{FrameSet(g_fill.set), (params.count + kFillGroup - 1) / kFillGroup, nullptr};
+    for (unsigned mask = info.storageMaskComp; mask; mask &= mask - 1)
+    {
+        const unsigned slot = unsigned(std::countr_zero(mask));
+        if (slot == kFillVertices) Use(*vertices), infos[n] = {vertices->vk, vertices->offset, vertices->size};
+        else if (slot == kFillParams) infos[n] = {u.buffer, u.offset, sizeof(FillParams)};
+        else if (slot == kFillUniforms) infos[n] = {g_fillUniforms.buffer, g_fillUniforms.offset, bytes};
+        else infos[n] = StorageInfo(s.storage[slot]);
+        VkWriteDescriptorSet& w = writes[n];
+        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet = fill.set;
+        w.dstBinding = slot;
+        w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        w.pBufferInfo = &infos[n++];
+    }
+    vkUpdateDescriptorSets(g_device, n, writes.data(), 0, nullptr);
+    // (ahead of the instance only if none of its draws so far read these vertices' old contents, or a fill's)
+    const uint32_t lo = params.first, hi = lo + params.count;
+    const bool fFilled = output->fillInstance == g_instanceSerial && lo < output->fillHi && hi > output->fillLo;
+    if (g_inRendering && (!g_fillList || fFilled || output->readInstance == g_instanceSerial))
+    {
+        EndRendering();
+        ++g_splits;
+    }
+    const uint64_t instance = g_inRendering ? g_instanceSerial : g_instanceSerial + 1;   // (the draw's)
+    if (output->fillInstance != instance) output->fillLo = lo, output->fillHi = hi;
+    else output->fillLo = std::min(output->fillLo, lo), output->fillHi = std::max(output->fillHi, hi);
+    output->fillInstance = instance;
+    if (!g_threaded) return RunFills(Main(), g_fill, &fill);
+    Stream& stream = S(Main());
+    Fill* kept = static_cast<Fill*>(stream.Alloc(sizeof(Fill)));
+    *kept = fill;
+    if (g_inRendering)
+    {
+        (g_fillList->last ? g_fillList->last->next : g_fillList->first) = kept;
+        g_fillList->last = kept;
+    }
+    else stream.Rec([kept, stage = g_fill](VkCommandBuffer c) { RunFills(c, stage, kept); });
+}
+void NoteCacheRead(GLuint buffer)
+{
+    if (Buffer* buf = g_buffers.Get(buffer)) buf->readInstance = g_instanceSerial;
+}
+
 void SetSwapInterval(int interval)
 {
     const int v = std::clamp(interval, 0, 1);
@@ -7817,15 +8532,17 @@ void SetSwapInterval(int interval)
     g_swapchainStale = true;
 }
 
-int SampleWindowPicture()
+int SampleWindowPicture() { return SamplePicture(0); }
+int SamplePicture(GLuint framebuffer)
 {
-    Image* im = g_windowImage.get();
-    if (!g_device || !im || im->samples > 1 || im->width == 0 || im->height == 0) return -1;
+    unsigned level = 0, layer = 0;
+    Image* im = g_device ? framebuffer ? ColorImageOf(framebuffer, &level, &layer) : g_windowImage.get() : nullptr;
+    if (!im || im->samples > 1 || im->width == 0 || im->height == 0) return -1;
     const GLint w = GLint(im->width), h = GLint(im->height);
     std::vector<uint8_t> px(size_t(w) * size_t(h) * 4);
     const GLuint read = s.readFramebuffer;
     const GLint pack = s.packAlignment;
-    s.readFramebuffer = 0;
+    s.readFramebuffer = framebuffer;
     s.packAlignment = 4;
     ReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
     s.readFramebuffer = read;
@@ -7896,6 +8613,12 @@ void Present()
                 pic.rotation = g_swapRotation;
                 pic.imageSlot = uint32_t(win.slot);
                 pic.samplerSlot = uint32_t(SamplerSlot(sp));
+                if (g_feat.textureSet)
+                {
+                    const SetPlace place{pic.imageSlot, pic.samplerSlot};
+                    pic.set = TextureSet(&place, 1);
+                    pic.imageSlot = pic.samplerSlot = 0;
+                }
             }
             Barriers bar;
             bar.Image(win, win.layout, layout);
@@ -8250,7 +8973,7 @@ const Shaders::Program& PostLayout(bool extended)
 GLuint BuildPostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes,
                        const Shaders::Program& layout)
 {
-    if (!g_device || !g_setLayoutUniforms || !vertex || !fragment || !vsBytes || !fsBytes || vsBytes % 4 || fsBytes % 4 ||
+    if (!g_device || g_feat.textureSet || !g_setLayoutUniforms || !vertex || !fragment || !vsBytes || !fsBytes || vsBytes % 4 || fsBytes % 4 ||
         layout.pushSize > g_props.limits.maxUniformBufferRange) return 0;
     auto p = std::make_unique<Program>();
     p->info = &layout;
@@ -8397,7 +9120,7 @@ bool SetPostEffectDataV2(GLuint program, const void* data, size_t bytes, unsigne
     // A very large set of world uploads can force Ring() to submit. Drain
     // before PrepareDraw binds the target and pipeline, never mid-draw.
     Frame& f = Cur();
-    if (f.ring.size() * kRingChunkSize >= kRingBudget &&
+    if (f.ring.size() * g_ringSize.chunk >= g_ringSize.budget &&
         std::none_of(f.ring.begin(), f.ring.end(), [](const RingChunk& chunk) {
             return Align(chunk.cursor, g_uniformAlign) + kPostFrameBytesV2 <= chunk.alloc.size;
         })) DrainRing();
@@ -8476,14 +9199,26 @@ GLuint CreateProgram(const char* vertexFile, const char* geometryFile, const cha
     if (geometryFile && !g_feat.geometry) return 0;
     const bool fetch = key.find("CANE_FETCH=") != std::string::npos;
     if (fetch && !g_feat.localRead && !g_feat.classicFetch) return 0;
-    const Shaders::Program* info = nullptr;
-    for (size_t i = 0; i < Shaders::programCount; ++i)
+    auto find = [&](const std::string& wanted) -> const Shaders::Program* {
+        for (size_t i = 0; i < Shaders::programCount; ++i)
+        {
+            const Shaders::Program& p = Shaders::programs[i];
+            if (std::strcmp(p.vert, vertexFile) || std::strcmp(p.frag, fragmentFile) || wanted != p.defines) continue;
+            if ((geometryFile == nullptr) != (p.geom == nullptr) || (geometryFile && std::strcmp(geometryFile, p.geom))) continue;
+            return &p;
+        }
+        return nullptr;
+    };
+    const Shaders::Program* info = find(key);
+    // (a vertex stage may write storage buffers only with vertexPipelineStoresAndAtomics: without it a program with such
+    // a stage, Sly 1's glob, comes as the variant without the writes and a compute
+    // stage that makes them, else as the one that does without)
+    if (!g_feat.vertexStores)
     {
-        const Shaders::Program& p = Shaders::programs[i];
-        if (std::strcmp(p.vert, vertexFile) || std::strcmp(p.frag, fragmentFile) || key != p.defines) continue;
-        if ((geometryFile == nullptr) != (p.geom == nullptr) || (geometryFile && std::strcmp(geometryFile, p.geom))) continue;
-        info = &p;
-        break;
+        const std::string rest = key.empty() ? key : ";" + key;
+        const Shaders::Program* p = find("CANE_CACHEREAD=1" + rest);
+        if (!p || !MakeFillStage(*p)) p = find("CANE_NOVTXSTORE=1" + rest);
+        if (p) info = p;
     }
     if (!info || info->pushSize > (g_largeBlocks ? kUniformBlockBytes : kPushBytes)) return 0;
     // (fewer push-constant bytes than the block: the variant reading it from set 2)
@@ -8621,6 +9356,7 @@ void DestroyAll()
         for (VkSampler sm : g_vkSamplers) vkDestroySampler(g_device, sm, nullptr);
         g_vkSamplers.clear();
         g_samplerSlots.clear();
+        g_slotViews2D.clear(); g_slotViewsArray.clear();
         g_freeSlots2D.clear(); g_freeSlotsArray.clear(); g_nextSlot2D = g_nextSlotArray = 1;
         DestroySwapchain();
         if (g_queryPool) vkDestroyQueryPool(g_device, g_queryPool, nullptr);
@@ -8641,6 +9377,7 @@ void DestroyAll()
 #ifdef CANE_VK_POST_RAYS
         PostRays::Destroy();
 #endif
+        DestroyFillStage();
         if (g_pipelineLayout) vkDestroyPipelineLayout(g_device, g_pipelineLayout, nullptr);
         if (g_setLayoutTextures) vkDestroyDescriptorSetLayout(g_device, g_setLayoutTextures, nullptr);
         if (g_setLayoutBuffers) vkDestroyDescriptorSetLayout(g_device, g_setLayoutBuffers, nullptr);
@@ -8656,6 +9393,7 @@ void DestroyAll()
             if (*heap) { (*heap)->Destroy(); heap->reset(); }
         for (auto& [t, heap] : g_imageHeaps) heap->Destroy();
         g_imageHeaps.clear();
+        cane::vk::compat::Shutdown(g_device);
         vkDestroyDevice(g_device, nullptr);
         g_device = VK_NULL_HANDLE;
     }
@@ -8675,6 +9413,9 @@ void DestroyAll()
 
 void Shutdown()
 {
+    if (g_ringSize.test && g_device)
+        std::printf("Vulkan: upload ring of %llu KB: drained %llu times, %llu of them before a draw\n",
+                    (unsigned long long)(g_ringSize.budget >> 10), (unsigned long long)g_ringDrains, (unsigned long long)g_ringDrawDrains);
     DestroyAll();
     g_surfaceSerialFn = nullptr;
     g_surfaceSerial = 0;

@@ -484,9 +484,20 @@ def layout_devices(cells):
  return atlas,rects
 for _name,_id,_fn in VR_DEVICES:globals()['compose_'+_name]=_fn
 VR_DEVICE_SOURCES=[(name,'compose_'+name) for name,_,_ in VR_DEVICES]
+# (after the VR pictures, so theirs stay where they are. The Wii U GamePad: Family 18, whose icons are the 'wiiu' atlas)
+# Kenney's silhouette with its tiny face button holes made as large as the Pro Controller's, and holes for + / - / Home.
+def compose_wiiugamepad(z):
+ subs=svg_subpaths(z.read('Nintendo WiiU/Vector/wiiu_controller.svg'))
+ width=lambda q:max(p[0] for p in q)-min(p[0] for p in q)
+ body=max(subs,key=width)
+ shapes=[('add',body)]+[('cut',q) for q in subs if q is not body and width(q)>2.5]
+ shapes+=[('cut',circle(x,y,1.5)) for x,y in ((49,38),(52,35),(46,35),(49,32))]
+ return shapes+[('cut',circle(x,y,1.1)) for x,y in ((49,41.6),(49,44.4),(32,43.5))]
+GAMEPAD_DEVICE=[('wiiugamepad','compose_wiiugamepad')]
 def pack_devices(z):
- return layout_devices(device_cells(z,DEVICES+VR_DEVICE_SOURCES))
+ return layout_devices(device_cells(z,DEVICES+VR_DEVICE_SOURCES+GAMEPAD_DEVICE))
 def device_id(fam):
+ if fam=='wiiugamepad':return 18
  for name,ident,_ in VR_DEVICES:
   if name==fam:return ident
  return FAMILIES.index(fam)

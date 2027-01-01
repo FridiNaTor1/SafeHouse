@@ -34,9 +34,10 @@ RTGT* PrtgtGet(int irtgt);
 int IrtgtAcquire(const void* powner);
 // orig: 0x001BED18 (the target side: given back)
 void ReleaseRtgt(const void* powner);
-// Whole-world teardown. Keep the GPU resources for the next pair of monitors.
-void ResetRtgtOwners();
 int IrtgtOfOwner(const void* powner);
+// Free in every new world: the owners are the characters' cameras (class 6) of the old world and go with it, without
+// being called. (A talk cut short by a world change kept both targets: empty windows in every later talk.)
+void ResetRtgts();
 // The owner's camera this frame: its position and the object's MATRIX3 rows b0, b1, b2 (as 0x1A6318 returns them).
 void SetRtgtCamera(int irtgt, const glm::vec3& pos, const glm::vec3& b0, const glm::vec3& b1, const glm::vec3& b2,
                    float radFovY = 1.0f, float sNear = 4.0f);

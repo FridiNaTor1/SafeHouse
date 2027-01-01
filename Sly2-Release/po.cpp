@@ -4,6 +4,8 @@
 // slot 79 (0x1D7418 / 0x1D7480).
 #include "po.h"
 #include "coop.h"
+#include "region.h"
+#include "disc.h"
 #include "vr.h"
 #include "actioninput.h"
 #include "rope.h"
@@ -387,7 +389,9 @@ void UpdateAllPadctls()
             if (std::sscanf(q, "%d@%f", &oid, &t) != 2 || g_clock.t < t) continue;
             if (std::find(s_aqDone.begin(), s_aqDone.end(), q) != s_aqDone.end()) continue;
             s_aqDone.push_back(q);
-            if (LO* plo = PloFindSwObjectByOid(g_psw, oid))
+            // (0: the world's safe house, its choice of character)
+            LO* ploSafe = oid == 0 && !AploOfClass(g_psw, 0x46).empty() ? AploOfClass(g_psw, 0x46)[0] : nullptr;
+            if (LO* plo = ploSafe ? ploSafe : PloFindSwObjectByOid(g_psw, oid))
             {
                 if (!plo->fInWorld) AddLo(g_psw, plo);
                 EnablePo(g_psw, plo, 1);
@@ -572,7 +576,10 @@ void UpdateSafeHouse(LO* plo)
     {
         if (o.eopid != 1338 || o.aval.size() < 3) continue;
         if (o.aval[0].n != oidCur) continue;
-        if (!GrfbtnTakePressed(uint32_t(o.aval[1].n))) continue;
+        // (the choice is confirmed as the menus are, and its lines (texts 0x131..0x134) name that button: the disc's data
+        // has the button of its own region, Cross here and Circle on the Japanese disc)
+        const uint32_t grfDisc = uint32_t(o.aval[1].n);
+        if (!GrfbtnTakePressed(grfDisc == 0x40 && !g_disc.FJapaneseBuild() ? BtnMenuConfirm() : grfDisc)) continue;
         const OID oidTarget = o.aval[2].n;
         if (oidTarget == -1) continue;
         if (oidTarget == 0x378) SetShopPage(0);
@@ -589,7 +596,7 @@ void UpdateSafeHouse(LO* plo)
     // QoL DEVIATION (U33, see RefSetSafeHouseStates): Episode 4's safe house has no action (option 1338) for Murray
     // and no script 27262 (the other hubs' {9, CROSS, 27262}, which starts the exit script 27254 with Murray as in
     // 27264 / 27266 for Sly / Bentley). Do the same here.
-    if (sh.fMurrayQol && oidCur == 9 && GrfbtnTakePressed(64))
+    if (sh.fMurrayQol && oidCur == 9 && GrfbtnTakePressed(BtnMenuConfirm()))
     {
         LO* pscpt = PloFindSwObjectByOid(g_psw, 27254);
         LO* plo9 = PloFindSwObjectByOid(g_psw, 9);

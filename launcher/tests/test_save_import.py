@@ -12,7 +12,9 @@ import shutil
 import struct
 import subprocess
 import tempfile
-from save_fixtures import generate
+from save_fixtures import _psu, generate, sly1_slot
+
+ASSET_VERSION = 2  # Sly 1's (platform/install.h)
 
 
 def write_json(path, obj):
@@ -46,6 +48,19 @@ class Launcher:
         self.config = self.root / "data/config/launcher.json"
         write_json(self.config, dict(check_updates=False, ui_scale=scale, language=self.lang, regions={self.game: region}))
         # Only the slot schema is needed. There are no game files in the fixture.
+        if game == 1:
+            # One record layout on every disc: the importer only needs an installed game.
+            self.user = self.root / "data/user"
+            self.saves = self.user / "Saves"
+            self.saves.mkdir(exist_ok=True)
+            for key, serial, sha in (
+                    ("europe", "SCES_509.17", "cfab20b47a0b9ae1c9eb47d278a48704ca8e272505594c6705de1525a7cccb91"),
+                    ("usa", "SCUS_971.98", "d4ba3ce30047ffb2a825ef13d37a48c4df63aa57977157a194f66bd0b859796c")):
+                directory = self.root / "data/installations" / ("sly1-" + key)
+                write_json(directory / "installation.json", dict(schema=1, disc=serial, disc_sha256=sha,
+                           asset_version=ASSET_VERSION))
+                write_json(directory / "extraction_manifest.json", dict(schemaVersion=1))
+            return
         two = game == 2
         world, length, total = ("Front End", 20632, 2582452) if two else ("dvd_menu", 21764, 2978085)
         records = bytearray(12000)
@@ -93,12 +108,24 @@ class Launcher:
 def run(r, game, path, other):
     r.prepare(game)
     files = generate(path, game)
-    slot = r.saves / "save3"
-    occupied = {r.saves / "save1": b"private", r.saves / "save2.mods.json": b"{}"}
+    one = game == 1
+    name = "slot%d.sav" if one else "save%d"
+    slot = r.saves / (name % 3)
+    occupied = {r.saves / (name % 1): b"private", r.saves / "save2.mods.json": b"{}"}
     for f, b in occupied.items():
         f.write_bytes(b)
     prefix = r.game + "-"
-    sample = files["raw"].read_bytes()
+    sample = raw = files["raw"].read_bytes()
+    if one:  # the runtime's own header in front; such a file is taken too
+        sample = sly1_slot(raw)
+        (path / "slot9.sav").write_bytes(sample)
+        assert r.preview(r.shot(prefix + "slot-file", path / "slot9.sav"))
+        (path / "slot8.sav").write_bytes(sample[:-9] + bytes([sample[-9] ^ 1]) + sample[-8:])
+        assert not r.preview(r.shot(prefix + "slot-damaged", path / "slot8.sav"))
+        for serial in ("BESCES-50917", "BISCPS-15036", "BKSCKA-20004"):  # the other discs' folders
+            other_disc = path / (serial + ".psu")
+            other_disc.write_bytes(_psu(serial + "YAOTWTD!", raw))
+            assert r.preview(r.shot(prefix + serial, other_disc)), serial
     for key in ("raw", "folder", "ps2", "ps2_no_spare", "card", "beside", "psu", "psv", "zip"):
         rows = r.shot(prefix + key, files[key])
         assert r.preview(rows) and not slot.exists(), key
@@ -115,24 +142,24 @@ def run(r, game, path, other):
             assert r.preview(preview)
             button = r.point(preview, "Import save")
         r.shot(prefix + case, files["zip"], button)
-        assert slot.read_bytes() == sample and not (r.saves / "save4").exists(), case
+        assert slot.read_bytes() == sample and not (r.saves / (name % 4)).exists(), case
     single = path / (prefix + "slot2")
     single.mkdir()
-    (single / "save2").write_bytes(sample)
+    (single / "save2").write_bytes(raw)
     assert r.preview(r.shot(prefix + "folder-slot2", single))
     snapshot = path / (prefix + "invalid.p2s.backup")
-    snapshot.write_bytes(sample)
+    snapshot.write_bytes(raw)
     assert not r.preview(r.shot(prefix + "snapshot", snapshot))
-    for name in ("bad_crc", "traversal", "cycle", "bad_fat"):
-        assert not r.preview(r.shot(prefix + name, files[name])), name
-    for name, bad in (("layout", sample[:-1] + bytes([sample[-1] ^ 1])),
-                      ("empty", bytes(len(sample) - 8) + sample[-8:]), ("wrong", other),
-                      ("truncated", sample[:-1])):
-        p = path / (name + ".sav")
+    for case in ("bad_crc", "traversal", "cycle", "bad_fat"):
+        assert not r.preview(r.shot(prefix + case, files[case])), case
+    empty = raw[:8] + bytes(len(raw) - 8) if one else bytes(len(raw) - 8) + raw[-8:]
+    for case, bad in (("layout", raw[:-1] + bytes([raw[-1] ^ 1])), ("empty", empty), ("wrong", other),
+                      ("truncated", raw[:-1])):
+        p = path / (case + ".sav")
         p.write_bytes(bad)
-        assert not r.preview(r.shot(prefix + name, p)), name
+        assert not r.preview(r.shot(prefix + case, p)), case
     assert all(f.read_bytes() == b for f, b in occupied.items())
-    assert slot.read_bytes() == sample and not (r.saves / "save4").exists()
+    assert slot.read_bytes() == sample and not (r.saves / (name % 4)).exists()
     assert not (path / "save1").exists() and not (r.root / "save1").exists()
     print(prefix, "OK", flush=True)
 
@@ -142,8 +169,9 @@ if __name__ == "__main__":
     ap.add_argument("launcher", type=Path)
     ap.add_argument("output", type=Path)
     ap.add_argument("--language", default="en")
+    ap.add_argument("--games", type=int, nargs="+", choices=(1, 2, 3), default=(1, 2, 3))
     args = ap.parse_args()
     launcher = Launcher(args.output.resolve(), args.launcher.resolve(strict=True), args.language)
     with tempfile.TemporaryDirectory(dir=launcher.root) as tmp:
-        for i in (2, 3):
+        for i in args.games:
             run(launcher, i, Path(tmp), bytes(0x6808 if i == 2 else 0x5408))

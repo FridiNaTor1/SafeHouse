@@ -101,6 +101,11 @@ void ReleaseRtgt(const void* powner)
     if (g_pfnRtgtGiven) g_pfnRtgtGiven(powner);
 }
 
+void ResetRtgts()
+{
+    for (RTGT& r : s_artgt) r.powner = nullptr;
+}
+
 void SetRtgtCamera(int irtgt, const glm::vec3& pos, const glm::vec3& b0, const glm::vec3& b1, const glm::vec3& b2,
                    float radFovY, float sNear)
 {
