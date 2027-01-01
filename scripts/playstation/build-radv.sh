@@ -48,10 +48,15 @@ fetch https://dri.freedesktop.org/libdrm/libdrm-2.4.125.tar.xz \
     git am -q "$PS4_KIT"/gpu/mesa-patches/*.patch
 )
 git -C "$PSB/src/libdrm" init -q
+# SceLibcInternal exports qsort_s but the OpenOrbis C headers only declare
+# qsort. Select Mesa's portable, thread-local qsort implementation.
+sed -i "/^  'qsort_s': '',/d" "$PSB/src/mesa/meson.build"
+# Report independent compiler errors in the same run.
+sed -i 's/^ninja -C /ninja -k 0 -C /' "$PS4_KIT/gpu/build-mesa.sh"
 # Meson uses the sysroot's zlib for the shader cache.
 cp "$PSB/lib/libz.a" "$OPENORBIS/lib/"
 bash "$PS4_KIT/gpu/build-mesa.sh" > "$PSB/mesa.log" 2>&1 || {
-    grep -m 12 -E 'error:|ERROR:|FAILED:' "$PSB/mesa.log" || true
+    grep -E 'error:|ERROR:' "$PSB/mesa.log" | sort -u | head -40 || true
     tail -30 "$PSB/mesa.log"
     exit 1
 }

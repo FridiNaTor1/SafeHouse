@@ -64,7 +64,8 @@ jobs:
           sudo apt-get update && sudo apt-get install -y "${tools[@]}"
       - name: Cache generated game shaders
         if: matrix.console == 'ps4'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: shaders
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/ps4-shaders/vk_shaders.cpp
           key: ps4-shaders-noble-${{ hashFiles('cmake/*shaders.py', 'Sly2-Release/*.vert', 'Sly2-Release/*.frag', 'Sly3-Release/*.vert', 'Sly3-Release/*.geom', 'Sly3-Release/*.frag', 'Sly3-Release/mod_atmosphere.h', 'Sly3-Release/mod_surface_water.h', 'platform/vulkan/shaders/**') }}
@@ -72,6 +73,12 @@ jobs:
         env:
           CONSOLE: ${{ matrix.console }}
         run: bash scripts/playstation/check-port.sh "$CONSOLE"
+      - name: Save generated game shaders
+        if: matrix.console == 'ps4' && steps.shaders.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/ps4-shaders/vk_shaders.cpp
+          key: ${{ steps.shaders.outputs.cache-primary-key }}
       - name: Restore pinned PS4 graphics libraries
         if: matrix.console == 'ps4' && inputs.videoout
         id: radv
