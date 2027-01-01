@@ -3,7 +3,7 @@
 Pass an executable and one or more extracted PAL/USA installation directories.
 The checkpoint probe checks the springboard attachment and collision records.
 For one installation, --guru-save PATH also resumes a Dark Caves completion
-save from the title, picks Bentley and places him once above the springboard.
+save from the title and drives Bentley from the hideout to the springboard.
 The bounce, travel to the marker and start of Unleash the Guru use game logic.
 """
 
@@ -13,21 +13,6 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-
-
-GURU_ROUTE = """after-warp 0
-waitcmd 4268 33 5500 ever
-input 270 START@189
-wait 60
-input 270 LEFT@16+4,CROSS@62+4
-wait 380
-setpos 5540 4481 2490
-wait 170
-aim 120 6660 4512 walk -
-input 110 CIRCLE@22+3,CIRCLE@55+3
-waittask 1806 2 3700 -
-wait 80
-"""
 
 
 def play(exe, data, checkpoint, save=None):
@@ -46,12 +31,13 @@ def play(exe, data, checkpoint, save=None):
         if save is not None:
             (root / "Saves").mkdir()
             (root / "Saves" / "save2").write_bytes(save.read_bytes())
-            route = root / "guru.route"
-            route.write_text(GURU_ROUTE, encoding="ascii")
+            # Keep the save's guard sequence for the on-foot route.
+            env.pop("SLY2N_RANDSEED", None)
+            route = Path(__file__).resolve().with_name("guru-bridge.route")
             env.update(SLY2N_ROUTE=str(route), SLY2N_SAVEPRINT="1", SLY2_NOMOVIE="1",
                        SLY2N_PADDEBUG="1", SLY2N_HZPRINT="10")
         cmd = [exe, "--data-dir", data, "--user-dir", root, "--mods", root / "mods", "--no-mod-packages",
-               "--world", checkpoint, "--frames", "8500" if save else "150", "--headless", "--fixed-dt"]
+               "--world", checkpoint, "--frames", "13500" if save else "150", "--headless", "--fixed-dt"]
         if checkpoint == "3:2327":
             cmd.extend(["--press", "START@90+3"])
         return subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -78,6 +64,9 @@ def check(checkpoint, output, pal):
                       r"hz \d+ .* at 55\d\d\.\d+ 44\d\d\.\d+ 34\d\d\.\d+ floor -1 ",
                       launch, r"hz \d+ .* at [56]\d{3}\.\d+ 4\d{3}\.\d+ 30\d\d\.\d+ floor 1 ",
                       r"task3: state 1806 -> 2 \(state 1\)", r"route: completed at frame "]
+            failure = re.search(r"route: (?:failed|timeout|.*setpos).*", output)
+            if failure:
+                raise ValueError(f"Bentley resume: {failure.group()}")
             for event in events:
                 match = re.search(event, output)
                 if not match:

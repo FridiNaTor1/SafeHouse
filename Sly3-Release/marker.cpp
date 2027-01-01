@@ -2,6 +2,7 @@
 // 0x22A060, the placement 0x22A220, Draw 0x22A908) and what shows them: L3 (0x140338, from the players' update
 // 0x1403D0) and the binocucom's view (0x150160). See marker.h.
 #include "marker.h"
+#include "vehicle.h"
 #include "game/sly3.h"
 #include "game/task3.h"
 
@@ -512,6 +513,9 @@ void RevealWorldMarkers(LO* rider)
         if (player && screen)
         {
             const glm::vec3 pos = PosWorld(player);
+            // The pirate mission car is an SO. Its disc markers have the
+            // default on-foot player filter, even though the car collects them.
+            const bool missionCar = FDrivingMissionRcCar3(player);
             int bestRank = 3;
             float nearest = 0.0f;
             for (auto& [plo, marker] : s_mpmarker)
@@ -521,7 +525,9 @@ void RevealWorldMarkers(LO* rider)
                 // A shark gets the player's pad but need not match the waypoint's
                 // character filter. This is display only. UpdateMarker still tests
                 // the controlled object for all actual entry/exit events.
-                if (!FIsLoDerivedFrom(player, marker.cidPlayer) &&
+                const bool carObjective = missionCar && marker.kind == 1 && marker.cidPlayer == 0x32 &&
+                                          FAloDrawn(g_psw, static_cast<const ALO*>(candidate));
+                if (!carObjective && !FIsLoDerivedFrom(player, marker.cidPlayer) &&
                     !(rider && marker.kind == 1 && FIsLoDerivedFrom(rider, marker.cidPlayer))) continue;
                 float alpha, label;
                 MarkerAlphas(candidate, marker, &alpha, &label);

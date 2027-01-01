@@ -3,4 +3,6 @@ waitpo 38546 2500
 # Let the mission's automatic reveal expire before the driver's own request.
 wait 800
 input 20 R3@1+5
+wait 800
+input 20 L3@1+5
 wait 60
