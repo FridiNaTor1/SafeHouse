@@ -27,6 +27,12 @@ endif()
 find_program(SAFEHOUSE_PS4_BASH bash REQUIRED)
 find_program(SAFEHOUSE_PS4_PYTHON python3 REQUIRED)
 find_program(SAFEHOUSE_PS4_GLSLANG glslangValidator REQUIRED)
+option(SAFEHOUSE_PS4_BUILD_PKG "Build the OpenOrbis diagnostic PKG" ON)
+if(SAFEHOUSE_PS4_BUILD_PKG)
+  find_program(SAFEHOUSE_PS4_CREATE_FSELF create-fself HINTS "${OO_PS4_TOOLCHAIN}/bin/linux" REQUIRED)
+  find_program(SAFEHOUSE_PS4_CREATE_GP4 create-gp4 HINTS "${OO_PS4_TOOLCHAIN}/bin/linux" REQUIRED)
+  find_program(SAFEHOUSE_PS4_PKGTOOL PkgTool.Core HINTS "${OO_PS4_TOOLCHAIN}/bin/linux" REQUIRED)
+endif()
 
 set(SAFEHOUSE_PS4_KIT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../build/ps4-kit" CACHE PATH
     "PS4 Kit checkout containing gpu/ps4_vk_wsi.cpp and its headers")
@@ -45,7 +51,18 @@ set(_ps4_env
   "PSB=${SAFEHOUSE_PS4_DRIVER_ROOT}"
   "PS4_KIT_ROOT=${SAFEHOUSE_PS4_KIT_ROOT}"
   "GLSLANG_VALIDATOR=${SAFEHOUSE_PS4_GLSLANG}"
+  "CREATE_FSELF=${SAFEHOUSE_PS4_CREATE_FSELF}"
+  "CREATE_GP4=${SAFEHOUSE_PS4_CREATE_GP4}"
+  "PKGTOOL_CORE=${SAFEHOUSE_PS4_PKGTOOL}"
   "GITHUB_SHA=${CANE_GIT_HASH}")
+set(_ps4_package_step)
+set(_ps4_package_dependency)
+if(SAFEHOUSE_PS4_BUILD_PKG)
+  set(_ps4_package_step
+    COMMAND ${CMAKE_COMMAND} -E env ${_ps4_env}
+            "${SAFEHOUSE_PS4_BASH}" "${CMAKE_SOURCE_DIR}/scripts/playstation/package-openorbis.sh")
+  set(_ps4_package_dependency "${CMAKE_SOURCE_DIR}/scripts/playstation/package-openorbis.sh")
+endif()
 
 add_custom_command(
   OUTPUT "${SAFEHOUSE_PS4_BUILD_ROOT}/ps4-package-input/SafeHouse-PS4-USB-Test.elf"
@@ -55,12 +72,14 @@ add_custom_command(
           "${SAFEHOUSE_PS4_BASH}" "${CMAKE_SOURCE_DIR}/scripts/playstation/link-probe.sh"
   COMMAND ${CMAKE_COMMAND} -E env ${_ps4_env}
           "${SAFEHOUSE_PS4_BASH}" "${CMAKE_SOURCE_DIR}/scripts/playstation/package-input.sh"
+  ${_ps4_package_step}
   COMMAND ${CMAKE_COMMAND} -E echo
-          "PS4 package input is ready; this is not an installable PKG."
+          "PS4 package input is ready; any PKG is diagnostic-only, not the full SafeHouse game."
   DEPENDS
     "${CMAKE_SOURCE_DIR}/scripts/playstation/check-port.sh"
     "${CMAKE_SOURCE_DIR}/scripts/playstation/link-probe.sh"
     "${CMAKE_SOURCE_DIR}/scripts/playstation/package-input.sh"
+    ${_ps4_package_dependency}
     "${CMAKE_SOURCE_DIR}/scripts/playstation/videoout_probe.cpp"
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
   VERBATIM)

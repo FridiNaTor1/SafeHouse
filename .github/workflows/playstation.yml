@@ -154,6 +154,7 @@ jobs:
           -DSAFEHOUSE_PS4_DRIVER_ROOT="$PSB"
           -DSAFEHOUSE_PS4_KIT_ROOT="$GITHUB_WORKSPACE/build/ps4-kit"
           -DSAFEHOUSE_PS4_BUILD_ROOT="$GITHUB_WORKSPACE/build"
+          -DSAFEHOUSE_PS4_BUILD_PKG=ON
           -DCANE_GIT_HASH="$GITHUB_SHA"
       - name: Build the PS4 CMake package-input target
         if: matrix.console == 'ps4' && inputs.videoout && inputs.package_input

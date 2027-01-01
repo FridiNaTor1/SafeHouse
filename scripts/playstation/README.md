@@ -6,11 +6,10 @@ Select **PlayStation port checks** in Actions, choose **Run workflow** on main a
 
 When **Export the PS4 package input and manifest** is enabled, the run also saves
 `SafeHouse-PS4-package-input`. This is a verified package-input bundle containing
-the diagnostic ELF, compiler report, manifest and checksums. It is deliberately
-not an installable `.pkg`: the complete SafeHouse runtime is not yet a PS4 CMake
-target and no authorized PS4 package signer is stored in this repository. Do not
-rename the ELF to `eboot.bin`; use the authorized OpenOrbis packaging/signing
-step only after those two prerequisites are available.
+the diagnostic ELF, an OpenOrbis-built development `.pkg`, compiler report,
+manifest and checksums. It is not the full SafeHouse game package: the complete
+runtime is not yet a PS4 CMake target. The package contains only the USB/VideoOut
+diagnostic and has not been tested on physical hardware by CI.
 
 The same target is available locally through CMake on Linux:
 
@@ -21,7 +20,8 @@ cmake --build build/ps4-cmake --target SafeHouse-PS4-PackageInput
 ```
 
 The OpenOrbis toolchain and the already-built RADV library must be supplied by
-the environment; CMake does not download or sign console software.
+the environment; CMake does not download a console runtime or game data. The
+OpenOrbis package tools create the development package when they are present.
 
 ## Expected behaviour on supported hardware
 

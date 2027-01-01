@@ -23,6 +23,8 @@ path.write_text(json.dumps({
     "source_commit": sys.argv[2],
     "executable": "SafeHouse-PS4-USB-Test.elf",
     "package_status": "input-only",
+    "diagnostic_pkg": "SafeHouse-PS4-USB-Test.pkg",
+    "full_safehouse_port": False,
     "requires": [
         "a PS4 application entry executable produced by an authorized build environment",
         "authorized PS4 package metadata and signing tools"
