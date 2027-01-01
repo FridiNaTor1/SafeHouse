@@ -1,0 +1,43 @@
+name: PlayStation port checks
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Compile native objects only (no game or installer)
+        type: choice
+        options: [both, ps3, ps4]
+        default: both
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: ${{ matrix.console }} / region mapping and compression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        console: ${{ fromJSON(inputs.target == 'both' && '["ps3","ps4"]' || format('["{0}"]', inputs.target)) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Sly3-Release
+            Libraries/lz4
+            scripts/playstation
+      - name: Fetch public toolchain and compile SafeHouse sources
+        env:
+          CONSOLE: ${{ matrix.console }}
+        run: bash scripts/playstation/check-port.sh "$CONSOLE"
+      - name: Save compiler and architecture report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SafeHouse-${{ matrix.console }}-port-check
+          path: build/port-check/report.txt
+          if-no-files-found: error
+          retention-days: 7

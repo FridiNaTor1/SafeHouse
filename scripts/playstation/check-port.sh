@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Manual Linux CI check. Compile real translation units without packaging
+# a game, running a console binary or distributing toolchain files.
+set -euo pipefail
+export LC_ALL=C
+out="$PWD/build/port-check"
+mkdir -p "$out"
+check() {
+    local target=$1 url digest arch prefix cc cxx
+    local -a flags=()
+    case "$target" in
+        ps3)
+            url=https://github.com/ps3dev/ps3dev/releases/download/nightly-2026-12-28/ps3dev-linux-X64.tar.gz
+            digest=d0160b732a991568ea13f94b53b72c12f84fa0d8d29c58e26de9ecec2150c4d5
+            arch=PowerPC
+            ;;
+        ps4)
+            url=https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz
+            digest=3c7cd5bb593ca74fa1c13fd59f3938dc0fc07985167f7275063019e63abe4526
+            arch=X86-64
+            ;;
+        *) echo "Choose ps3 or ps4" >&2; return 2 ;;
+    esac
+    echo "$target: $url"
+    local work
+    work=$(mktemp -d "$RUNNER_TEMP/port-check.XXXXXXXX")
+    curl -fsSL --retry 3 --max-time 360 -o "$work/sdk.tar.gz" "$url"
+    echo "$digest  $work/sdk.tar.gz" | sha256sum --check
+    tar -xzf "$work/sdk.tar.gz" --no-same-owner -C "$work"
+    if [[ $target == ps3 ]]; then
+        cxx=$(find "$work" -name ppu-g++ -print -quit)
+        test -n "$cxx"
+        export PS3DEV="${cxx%/ppu/bin/ppu-g++}"
+        export PSL1GHT="$PS3DEV"
+        export PATH="$PS3DEV/ppu/bin:$PS3DEV/bin:$PATH"
+        cc=ppu-gcc
+    else
+        local header
+        header=$(find "$work" -path '*/include/c++/v1/cstddef' -print -quit)
+        test -n "$header"
+        prefix="${header%/include/c++/v1/cstddef}"
+        cc=clang-18
+        cxx=clang++-18
+        flags=(--target=x86_64-pc-freebsd12-elf -fPIC --sysroot="$prefix" -isystem "$prefix/include")
+    fi
+    "$cc" --version
+    "$cc" "${flags[@]}" -std=c11 -O2 -c Libraries/lz4/lz4.c -o "$out/lz4.o"
+    if [[ $target == ps4 ]]; then
+        flags=(-nostdinc++ -isystem "$prefix/include/c++/v1" "${flags[@]}")
+    fi
+    "$cxx" --version
+    "$cxx" "${flags[@]}" -std=c++20 -O2 -c Sly3-Release/regionids.cpp -o "$out/regionids.o"
+    for obj in "$out/lz4.o" "$out/regionids.o"; do
+        readelf -h "$obj" | tee "$work/header"
+        grep -Eq "Machine:.*$arch" "$work/header"
+        grep -Eq 'Type:.*REL ' "$work/header"
+    done
+    echo "$target object compilation passed. No linked application or installable package."
+}
+check "$1" 2>&1 | tee "$out/report.txt"
