@@ -39,6 +39,9 @@ check() {
         header=$(find "$work" -path '*/include/c++/v1/cstddef' -print -quit)
         test -n "$header"
         prefix="${header%/include/c++/v1/cstddef}"
+        if [[ -n ${GITHUB_ENV:-} ]]; then
+            printf 'OPENORBIS=%s\nPSB=%s/build/ps4-driver\n' "$prefix" "$PWD" >> "$GITHUB_ENV"
+        fi
         cc=clang-18
         cxx=clang++-18
         # The OpenOrbis BSD feature set exposes both nanosleep (atomics) and vasprintf (locale).
@@ -57,14 +60,18 @@ check() {
         local kit=build/ps4-kit/gpu
         flags+=(-std=c++20 -DCANE_PS4_VIDEOOUT=1 -DCANE_VULKAN=1 -march=btver2
                 -I Libraries/include -I platform -I platform/vulkan -I "$kit" -O2)
-        python3 cmake/vulkan_shaders.py --source "$PWD" --output "$work" --glslang "$(command -v glslangValidator)" --game Sly3-Release
+        local generated="$PWD/build/ps4-shaders"
+        if [[ ! -s "$generated/vk_shaders.cpp" ]]; then
+            python3 cmake/vulkan_shaders.py --source "$PWD" --output "$generated" \
+                --glslang "$(command -v glslangValidator)" --game Sly3-Release
+        fi
         for unit in vk_loader vk_compat gl_vulkan; do
             "$cxx" "${flags[@]}" \
                 -c "platform/vulkan/$unit.cpp" -o "$out/$unit.o"
             objects+=("$out/$unit.o")
         done
         "$cxx" "${flags[@]}" -c "$kit/ps4_vk_wsi.cpp" -o "$out/wsi.o"
-        "$cxx" "${flags[@]}" -c "$work/vk_shaders.cpp" -o "$out/shaders.o"
+        "$cxx" "${flags[@]}" -c "$generated/vk_shaders.cpp" -o "$out/shaders.o"
         "$cxx" "${flags[@]}" -c scripts/playstation/videoout_probe.cpp -o "$out/probe.o"
         ld -r -m elf_x86_64 -o "$out/videoout.o" "$out"/{probe,wsi,shaders,vk_loader,vk_compat,gl_vulkan}.o
         objects+=("$out/videoout.o")

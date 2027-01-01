@@ -8,6 +8,10 @@ on:
         options: [both, ps3, ps4]
         default: both
         required: true
+      videoout:
+        description: Also link a PS4 graphics test with Mesa (no console install)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,7 +20,7 @@ jobs:
   compile:
     name: ${{ matrix.console }} / native port checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -45,14 +49,48 @@ jobs:
           ref: a59130492a134443ba7ce747e56968127fe11142
           path: build/ps4-kit
           persist-credentials: false
-          sparse-checkout: gpu
+          sparse-checkout: |
+            gpu
+            toolchain
       - name: Install shader tools
         if: matrix.console == 'ps4'
-        run: sudo apt-get update && sudo apt-get install -y glslang-tools
+        env:
+          DRIVER: ${{ inputs.videoout }}
+        run: |
+          tools=(glslang-tools)
+          if [[ $DRIVER == true ]]; then
+            tools+=(llvm-18 lld-18 python3-venv flex bison ninja-build)
+          fi
+          sudo apt-get update && sudo apt-get install -y "${tools[@]}"
+      - name: Cache generated game shaders
+        if: matrix.console == 'ps4'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/ps4-shaders/vk_shaders.cpp
+          key: ps4-shaders-noble-${{ hashFiles('cmake/*shaders.py', 'Sly2-Release/*.vert', 'Sly2-Release/*.frag', 'Sly3-Release/*.vert', 'Sly3-Release/*.geom', 'Sly3-Release/*.frag', 'Sly3-Release/mod_atmosphere.h', 'Sly3-Release/mod_surface_water.h', 'platform/vulkan/shaders/**') }}
       - name: Fetch public toolchain and compile SafeHouse sources
         env:
           CONSOLE: ${{ matrix.console }}
         run: bash scripts/playstation/check-port.sh "$CONSOLE"
+      - name: Restore pinned PS4 graphics libraries
+        if: matrix.console == 'ps4' && inputs.videoout
+        id: radv
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/ps4-driver/lib
+          key: ps4-radv-18-${{ hashFiles('scripts/playstation/build-radv.sh', 'build/ps4-kit/gpu/build-mesa.sh', 'build/ps4-kit/gpu/mesa-patches/*.patch', 'build/ps4-kit/toolchain/**', 'scripts/playstation/check-port.sh') }}
+      - name: Build PS4 Mesa driver
+        if: matrix.console == 'ps4' && inputs.videoout && steps.radv.outputs.cache-hit != 'true'
+        run: bash scripts/playstation/build-radv.sh
+      - name: Cache built driver
+        if: matrix.console == 'ps4' && inputs.videoout && steps.radv.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/ps4-driver/lib
+          key: ${{ steps.radv.outputs.cache-primary-key }}
+      - name: Link display test with Mesa and OpenOrbis (no package)
+        if: matrix.console == 'ps4' && inputs.videoout
+        run: bash scripts/playstation/link-probe.sh
       - name: Save compiler and architecture report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
