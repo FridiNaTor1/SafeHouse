@@ -68,6 +68,7 @@ glm::vec3 VelBallisticLaunch(float gPitch, const glm::vec3& posStart, const glm:
 namespace
 {
 constexpr int CID_ROWBOAT = 0x53;
+constexpr int CID_JOLLY = 0x54;
 bool FPrint()
 {
     static const bool s_f = std::getenv("SLY3_ROWPRINT") != nullptr;
@@ -534,7 +535,17 @@ void UpdateBoat(LO* plo)
     }
     if (b.rower && (b.rower->paloParent != plo || !b.rower->fInWorld)) b.rower = nullptr;
     // (his seat each frame: natively his step code still moves him (Sly 3's state 23 has no motion of its own))
-    SeatRower(b);
+    // Repositioning Murray detaches every contact on his shared physics root.
+    // Let the bow pad read the impact first, then seat him before integration.
+    const OXA* hull = Poxa(b.palo);
+    if (plo->Cid() == CID_JOLLY && b.rower && hull && hull->pox && Poxa(static_cast<ALO*>(b.rower)) == hull)
+        PostDeferredCall(plo, FN3_TAG | 0x20EE58, [](void* object, int) {
+            LO* boat = static_cast<LO*>(object);
+            if (ROWBOAT3* row = Pboat(boat); row && row->rower && row->rower->paloParent == boat && row->rower->fInWorld)
+                SeatRower(*row);
+        });
+    else
+        SeatRower(b);
     // the rower ready again after his stroke's clip (no Murray: by the clip's length seen in the reference's RAM)
     if (!b.active && b.rowMode && !(b.rower && PmurrayFromLo(b.rower)) && g_clock.t - b.tRow >= kStrokeClip) b.active = 1;
     if (b.state >= 0 && b.state < 2) return;
@@ -683,7 +694,6 @@ struct JOLLY3
     bool fCam = false;
 };
 std::unordered_map<const LO*, JOLLY3> s_mpjolly;
-constexpr int CID_JOLLY = 0x54;
 
 void ApplyJollyOption(LO* plo, JOLLY3& j, int eopid, const CRef& r)
 {

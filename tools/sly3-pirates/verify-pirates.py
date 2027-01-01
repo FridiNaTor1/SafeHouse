@@ -51,6 +51,20 @@ JOLLY_WHEELS = (
     "task3: state 4051 -> 1 (state 0)",
 )
 
+# A cannon hit alone cannot clear an armoured skiff. Require the bow contact,
+# armour break and follow-up shot on the same target before the task advances.
+JOLLY_RAM = (
+    PORT,
+    "task3: state 4053 -> 1 (state 0)",
+    "scpt3: method 130 contact {pad} -> {boat} filter 0x200 amount 10 kill 0",
+    "breakable {boat} hit by {pad} (filter 0x200 bytes 0x2), event 0 ",
+    "event 4 of {boat} ",
+    "row3: jolly 50641 shot {shot} (cid 0x59)",
+    "breakable {boat} hit by {shot} (filter 0x100 bytes 0x2), event 1 ",
+    "event 5 of {boat} ",
+    "task3: state 4053 -> 2 (state 1)",
+)
+
 JOLLY_BOARD = (
     PORT,
     "exec 4040 [27] 36 ",
@@ -841,6 +855,8 @@ SCENARIOS = {
     "duo-keep": ("31:3938", 9100, dict(SLY2_LANGUAGE="dutch", SLY3_ALARMPRINT="1"), DUO_KEEP),
     "jolly-wheels": ("31:4044", 5300, dict(SLY3_ROWPRINT="1", SLY2N_BRKDEBUG="2",
                                            SLY2N_EVENTPRINT="1"), JOLLY_WHEELS),
+    "jolly-ram": ("31:4051", 2820, dict(SLY2_LANGUAGE="english", SLY3_ROWPRINT="1",
+                                        SLY2N_BRKDEBUG="2", SLY2N_EVENTPRINT="1"), JOLLY_RAM),
     "jolly-board": ("31:4039", 7100, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1"), JOLLY_BOARD),
     "sea-chest": ("32:4012", 1100, dict(SLY3_SHIPPRINT="1", SLY2N_PICKUPPRINT="1", SLY2N_SNDLOG="1",
                                       SLY2N_TRACKOID="44111,44092:1", SLY2_LANGUAGE="dutch"), SEA_CHEST),
@@ -916,6 +932,11 @@ def verify(lines, expected, *, usa=False):
         strict_events = SEA_CHEST[3:]
     if expected is RC_SENTRY:
         strict_events = ("sentry: targeted shot", "rc3: 38546 hit by ", "sentry: hit confirmed")
+    if expected is JOLLY_RAM:
+        boat = 64276 if usa else 64279
+        strict_events = (f"event 4 of {boat} ", f"event 5 of {boat} ", "task3: state 4053 -> 2 ")
+        expected = tuple(event.format(pad=62561 if usa else 62564, boat=boat, shot=62589 if usa else 62592)
+                         for event in expected)
     if expected is JOLLY_WHEELS:
         strict_events = ("event 5 of 45199 ", *(f"task3: state {n} -> 2 " for n in range(4044, 4048)))
         if usa:
@@ -948,5 +969,5 @@ def verify(lines, expected, *, usa=False):
 
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"},
-                  usa_scenarios={"dive", "shark-bites", "escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "sea-chart", "rc-marker", "rc-sentry",
+                  usa_scenarios={"dive", "shark-bites", "escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "jolly-ram", "sea-chart", "rc-marker", "rc-sentry",
                                  "squid-intro", "squid-tar-high", "squid-clear", "squid-redux-high", "squid", "squid-ending"})
