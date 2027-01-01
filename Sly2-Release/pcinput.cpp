@@ -211,7 +211,8 @@ void ApplyPcInputEnv()
 
 void StartupPcInput()
 {
-    cane::input::promptAtlas().upload();   // (no atlas: every family falls back to the game's own icons)
+    // (no atlas: every family falls back to the game's own icons)
+    if (!cane::input::promptAtlas().upload()) std::printf("prompts: the icon atlas did not load at startup\n");
     cane::input::tracker().forceFromEnv();
 }
 
@@ -409,7 +410,9 @@ void UpdateMouse(GLFWwindow* window)
             if (!s_fCaptured && s_fHaveFree && fFocused && (std::fabs(xf - s_xFree) > 0.5 || std::fabs(yf - s_yFree) > 0.5))
             {
                 s_fFreeMoved = true;
+#ifndef __WIIU__   // (the Wii U: the GamePad's touch screen, no mouse; the button icons stay the controller's)
                 if (std::fabs(xf - s_xFree) + std::fabs(yf - s_yFree) > 3.0) cane::input::tracker().noteMouse();
+#endif
             }
             s_xFree = xf;
             s_yFree = yf;

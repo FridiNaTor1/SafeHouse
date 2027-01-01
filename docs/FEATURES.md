@@ -44,6 +44,7 @@ can be turned off where it changes how the game looks or plays.
 - **Vulkan (Sly 2, Sly 3):** on Windows and Linux (Steam Deck included) the games render with Vulkan, and switch to
   OpenGL by themselves when the graphics driver cannot run Vulkan. **Settings > Graphics > Renderer** offers Auto,
   Vulkan and OpenGL. macOS renders through Metal, the Switch through deko3d.
+- **Wii U (Sly 2 only):** a zip for the SD card of a console with Aroma, or [from source](BUILDING.md#wii-u); tried with the European 2.01 disc on one console.
 
 ## Controls
 
@@ -62,9 +63,15 @@ can be turned off where it changes how the game looks or plays.
 ## Gameplay additions (Sly 2)
 
 - **Replay Jobs:** replay any finished job from the episode menu. Multi-part **operations** are listed as a whole and
-  play their parts in sequence, as in the story; each part can also be played alone.
+  play their parts in sequence, as in the story; each part can also be played alone. The prologue, Cairo Museum Break-in,
+  is the first job of episode 1's list.
 - **30 save slots:** ten pages of three.
 - **Skippable cutscenes** where the original paused the game for a scene.
+
+## Gameplay additions (Sly 1)
+
+- **Play Paris again:** in the Hideout, Bentley's list of films also starts the Interpol headquarters anew (Square). The
+  pause menu there has **Exit to Hideout**; nothing of your progress is lost.
 
 ## Mods
 

@@ -54,7 +54,7 @@ using json = nlohmann::ordered_json;
 
 namespace
 {
-uint32_t Le32(const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; }
+uint32_t Le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
 
 #ifdef __SWITCH__
 // (the Switch installer's progress: false from it cancels the conversion)

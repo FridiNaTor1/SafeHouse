@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "gl_context.h"
+#include "mesa_gl_version.h"
 #include "vulkan/vk_game.h"
 #if CANE_VULKAN
 #include "vulkan/gl_vulkan.h"
@@ -455,7 +456,19 @@ const Program* GetPostProgram(const char* vert, const char* frag, const char* de
 }
 
 // ---------------------------------------------------------------- window and setup
-GLFWwindow* OpenWindow(const WindowOptions& o) {
+// (OpenGL) a lit, skinned surface program builds: its stages use all that the others do
+static bool buildsPrograms() {
+    ProgramKey key;
+    key.family = Family::SlyCharacter;
+    key.lit = 1, key.skin = true;
+    const std::string base = ProgramFile(key);
+    const Program p = link(base + ".vert", base + ".frag", key.defines());
+    if (!p.id) return false;
+    glUseProgram(0);
+    glDeleteProgram(p.id);
+    return true;
+}
+static GLFWwindow* openOnce(const WindowOptions& o, std::string& failure) {
     GLFWwindow* w = nullptr;
     if (o.allowVulkan && !o.monitor) {
         cane::vkgame::Config config;
@@ -480,27 +493,34 @@ GLFWwindow* OpenWindow(const WindowOptions& o) {
         glfwWindowHint(GLFW_VISIBLE, o.visible ? GLFW_TRUE : GLFW_FALSE);
         if (!o.decorated) glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
         w = glfwCreateWindow(o.width, o.height, o.title, o.monitor, nullptr);
+        if (!w) cane::gl::RestartWithMesaGl43();   // (platform/mesa_gl_version.h)
         if (!w) {
             const char* why = nullptr;
             glfwGetError(&why);
-            std::fprintf(stderr, "agl: no OpenGL 4.3 window (%s)\n", why ? why : "GLFW gave no reason");
+            failure = std::string("no OpenGL 4.3 window (") + (why ? why : "GLFW gave no reason") + ")";
             return nullptr;
         }
         glfwMakeContextCurrent(w);
         std::string reason;
         if (!cane::gl::CreateContext(w, &reason)) {
-            std::fprintf(stderr, "agl: %s\n", reason.c_str());
+            failure = reason;
             glfwDestroyWindow(w);
             return nullptr;
         }
     }
-    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(cane::gl::ProcAddress))) return nullptr;
+    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(cane::gl::ProcAddress))) {
+        failure = "the OpenGL functions could not be loaded";
+        cane::gl::DestroyContext(w);
+        glfwDestroyWindow(w);
+        return nullptr;
+    }
 #if CANE_GLES1
     if (!s.vulkan && cane::gles1::ContextIsEs()) {
         // the desktop OpenGL 4.3 calls on OpenGL ES (the few desktop-only entry points mapped; BC textures decoded)
         std::string why;
         if (!cane::gles1::Init(why)) {
-            std::fprintf(stderr, "agl: OpenGL ES: %s\n", why.c_str());
+            failure = "OpenGL ES: " + why;
+            cane::gl::DestroyContext(w);
             glfwDestroyWindow(w);
             return nullptr;
         }
@@ -510,6 +530,35 @@ GLFWwindow* OpenWindow(const WindowOptions& o) {
     // (2026-12-02) the vertex programs' storage blocks (AglDraws, AglBones): as texture buffers where the driver allows
     // fewer in the vertex stage (many Mali GLES drivers allow none; platform/render/gl_vertex_storage.h)
     if (!s.vulkan) cane::gl::vtxstore::Init(2, 0x3u);
+    // (Vulkan on an older driver is still possible, platform/older_vulkan.h: whether this OpenGL builds the largest
+    // program is known before anything else is made; AGL_GLFORCEFAIL=1: a test of a driver that does not)
+    if (!s.vulkan && o.allowVulkan && cane::vkgame::OlderVulkanPossible()) {
+        const char* force = std::getenv("AGL_GLFORCEFAIL");
+        if ((force && std::atoi(force) != 0) || !buildsPrograms()) {
+            failure = "this OpenGL driver does not build the game's shader programs";
+            cane::gl::DestroyContext(w);
+            glfwDestroyWindow(w);
+            return nullptr;
+        }
+    }
+    return w;
+}
+GLFWwindow* OpenWindow(const WindowOptions& o) {
+    std::string failure;
+    GLFWwindow* w = openOnce(o, failure);
+    if (!w && o.allowVulkan && !o.monitor && cane::vkgame::OpenGLFailed(failure.c_str())) {
+        // (once more, on Vulkan with the older driver)
+        cane::gl::vtxstore::Reset();
+#if CANE_GLES1
+        cane::gles1::Reset();
+#endif
+        failure.clear();
+        w = openOnce(o, failure);
+    }
+    if (!w) {
+        std::fprintf(stderr, "agl: %s\n", failure.c_str());
+        cane::vkgame::CannotRun(failure.c_str());
+    }
     return w;
 }
 GLFWwindow* OpenWindow(int width, int height, bool visible, const char* title) {

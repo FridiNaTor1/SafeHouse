@@ -4,14 +4,20 @@
 // v2/v3 grain layout, MakeVolume / AdjustVolToGroup, PS1Note2Pitch / PitchBend, instance limits, AutoVol.
 
 #include "snd989.h"
+#ifdef __WIIU__
+namespace CaneWiiU { void PinCurrentThread(int core, int priority, const char* name); bool Foreground(); void LogSoundBank(unsigned csound, unsigned cb); }   // (wiiu_runtime.cpp)
+#endif
 
 #include "audio.h"
 #include "disc.h"
 #include "spiop.h"
 #include "wavfile.h"
+#include "../platform/le_data.h"
 
 // FAudio on every platform (on Windows too, over SDL2), so the mixer behaves the same everywhere.
-#ifdef __SWITCH__
+#if defined(__WIIU__)
+#include "../platform/wiiu/audio_wiiu.h"
+#elif defined(__SWITCH__)
 #include "../platform/switch/audio_switch.h"   // (the Switch's audio renderer, with the same surface)
 #else
 #include "../platform/audio_linux.h"
@@ -31,7 +37,7 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__WIIU__)
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -54,6 +60,15 @@ bool ReadBankValue(const std::vector<uint8_t>& bytes, std::size_t offset, T& val
 {
     if (offset > bytes.size() || sizeof(T) > bytes.size() - offset) return false;
     std::memcpy(&value, bytes.data() + offset, sizeof(T));
+    value = cane::endian::FromLe(value);
+    return true;
+}
+// (a grain's parameters: each value on its own)
+template <typename T, std::size_t N>
+bool ReadBankValue(const std::vector<uint8_t>& bytes, std::size_t offset, std::array<T, N>& a)
+{
+    for (std::size_t i = 0; i < N; ++i)
+        if (!ReadBankValue(bytes, offset + i * sizeof(T), a[i])) return false;
     return true;
 }
 
@@ -197,9 +212,10 @@ bool Parse989SfxBank(EFFECTBANK& bank)
         return false;
 
     const std::size_t blk = bank.blockOffset;
-    uint32_t dataId = 0, firstSound = 0, firstGrain = 0, grainData = 0;
+    std::array<uint8_t, 4> dataId{};   // (its bytes)
+    uint32_t firstSound = 0, firstGrain = 0, grainData = 0;
     uint16_t soundCount = 0;
-    if (!ReadBankValue(b, blk, dataId) || std::memcmp(&dataId, "SBlk", 4) != 0 ||
+    if (!ReadBankValue(b, blk, dataId) || std::memcmp(dataId.data(), "SBlk", 4) != 0 ||
         !ReadBankValue(b, blk + 4, bank.version) || !ReadBankValue(b, blk + 12, bank.bankId) ||
         !ReadBankValue(b, blk + 22, soundCount) || !ReadBankValue(b, blk + 28, firstSound) ||
         !ReadBankValue(b, blk + 32, firstGrain))
@@ -710,6 +726,7 @@ struct BLOCKSOUND
     bool lfoStopped = false;  // 0x2440: its LFOs taken off the LFO list at a stop
     uint64_t tickStop = 0;    // (debug: when its voices were keyed off; snd_SpuStats' stale count)
     bool skipGrains = false;
+    bool fPad = false;        // (the Wii U) heard from the GamePad only
     int grainsToPlay = 0, grainsToSkip = 0;
     uint64_t startTick = 0;
     int autoVolTicks = 0, autoVolTarget = 0, autoVolPos = 0, autoVolStep = 0;
@@ -1048,6 +1065,9 @@ void ApplyVoiceVolume(const BLOCKSOUND& bs, EFFECTVOICE& v)
         if ((s_szSolo && !fIn(s_szSolo)) || (s_szMute && fIn(s_szMute))) gl = gr = 0.0f;
     }
     SetVoiceLevels(v.voice, 1, gl, gr);
+    // (surround: by the sound's own direction. A tone's pan inside it, often random over the whole circle, is only its
+    // width between left and right, in the levels above: as a direction it threw parts of the player's steps behind)
+    SetVoiceDirection(v.voice, bs.curPan, true);
 }
 
 void ApplyVoicePitch(const BLOCKSOUND& bs, EFFECTVOICE& v)
@@ -1186,6 +1206,9 @@ void PlayEffectTone(BLOCKSOUND& bs, const TONE& tone)
         DestroyEffectVoice(v);
         return;
     }
+#ifdef __WIIU__
+    if (bs.fPad) v.voice->SetPad(true);
+#endif
     if (fNoise)
     {
         // the core's noise taken (0x19564: its priority, the voice, the lock), its clock set (0x19C98)
@@ -1449,6 +1472,7 @@ void StartEffectChild(BLOCKSOUND& parent, const PLAYSOUNDPARAMS& psp)
     params.areg = parent.registers;
     if (!parent.pbank->sounds[size_t(psp.soundId)].grains.empty()) StopSoloInstances(parent.pbank, psp.soundId);   // (0x4000)
     if (!FInstanceLimitAllows(parent.pbank, psp.soundId, params.vol, false)) return;   // (0x4000 -> 0xE334)
+    params.fPad = parent.fPad;
     auto child = PbsNew(parent.pbank, psp.soundId, vol, pan, params, parent.startTick);
     if (child) parent.children.push_back(std::move(child));
 }
@@ -1645,6 +1669,7 @@ std::unique_ptr<BLOCKSOUND> PbsNew(EFFECTBANK* pbank, int isound, int sfxVol, in
     bs->isound = bs->isoundOrig = isound;
     bs->group = sfx.volumeGroup;
     bs->startTick = startTick;
+    bs->fPad = params.fPad;
     if (sfxVol == -1) sfxVol = sfx.volume;
     if (sfxPan == -1) sfxPan = sfx.pan;
     int vol = (params.mask & SNDPPM_Vol) ? params.vol : 1024;
@@ -1871,19 +1896,35 @@ void TickAll()
         else
             ++it;
     }
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) && !defined(__WIIU__)
     SpiopUpdate();
 #endif
 }
 
 void ThreadMain()
 {
+#ifdef __WIIU__
+    // (the Wii U: off the game thread's core 1, which it took about a third of in a level (the console's profile);
+    // core 0 has one pass helper, at a lower priority)
+    CaneWiiU::PinCurrentThread(0, 15, "Sly 2 sound");
+#endif
     cane::sched::RegisterAudioThread();   // (Windows: MMCSS "Audio"; the 1 ms timer is the process's: platform/game_sched.h)
     using clock = std::chrono::steady_clock;
     const auto period = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / kTickHz));
     auto next = clock::now();
     while (s_fThread.load(std::memory_order_acquire))
     {
+#ifdef __WIIU__
+        // (the HOME menu: no ticks and no SD card reads while the system has the foreground; the exit hung on the
+        // "Wii U Menu" screen with this thread running on core 0)
+        if (!CaneWiiU::Foreground())
+        {
+            CaneWiiU::g_fSoundRests = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            next = clock::now();
+            continue;
+        }
+#endif
         {
             const auto tWake = clock::now();
             std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
@@ -1902,7 +1943,7 @@ void ThreadMain()
             }
             if (clock::now() >= next) next = clock::now() + period;
         }
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__WIIU__)
         // (the Switch: the streams' refills once the lock is let go, so their SD card reads wait without it: SpiopUpdate)
         SpiopUpdate();
 #endif
@@ -1910,7 +1951,7 @@ void ThreadMain()
     }
 }
 
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__WIIU__)
 // (the Switch) An installed bank's effect samples read ahead, after the bank's load, on a thread of their own, so a
 // sample's first play does not read its WAV from the SD card with the sound lock held. The reader holds the lock only
 // to look at the bank and to file what it read; a tone played before its sample is read loads it as before
@@ -1934,6 +1975,9 @@ EFFECTBANK* PbankOfSampleJob(const SAMPLEJOB& job)
 
 void SampleReaderMain()
 {
+#ifdef __WIIU__
+    CaneWiiU::PinCurrentThread(0, -1, "Sly 2 samples");
+#endif
     for (;;)
     {
         SAMPLEJOB job;
@@ -1944,13 +1988,38 @@ void SampleReaderMain()
             job = s_asamplejob.front();
             s_asamplejob.pop_front();
         }
+        std::vector<uint8_t> adpcm;   // (a bank off the disc: the sample's own blocks, decoded here, not at its first play)
         {
             std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
-            if (!PbankOfSampleJob(job)) continue;
+            const EFFECTBANK* pbank = PbankOfSampleJob(job);
+            if (!pbank) continue;
+            if (!pbank->fWavSamples)
+            {
+                if (job.sampleOffset >= pbank->sampleSize) continue;
+                const std::size_t begin = std::size_t(pbank->sampleOffset) + job.sampleOffset;
+                const std::size_t endBank = std::size_t(pbank->sampleOffset) + pbank->sampleSize;
+                std::size_t end = begin;
+                while (end + 16 <= endBank)
+                {
+                    end += 16;
+                    if (pbank->bytes[end - 15] & 1) break;   // (the end block)
+                }
+                adpcm.assign(pbank->bytes.begin() + std::ptrdiff_t(begin), pbank->bytes.begin() + std::ptrdiff_t(end));
+                if (adpcm.empty()) continue;
+            }
         }
-        const std::string path = g_disc.PathPart(job.isector, "sample" + std::to_string(job.sampleOffset));
         DecodedEffectSample d;
-        if (path.empty() || !FLoadEffectWav(path, d)) continue;
+        if (!adpcm.empty())
+        {
+            DecodeSpuAdpcm(adpcm, 0, adpcm.size(), d.pcm, d.loop, d.loopBegin, d.loopLength);
+            if (d.pcm.empty()) continue;
+            d.pcm.shrink_to_fit();
+        }
+        else
+        {
+            const std::string path = g_disc.PathPart(job.isector, "sample" + std::to_string(job.sampleOffset));
+            if (path.empty() || !FLoadEffectWav(path, d)) continue;
+        }
         std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
         EFFECTBANK* pbank = PbankOfSampleJob(job);
         if (!pbank) continue;
@@ -1962,7 +2031,9 @@ void SampleReaderMain()
 // The samples every tone of a bank just filed plays (g_mtxSound held)
 void QueueBankSamples(const EFFECTBANK& bank)
 {
+#ifndef __WIIU__   // (the Wii U decodes the disc's samples ahead too: at a sound's first play it would hold up the game)
     if (!bank.fWavSamples) return;
+#endif
     std::vector<uint32_t> aoffset;
     for (const SOUND& sound : bank.sounds)
         for (const GRAIN& g : sound.grains)
@@ -1975,6 +2046,9 @@ void QueueBankSamples(const EFFECTBANK& bank)
         if (!s_threadSamples.joinable())
         {
             s_fSamplesStop = false;
+#ifdef __WIIU__
+            CaneWiiU::NextThreadOnCore(0);
+#endif
             s_threadSamples = std::thread(SampleReaderMain);
         }
         for (uint32_t offset : aoffset) s_asamplejob.push_back({bank.hbank, bank.isector, offset});
@@ -1995,6 +2069,15 @@ void StopSampleReader()
 #endif
 }  // namespace
 
+#ifdef __WIIU__
+// (the Wii U's exit, wiiu_runtime.cpp: the threads ended before the program ends)
+void snd_StopThreadsForExit()
+{
+    if (s_fThread.exchange(false) && s_thread.joinable()) s_thread.join();
+    StopSampleReader();
+}
+#endif
+
 void snd_StartSoundSystem()
 {
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
@@ -2002,13 +2085,16 @@ void snd_StartSoundSystem()
     s_fStarted = true;
     FEnsureAudio();
     s_fThread = true;
+#ifdef __WIIU__
+    CaneWiiU::NextThreadOnCore(0);
+#endif
     s_thread = std::thread(ThreadMain);
 }
 
 void snd_StopSoundSystem()
 {
     if (s_fThread.exchange(false) && s_thread.joinable()) s_thread.join();
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__WIIU__)
     StopSampleReader();   // (before the lock: the reader may be waiting for it to file a sample)
 #endif
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
@@ -2027,6 +2113,7 @@ uint32_t snd_BankLoadByLoc(uint32_t isector, uint32_t ib)
     uint32_t type = 0, cchunk = 0;
     std::memcpy(&type, head, 4);
     std::memcpy(&cchunk, head + 4, 4);
+    type = cane::endian::FromLe(type), cchunk = cane::endian::FromLe(cchunk);
     if ((type != 1 && type != 3) || cchunk < 2 || cchunk > 8) return 0;
     std::vector<uint8_t> attr(8 + 8 * cchunk);
     if (!g_disc.FReadFileBytes(isector, ib, attr.data(), attr.size())) return 0;
@@ -2036,6 +2123,7 @@ uint32_t snd_BankLoadByLoc(uint32_t isector, uint32_t ib)
         uint32_t off = 0, size = 0;
         std::memcpy(&off, &attr[8 + 8 * i], 4);
         std::memcpy(&size, &attr[12 + 8 * i], 4);
+        off = cane::endian::FromLe(off), size = cane::endian::FromLe(size);
         cb = std::max(cb, off + size);
     }
     if (cb == 0 || cb > 64u << 20) return 0;
@@ -2061,7 +2149,10 @@ uint32_t snd_BankLoadByLoc(uint32_t isector, uint32_t ib)
                     bank->sounds.size(), strSolo.empty() ? " none" : strSolo.c_str());
     }
     s_mpbank[h] = std::move(bank);
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__WIIU__)
+#ifdef __WIIU__
+    CaneWiiU::LogSoundBank(unsigned(s_mpbank[h]->sounds.size()), unsigned(s_mpbank[h]->bytes.size()));
+#endif
     QueueBankSamples(*s_mpbank[h]);   // (its samples read ahead, off the sound lock)
 #endif
     return h;

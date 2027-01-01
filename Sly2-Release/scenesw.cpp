@@ -1,5 +1,6 @@
 #include "fastpaths.h"
 #include "scenesw.h"
+#include "../platform/load_tick.h"
 #include "debugphys.h"
 #include "simdmat.h"
 #include "passhelpers.h"
@@ -23,6 +24,7 @@
 #include "trail.h"
 #include "vehiclehooks.h"
 
+#include <atomic>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -60,6 +62,18 @@ PLACEDELTA PlaceGlobsetPrepare(ALO* palo, SCENEGLOBSET& sgs)
         for (size_t i = 0; i < gs.aglob.size(); ++i)
             sgs.apxfOwner[i] = gs.aglob[i].oidOwner >= 0 ? PxfFindAlo(palo, gs.aglob[i].oidOwner) : nullptr;
         sgs.fOwners = true;
+#ifdef __WIIU__
+        sgs.averPlaced.assign(gs.aglob.size(), 0);
+        sgs.aplace.resize(gs.aglob.size());
+        sgs.fAnySkin = false;
+        for (size_t i = 0; i < gs.aglob.size(); ++i)
+        {
+            const GLOB& glob = gs.aglob[i];
+            const GLOB& geom = glob.iglobTemplate >= 0 && glob.abone.empty() ? gs.aglob[size_t(glob.iglobTemplate)] : glob;
+            sgs.aplace[i] = {0, glob.n0, uint8_t(!(glob.grfGroup & 0x800)), uint8_t(!geom.abone.empty())};
+            sgs.fAnySkin = sgs.fAnySkin || sgs.aplace[i].fSkin;
+        }
+#endif
     }
     // (the arrays the runs fill, sized before any runs)
     sgs.amatGlob.resize(gs.aglob.size(), glm::mat4(1.0f));
@@ -82,11 +96,18 @@ void PlaceGlobsetRange(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta, si
 {
     const GLOBSET& gs = *sgs.pglobset;
     const glm::mat4 matAlo = palo->axf.empty() ? glm::mat4(1.0f) : palo->axf[0]->matWorld;
+#ifdef __WIIU__
+    const uint32_t verAlo = palo->axf.empty() ? 0 : palo->axf[0]->VerWorld();
+    if (sgs.averPlaced.size() < iglobLim) return;   // (sized with the owners, PlaceGlobsetPrepare)
+#endif
     static const char* s_szShow = std::getenv("SLY2_FORCESHOW");   // debugging: these oids' groups all shown
     const bool fForceShow = s_szShow && std::strstr(s_szShow, (std::string(",") + std::to_string(palo->oid) + ",").c_str());
+#ifdef __WIIU__
+    const bool fShownAsLoaded = palo->aglobShown.empty();
+#endif
     for (size_t i = iglobFirst; i < iglobLim; ++i)
     {
-#if SLY2_FASTPATHS
+#if SLY2_FASTPATHS && !defined(__WIIU__)
         // (the Switch: the group four ahead fetched, the lines of it both loops read, and its owner record's matrix: the
         // groups are large and only these parts of them are read)
         if (i + 4 < iglobLim)
@@ -99,19 +120,50 @@ void PlaceGlobsetRange(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta, si
         }
 #endif
         const GLOB& glob = gs.aglob[i];
+#ifdef __WIIU__
+        SCENEGLOBSET::PLACEGLOB& pg = sgs.aplace[i];
+        sgs.afVisible[i] = fForceShow || (fShownAsLoaded ? pg.fShown != 0 : FAloGlobShown(palo, pg.n0, pg.fShown != 0)) ? 1 : 0;
+#else
         sgs.afVisible[i] = fForceShow || FAloGlobShown(palo, glob.n0, !(glob.grfGroup & 0x800)) ? 1 : 0;  // (alo.h: the run time's flags)
+#endif
         // the group's owner record, else the object's own placement
         const XF* pxf = sgs.apxfOwner[i];
-        glm::mat4 m = pxf ? pxf->matWorld : matAlo;
-        if (glob.fMatrix) m = MulMat4(m, glob.dmat);  // an instance's own matrix (simdmat.h: glm's product exactly)
-        sgs.amatGlob[i] = delta.f ? MulMat4(delta.dmat, m) : m;
+#ifdef __WIIU__
+        // (the record's world is the one this matrix was made of: nothing to do; most of a world stands still)
+        const uint32_t ver = delta.f ? 0 : pxf ? g_averXf[pg.islot ? pg.islot : pg.islot = pxf->slot.i] : verAlo;
+        if (ver != 0 && sgs.averPlaced[i] == ver)
+        {
+            if (static const bool s_fCheck = std::getenv("SLY2N_XFCHECK") != nullptr; s_fCheck)
+            {
+                static std::atomic<uint32_t> s_c{0}, s_cbad{0};
+                const glm::mat4 m = glob.fMatrix ? MulMat4(pxf ? pxf->matWorld : matAlo, glob.dmat) : pxf ? pxf->matWorld : matAlo;
+                if (std::memcmp(&m, &sgs.amatGlob[i], sizeof(m)) != 0 && ++s_cbad <= 20) std::printf("placecheck: ERROR object %d group %d stale\n", palo->oid, int(i));
+                if (++s_c % 200000 == 0) std::printf("placecheck: %u kept groups checked, %u bad\n", unsigned(s_c), unsigned(s_cbad));
+            }
+            continue;
+        }
+        sgs.averPlaced[i] = ver;
+#endif
+        const glm::mat4& mOwner = pxf ? pxf->matWorld : matAlo;
+        if (delta.f) sgs.amatGlob[i] = MulMat4(delta.dmat, glob.fMatrix ? MulMat4(mOwner, glob.dmat) : mOwner);
+#ifdef __WIIU__
+        else if (glob.fMatrix) glm::MulInto(sgs.amatGlob[i], mOwner, glob.dmat);   // (in place: no temporary copied)
+#endif
+        else if (glob.fMatrix) sgs.amatGlob[i] = MulMat4(mOwner, glob.dmat);  // an instance's own matrix (simdmat.h: glm's product exactly)
+        else sgs.amatGlob[i] = mOwner;
     }
     // skinned groups: their bone matrices (animation code, bone.cpp; empty before InitWorldAnimation binds them)
     static const bool s_fNoSkin = std::getenv("SLY2_NOSKIN") != nullptr;   // debugging: bind pose
     if (s_fNoSkin) return;
+#ifdef __WIIU__
+    if (!sgs.fAnySkin) return;
+#endif
     const auto* paabind = PaabindOfAlo(palo);   // (looked up once a run)
     for (size_t i = iglobFirst; i < iglobLim; ++i)
     {
+#ifdef __WIIU__
+        if (!sgs.aplace[i].fSkin) continue;   // (never any bones)
+#endif
         const GLOB& glob = gs.aglob[i];
         const GLOB& geom = glob.iglobTemplate >= 0 && glob.abone.empty() ? gs.aglob[size_t(glob.iglobTemplate)] : glob;
         std::vector<glm::mat4>& amat = sgs.aamatBone[i];
@@ -406,6 +458,7 @@ int CBuildSceneFromSw(SW* psw, SCENE& scene, std::vector<ALO*>* papalo, const st
     for (int cid = 0x30; cid <= 0x6D; ++cid)
         for (LO* plo : *(cid < 0x6D ? &psw->mpcidaplo[cid] : &aploPc))
         {
+            LOADTICK("scene");
             ALO* palo = static_cast<ALO*>(plo);
             PostLoadTrail(palo);  // runtime clones own their output mesh before scene construction
             PostLoadRopeMesh(palo);

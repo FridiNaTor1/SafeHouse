@@ -1,6 +1,14 @@
 // See skipcut.h.
 
 #include "skipcut.h"
+#ifdef __WIIU__
+#include "talkwiiu.h"
+#include "promptglyph.h"
+#include "worldaccess.h"
+#ifdef __WIIU__
+namespace CaneWiiU { extern volatile int g_idDialogNow; extern volatile float g_tDialogNow; }   // (sound.cpp, once a step)
+#endif
+#endif
 #include "cutscene.h"
 
 #include "audio.h"
@@ -400,6 +408,14 @@ void UpdateSkipCut(float dtReal, uint16_t grfHeld, uint16_t grfPressed)
 }
 
 bool FSkipCutFastForward() { return s_skip.fFast; }
+bool FSkipCutHidesWorld()
+{
+#ifdef __WIIU__
+    return s_skip.fFast && !FAnimatedOverlayNeedsFrame() && !FPhotoCapturePending();
+#else
+    return false;
+#endif
+}
 
 bool FSkipCutStep()
 {
@@ -425,13 +441,105 @@ bool FSkipCutStep()
 
 uint16_t GrfSkipCutMask() { return s_skip.fMaskCircle ? uint16_t(BTN_Circle) : uint16_t(0); }
 
+#ifdef __WIIU__
+// (talkwiiu.h) a line spoken during play: its text at the bottom, two rows at a time, each pair for its share of the
+// line's time; not while the game shows the line itself (the scenes' box 0x373, the binocucom's windows 0x368..0x36A)
+void DrawPlaySubtitle(SW* psw)
+{
+    static int s_id = -1;
+    static std::vector<std::string> s_apage;
+    static std::vector<float> s_auEnd;   // (where each pair's share of the line ends, 0..1)
+    static glm::vec4 s_off;
+    static uint32_t s_serial = 0;
+    static std::vector<LO*> s_aplo;
+    if (!psw || !FPlaySubtitles()) { s_id = -1; return; }
+    const int id = CaneWiiU::g_idDialogNow;
+    if (id == -1 || FMenuShown() || !g_sndhooks.pfnText) { s_id = -1; return; }
+    if (s_serial != psw->serial)
+    {
+        s_serial = psw->serial;
+        s_aplo.clear();
+        for (LO* p : AploOfClass(psw, 0x7E))
+            if (p->oid == 0x373 || (p->oid >= 0x368 && p->oid <= 0x36A)) s_aplo.push_back(p);
+    }
+    for (LO* p : s_aplo) if (FScreenObjVisible(p)) return;
+    const FONTBRX* pfont = PfontHud();
+    const FONTBRX* picons = PfontHudIcons();
+    if (!pfont) return;
+    const SNDSTREAM* pstream = PstreamFindDialog(id);
+    const float size = 21.0f, dy = size * 0.909f;
+    if (id != s_id)
+    {
+        s_id = id;
+        s_apage.clear();
+        s_auEnd.clear();
+        std::string text = g_sndhooks.pfnText(id);
+        if (picons) text = StrPromptButtonWords(text, IdTextUsa(id));
+        if (text.find_first_not_of(" \n") == std::string::npos) return;
+        text = StrWrapped(*pfont, picons, text, size / 51.2f, 520.0f);
+        size_t cch = 0;
+        for (size_t i = 0; i < text.size();)
+        {
+            size_t j = text.find('\n', i);
+            if (j != std::string::npos) j = text.find('\n', j + 1);
+            if (j == std::string::npos) j = text.size();
+            s_apage.push_back(text.substr(i, j - i));
+            cch += j - i;
+            s_auEnd.push_back(float(cch));
+            i = j + 1;
+        }
+        for (float& u : s_auEnd) u /= float(cch);
+        const uint32_t rgba = RgbaDialogSpeaker(pstream ? pstream->oidSpeaker : -1);
+        for (int i = 0; i < 3; ++i) s_off[i] = std::min(float((rgba >> (8 * i)) & 0xFF) * 0.8f + 110.0f, 240.0f);
+        s_off.a = 0.0f;
+        static int s_cLog = 0;
+        if (s_cLog < 40)
+            ++s_cLog, std::printf("talk: line %d, %zu page(s), %.1f s, speaker %d, %s\n", id, s_apage.size(), pstream ? pstream->tLength : 0.0f,
+                                  pstream ? pstream->oidSpeaker : -1, pstream && pstream->fNoHeadset == 0 ? "radio" : "not radio");
+    }
+    if (s_apage.empty()) return;
+    const float tLength = pstream && pstream->tLength > 0.0f ? pstream->tLength : 1.0f;
+    const float u = CaneWiiU::g_tDialogNow / tLength;
+    size_t ipage = 0;
+    while (ipage + 1 < s_apage.size() && u >= s_auEnd[ipage]) ++ipage;
+    const std::string& page = s_apage[ipage];
+    const size_t ich = page.find('\n');
+    const std::string arow[2] = {page.substr(0, ich), ich == std::string::npos ? std::string() : page.substr(ich + 1)};
+    const int crow = ich == std::string::npos ? 1 : 2;
+    const glm::vec2 ui = g_display.uiScale;
+    const float yEdge = ui.y < 1.0f ? 224.0f + 224.0f / ui.y : 448.0f;
+    const float yTop = yEdge - 22.0f - dy * float(crow);
+    const float depth = 16000000.0f;
+    float aw[2] = {}, w = 0.0f;
+    for (int i = 0; i < crow; ++i) aw[i] = DxText(*pfont, picons, arow[i], size), w = std::max(w, aw[i]);
+    g_hud.FillScreenRect(320.0f - w * 0.5f - 9.0f, yTop - 5.0f, 320.0f + w * 0.5f + 9.0f, yTop + dy * float(crow) + 6.0f, glm::vec4(0, 0, 0, 84),
+                         depth / 16777216.0f - 1e-4f);
+    for (int i = 0; i < crow; ++i)
+        g_hud.DrawTextBox(*pfont, picons, arow[i], -aw[i] * 0.5f, (yTop + dy * float(i) - 224.0f) * 1.1f, size, 1.0f, 1.0f, 0.0f, 0.0f, 0, 0, s_off,
+                          glm::vec4(1.0f), glm::vec4(0.0f), depth + 100.0f, false);
+}
+#endif
+
 void DrawSkipCut()
 {
     if (s_skip.fFast)
     {
         // (a fast-forward longer than game.cpp's 5 s frame: not shown; but a frame the game captures (an animated
         // overlay's, game.cpp) is the game's own)
-        if (!FAnimatedOverlayNeedsFrame() && !FPhotoCapturePending()) g_hud.Fade(glm::vec4(0, 0, 0, 128));
+        if (!FAnimatedOverlayNeedsFrame() && !FPhotoCapturePending())
+        {
+            g_hud.Fade(glm::vec4(0, 0, 0, 128));
+#ifdef __WIIU__
+            // (a ring that fills and starts over while the skipped scene is worked through)
+            static int s_c = 0;
+            const float g = float(++s_c % 12 + 1) / 12.0f;
+            const glm::vec2 ui = g_display.uiScale;
+            const float xEdge = ui.x < 1.0f ? 320.0f + 320.0f / ui.x : 640.0f, yEdge = ui.y < 1.0f ? 224.0f + 224.0f / ui.y : 448.0f;
+            const float cx = xEdge - 40.0f, cy = yEdge - 36.0f;
+            g_hud.DrawRing(cx, cy, 13.0f, 9.0f, 1.0f, glm::vec4(70, 70, 80, 128), 1.0f);   // (the fade is at 1: the top)
+            g_hud.DrawRing(cx, cy, 13.0f, 9.0f, g, glm::vec4(230, 230, 230, 128), 1.0f);
+#endif
+        }
         return;
     }
     DrawHint(s_skip);

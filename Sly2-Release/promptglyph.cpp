@@ -3,6 +3,9 @@
 // keyboard keycaps are new (ThiefRush keeps the PlayStation glyphs for keyboard players).
 
 #include "promptglyph.h"
+#ifdef __WIIU__
+#include "../platform/wiiu/wiiu_runtime.h"
+#endif
 
 #include "region.h"
 
@@ -48,6 +51,8 @@ int ActionFromGlyph(char ch)
 // the icon font for a combo's parts: the grip (the VR pad layout's Circle / Triangle place) and the stick click. The font has no
 // glyphs at these codes: screenobj.cpp sizes them as Triangle / the sticks.
 constexpr char kChVrGripL = '\x01', kChVrGripR = '\x02', kChVrClickL = '\x03', kChVrClickR = '\x04';
+// (the Wii U: the GameCube pad's Z held with a d-pad direction is one of the buttons that pad lacks, glfw_wiiu.cpp)
+constexpr char kChGcZ = '\x05', kChGcUp = '\x06', kChGcDown = '\x07', kChGcLeft = '\x08', kChGcRight = '\x0E';
 
 int s_textId = -1;
 char s_chKeyOverride = '\0';
@@ -102,6 +107,13 @@ Button ButtonForGlyph(char ch)
     case kChVrGripR: return Button::North;   // (the right grip: Triangle's)
     case kChVrClickL: return Button::LSPress;
     case kChVrClickR: return Button::RSPress;
+#ifdef __WIIU__
+    case kChGcZ: return Button::RB;
+    case kChGcUp: return Button::DpadUp;
+    case kChGcDown: return Button::DpadDown;
+    case kChGcLeft: return Button::DpadLeft;
+    case kChGcRight: return Button::DpadRight;
+#endif
     case '(': return Button::LS;
     case ')': return Button::RS;
     case '+': return Button::Dpad;
@@ -144,6 +156,37 @@ namespace
 std::string StrVrCombos(const std::string& text)
 {
     const Family family = PromptFamily();
+#ifdef __WIIU__
+    if (family == Family::GameCube && text.find('&') != std::string::npos)
+    {
+        std::string out;
+        char chRun = 0;
+        for (size_t i = 0; i < text.size(); ++i)
+        {
+            const char ch = text[i];
+            if (ch == '&' && i + 1 < text.size())
+            {
+                if (text[i + 1] != '&') chRun = text[i + 1] == '.' ? 0 : text[i + 1];
+                out.append(text, i, 2);
+                ++i;
+                continue;
+            }
+            char chWith = 0;
+            if (chRun && (ch == '_' || ch == '{' || ch == '}' || ch == 'L' || ch == 'R' || ch == 'l' || ch == 'r'))
+                switch (ButtonForGlyph(ch))
+                {
+                case Button::RSPress: chWith = kChGcUp; break;
+                case Button::LSPress: chWith = kChGcDown; break;
+                case Button::Back: chWith = kChGcLeft; break;
+                case Button::LB: chWith = kChGcRight; break;
+                default: break;
+                }
+            if (chWith) out += std::string(1, kChGcZ) + "&.+&" + chRun + chWith;
+            else out += ch;
+        }
+        return out;
+    }
+#endif
     const bool fMenu = family == Family::MetaQuest || family == Family::Pico;
     if ((!fMenu && family != Family::ValveIndex) || text.find('&') == std::string::npos) return text;
     // (controllers of these families with real Start / Select buttons: the HP Reverb G2's menu buttons)
@@ -300,11 +343,29 @@ std::string PromptButtonName(Button button, Family family)
     return cane::input::buttonLabel(button, family);
 }
 
+#ifdef __WIIU__
+extern bool g_fHudAheadNeedsGl;   // (hud.cpp DrawQuad)
+void LoadWantedPrompts() { cane::input::promptAtlas().loadWanted(); }   // (game.cpp, once a frame)
+#endif
+
 static PROMPTGLYPH PromptGlyphForButton(Button button, Family family)
 {
     if (cane::input::isVrFamily(family)) VrButtonIcon(button, family);
     PROMPTGLYPH glyph;
-    const auto& atlas = cane::input::promptAtlas();
+    auto& atlas = cane::input::promptAtlas();
+#ifdef __WIIU__
+    // (once more at the first icon drawn: a world started from the command line reads the input settings before the
+    // window has a GL context, so the upload at StartupPcInput fails there)
+    static bool s_fRetried = false;
+#ifdef __WIIU__
+    if (!atlas.uploaded() && CaneWiiU::OnStepThread()) { g_fHudAheadNeedsGl = true; return glyph; }   // (hudwidget.cpp HudAhead)
+#endif
+    if (!atlas.uploaded() && !s_fRetried) { s_fRetried = true; std::printf("prompts: icon atlas %s on retry\n", atlas.upload() ? "loaded" : "not loaded"); }
+#endif
+#ifdef __WIIU__
+    // (icons not loaded yet: the Wii U's own for the picture or two until they are)
+    if (family != Family::PlayStation && !atlas.texture(family)) family = Family::WiiU;
+#endif
     const auto uv = atlas.uv(family, button);
     const auto texture = atlas.texture(family);
     if (family != Family::PlayStation && texture && uv.valid) {

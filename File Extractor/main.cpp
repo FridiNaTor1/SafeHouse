@@ -7,6 +7,7 @@
 #include "../platform/crash_report.h"
 #include "../platform/brx_decompress.h"
 #include "../platform/disc_image.h"
+#include "../platform/sly1_disc.h"
 #include "pcbrx.h"
 #if defined(CANE_PRIVATE_PS3_TOOLS)
 #include "private_ps3_extractor.h"
@@ -1330,23 +1331,35 @@ static fs::path GetDialogOutputDirectory(const fs::path& worldsDirectory, uint32
 {
     return GetLevelOutputDirectory(worldsDirectory, levelId);
 }
-// The Sly 1 disc in the image: a known boot executable with its exact SHA-256 and volume size, else nullptr.
-static const cane::Sly1Disc* IdentifySly1(std::ifstream& iso)
+// The Sly 1 disc in the image (platform/sly1_disc.h: an original one, or a changed one whose files are all there), else
+// nullptr. `program`: a changed disc's executable, empty for an original.
+static const cane::Sly1Disc* IdentifySly1(std::ifstream& iso,std::vector<uint8_t>& program)
 {
+    program.clear();
     const auto volume=cane::readIsoVolume(iso);
     const auto* cnf=volume.valid?volume.find("SYSTEM.CNF"):nullptr;
     if(!cnf || cnf->size==0 || cnf->size>4096)return nullptr;
     std::string text(cnf->size,'\0');
     if(!ReadExactAt(iso,uint64_t(cnf->sector)*ISO_SECTOR_SIZE,text.data(),text.size()))return nullptr;
     const cane::Sly1Disc* disc=cane::sly1DiscFromBootFile(cane::bootFileFromSystemCnf(text));
-    if(!disc || volume.blocks!=disc->volumeBlocks || g_isoSize<uint64_t(volume.blocks)*ISO_SECTOR_SIZE)return nullptr;
-    const auto* exe=volume.find(disc->bootFile);
-    if(!exe || exe->size!=disc->executableSize)return nullptr;
-    // The USA tables below are read at the executable's fixed place (sector 276).
-    if(pcbrx::RegionOf(*disc)==pcbrx::Region::NtscU && uint64_t(exe->sector)*ISO_SECTOR_SIZE!=SCUS_ISO_OFFSET)return nullptr;
-    std::vector<uint8_t> executable(exe->size);
-    if(!ReadExactAt(iso,uint64_t(exe->sector)*ISO_SECTOR_SIZE,executable.data(),executable.size()))return nullptr;
-    return picosha2::hash256_hex_string(executable)==disc->sha256?disc:nullptr;
+    if(!disc)return nullptr;
+    std::vector<uint8_t> executable;
+    const auto state=cane::checkSly1Disc(*disc,volume,cane::discReader(iso),g_isoSize,&executable);
+    if(state==cane::Sly1DiscState::Unsupported)return nullptr;
+    if(pcbrx::RegionOf(*disc)==pcbrx::Region::NtscU) {
+        // The USA tables below are read at the executable's fixed place (sector 276).
+        if(uint64_t(volume.find(disc->bootFile)->sector)*ISO_SECTOR_SIZE!=SCUS_ISO_OFFSET)return nullptr;
+        // The music and the talks are at fixed places too: a disc that was built anew may have moved them.
+        if(state==cane::Sly1DiscState::Changed) {
+            uint8_t head[4]{};
+            for(const auto& music:MUSIC_TABLE)
+                if(!ReadExactAt(iso,uint64_t(music.sector)*ISO_SECTOR_SIZE,head,4) || cane::le32(head)!=1)return nullptr;
+            for(const auto& talk:DIALOG_AUDIO_TABLE)
+                if(!ReadExactAt(iso,uint64_t(talk.sector)*ISO_SECTOR_SIZE,head,4) || std::memcmp(head,"VAGp",4)!=0)return nullptr;
+        }
+    }
+    if(state==cane::Sly1DiscState::Changed)program=std::move(executable);
+    return disc;
 }
 
 std::vector<uint8_t> Decompress(std::span<const uint8_t> input) {return cane::decompressBrx(input);}
@@ -1695,14 +1708,16 @@ static int Extract(int argc, char** argv)
         return Finish(EXIT_FAILURE);
     }
 
-    const cane::Sly1Disc* disc=IdentifySly1(iso);
+    std::vector<uint8_t> changedProgram;
+    const cane::Sly1Disc* disc=IdentifySly1(iso,changedProgram);
     if (!disc)
     {
-        std::cerr << "Unsupported or damaged ISO. Sly 1 needs an original disc: USA (SCUS_971.98), Europe (SCES_509.17), Japan (SCPS_150.36) or Korea (SCKA_200.04).\n";
+        std::cerr << "Unsupported or damaged ISO. Sly 1 needs an original disc: USA (SCUS_971.98), Europe (SCES_509.17), Japan (SCPS_150.36) or Korea (SCKA_200.04), or a translation of one that left the files where they were.\n";
         return Finish(EXIT_FAILURE);
     }
     const pcbrx::Region region=pcbrx::RegionOf(*disc);
 
+    if(!changedProgram.empty())std::cout<<"This is a changed "<<disc->region<<" disc (a translation, for example): it is installed with its changes.\n";
     Progress("validate",1,1,disc->bootFile);
     if(validateOnly) return 0;
     std::unique_ptr<cane::InstallationTransaction> transaction;
@@ -1724,6 +1739,7 @@ static int Extract(int argc, char** argv)
         pcbrx::TryRemove(outputDirectory/".pal-level-identities.txt");
         pcbrx::WriteExtractionManifest(outputDirectory,*disc);
         auto manifest=cane::makeManifest(outputDirectory,g_sourcePath,*disc,[](size_t n,size_t total,const std::string& item){Progress("verify",n,total,item);});
+        if(!changedProgram.empty())manifest["changed_disc"]=true;
         cane::writeJson(outputDirectory/"installation.json",manifest);
         if(transaction)transaction->commit();
         std::cout<<"Installed "<<disc->title<<" ("<<disc->region<<").\n";
@@ -1816,6 +1832,8 @@ static int Extract(int argc, char** argv)
 
         if ((levelInfo.levelId & 0xFFFFU) == 0x0003U)
             levelName = "Paris";
+        if (!changedProgram.empty())
+            levelName = cane::sly1LevelNames[index];   // (a translated name is a text, not the file's name)
 
         levelNames.emplace_back(levelInfo.levelId, levelName);
 
@@ -2397,7 +2415,17 @@ static int Extract(int argc, char** argv)
     commentaryManifest.close();
     if(!commentaryManifest)throw std::runtime_error("Failed writing commentary map");
     pcbrx::WriteExtractionManifest(outputDirectory,*disc);
+    if(!changedProgram.empty()) {
+        // The menus' strings are in the executable: the changed ones as the installation's own text file.
+        const auto strings=cane::sly1ChangedStrings(changedProgram);
+        cane::json text{{"strings",cane::json::object()}};
+        for(const auto& [id,string]:strings)text["strings"][std::to_string(id)]=string;
+        fs::create_directories(outputDirectory/"Text");
+        cane::writeJson(outputDirectory/"Text"/"English.json",text);
+        std::cout<<strings.size()<<" changed menu strings kept.\n";
+    }
     auto manifest=cane::makeManifest(outputDirectory,g_sourcePath,*disc,[](size_t n,size_t total,const std::string& item){Progress("verify",n,total,item);});
+    if(!changedProgram.empty())manifest["changed_disc"]=true;
     cane::writeJson(outputDirectory/"installation.json",manifest);
     if(transaction)transaction->commit();
     Progress("complete",1,1);

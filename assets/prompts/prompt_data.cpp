@@ -6,6 +6,7 @@
 #define GLFW_INCLUDE_NONE
 #endif
 #include <cstddef>
+#include <cstdio>
 #include <string_view>
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -17,6 +18,9 @@
 #define STB_IMAGE_STATIC
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
+#ifdef __WIIU__
+#define STBI_NO_THREAD_LOCALS   // (the Wii U's RPX format has no thread-local storage)
+#endif
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb/stb_image.h>
 #if defined(__GNUC__) || defined(__clang__)
@@ -90,7 +94,10 @@ Image decodePromptAtlas(int index) {
     if (index < 0 || index >= kAtlasCount) return image;
     image.rgba = stbi_load_from_memory(kAtlases[index].data, static_cast<int>(kAtlases[index].size), &image.width,
                                        &image.height, nullptr, 4);
-    if (!image.rgba) image.width = image.height = 0;
+    if (!image.rgba) {
+        std::fprintf(stderr, "prompts: atlas %d not decoded (%s)\n", index, stbi_failure_reason());
+        image.width = image.height = 0;
+    }
     return image;
 }
 Image decodePromptDevices() {

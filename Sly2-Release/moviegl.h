@@ -10,6 +10,7 @@
 
 struct MOVIEGL
 {
+    bool fWide = false;   // (the Wii U: a 16:9 picture within the 4:3 one, shown over the whole screen without its black bars)
     unsigned tex = 0;
     int cx = 0, cy = 0;
     bool fWindowed = true;        // swap to the window (false: render into the scene target only)

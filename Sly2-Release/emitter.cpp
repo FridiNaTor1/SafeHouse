@@ -6,6 +6,8 @@
 
 #include "fastpaths.h"
 #include "emitter.h"
+#include "passhelpers.h"
+#include "streamcopy_wiiu.h"
 #include "worldglobals.h"
 #include "texmod.h"
 #include "animfind.h"
@@ -209,6 +211,7 @@ struct PSYS
 };
 
 std::vector<std::unique_ptr<EMITTERN>> s_aemitter;
+bool s_fEmittersCleared = false;   // (since the groups were listed, INITEMIT)
 WORLD_TABLE(s_aemitter);   // (PC: moved aside while a kept world loads, worldglobals.h)
 std::map<const LO*, EMITTERN*> s_mpemitter;
 WORLD_TABLE(s_mpemitter);   // (PC: moved aside while a kept world loads, worldglobals.h)
@@ -1987,8 +1990,23 @@ struct INITEMIT
             s_fGameCamera = true;
             if (FOtherSw(psw)) InitEmittersOfSw(psw);
             if (std::getenv("SLY2_EMITDBG")) { static int s_c = 0; if (s_c++ < 2) { int cg = 0; for (auto& pe : s_aemitter) cg += !pe->plo; std::printf("emitter pass: %zu emitters, %d groups\n", s_aemitter.size(), cg); } }
+#ifdef __WIIU__
+            // (the groups listed once: the look through every emitter was a cache miss each, 5 % of the step)
+            static std::vector<EMITTERN*> s_apgroup;
+            static uint32_t s_serial = 0;
+            static size_t s_cemitter = size_t(-1);
+            if (s_serial != psw->serial || s_cemitter != s_aemitter.size() || s_fEmittersCleared)
+            {
+                s_serial = psw->serial, s_cemitter = s_aemitter.size(), s_fEmittersCleared = false;
+                s_apgroup.clear();
+                for (auto& pe : s_aemitter)
+                    if (!pe->plo) s_apgroup.push_back(pe.get());
+            }
+            for (EMITTERN* pe : s_apgroup) UpdateEmitter(pe);
+#else
             for (auto& pe : s_aemitter)
                 if (!pe->plo) UpdateEmitter(pe.get());   // (the groups: their own objects' updates)
+#endif
             // (QoL draw distance above 1x, drawdist-2: the emitter objects of the inactive trees the option draws, which
             // the update table leaves out, run privately: their particles show as far as the trees do; the shared
             // random stream, the emitter's fields and its source's last matrix are as the original leaves them)
@@ -2149,6 +2167,7 @@ void ExpandParticles(const PSYS* pp, const glm::mat4& matModel, const glm::mat4&
                      const glm::mat4* pmat1 = nullptr, std::vector<glm::vec4>* pav1 = nullptr)
 {
     const float t = g_clock.t;
+    static const bool s_fNoRoll = std::getenv("SLY2N_PARTNOROLL") != nullptr;  // (debug)
     struct VIEWP { const glm::mat4* pm; glm::vec4 forward; float sxProj, syProj; };
     auto viewOf = [](const glm::mat4& m) {
         // the projection's x / y scales (CM +0x100 / +0x114): the clip offsets of a unit corner (the clip matrix's x / y
@@ -2216,7 +2235,7 @@ void ExpandParticles(const PSYS* pp, const glm::mat4& matModel, const glm::mat4&
                 if (pp->kDraw == 2)
                 {
                     float angle = x.w;
-                    if (static const bool s_f = std::getenv("SLY2N_PARTNOROLL") != nullptr; s_f) angle = 0.0f;  // (debug)
+                    if (s_fNoRoll) angle = 0.0f;
                     if (angle < -PI * 0.5f)
                     {
                         angle += PI * 0.5f;
@@ -2257,7 +2276,6 @@ void ExpandParticles(const PSYS* pp, const glm::mat4& matModel, const glm::mat4&
             static const int s_ai[6] = {0, 1, 2, 2, 1, 3};
             for (int k : s_ai) av.push_back({aclip[0][k], s_auv[k], float(layer), 0.0f, rgba});
             if (cview == 2) for (int k : s_ai) pav1->push_back(aclip[1][k]);
-            ++g_particlestats.cdrawn;
         }
 }
 }  // namespace
@@ -2270,6 +2288,16 @@ bool EmitLoParticlesAt(LO* plo, int c, const glm::vec3* apos, const glm::vec3* a
     InsertPsysParticles(pe, c, apos, avel, at0, at1, nullptr, nullptr);
     return true;
 }
+void SetEmitterOption(LO* plo, int eopid, const OPTVAL& v)
+{
+    EMITTERN* pe = PemitterOf(plo);
+    if (!pe) return;
+    const uint32_t va = VA_AEOPID + uint32_t(eopid) * 0x28;
+    if (!(g_disc.U32Elf(va + 4) & 0x80)) return;
+    const FIELDREF r = FieldOfGetter(pe, g_disc.U32Elf(va + 0x24), g_disc.U32Elf(va + 0x18));
+    WriteOptionValue(pe, r, int(g_disc.U32Elf(va)), v);
+}
+
 float GEmitterLo(LO* plo, bool fEmitb, int off)
 {
     EMITTERN* pe = plo ? PemitterOf(plo) : nullptr;
@@ -2315,6 +2343,7 @@ void ResetParticles()
         std::fprintf(stderr, "SCENECACHE reset generation %llu previous_world %u\n",
                      static_cast<unsigned long long>(s_sceneLookupGeneration), s_serialSw);
     s_aemitter.clear();
+    s_fEmittersCleared = true;
     s_mpemitter.clear();
     s_apsys.clear();
     s_aripg.clear();
@@ -2642,17 +2671,33 @@ void StepParticles(SW* psw, int cframe, float dt)
     (void)dtSave;
 }
 
+// The frame's particles as vertices, made ahead of their draw (render.h g_pfnSceneGathered: the game's next step then
+// runs while the frame is drawn, and moves the particles).
+struct PARTICLEBATCH { const SHD* pshd = nullptr; bool fAdditive = false; std::vector<PVTX> av; };
+static std::vector<PARTICLEBATCH> s_abatch;
+static size_t s_cbatch = 0;
+static int s_kParticleGather = 0;   // (1: DrawParticles only fills s_abatch, 2: it draws those)
+void GatherParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera)
+{
+    s_cbatch = 0;
+    s_kParticleGather = 1;
+    DrawParticles(matWorldToClip, posCamera, 1.0f, nullptr, nullptr, false);
+    s_kParticleGather = 2;
+}
+
 void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, float aspect, const glm::mat4* pmatView1,
                    const glm::vec3* pposView1, bool fStencilOff)
 {
     (void)aspect;
-    s_posCamera = posCamera;
-    if (s_apsys.empty())
+    const bool fGather = s_kParticleGather == 1, fGathered = s_kParticleGather == 2;
+    if (!fGathered) s_posCamera = posCamera;
+    if (fGathered ? s_cbatch == 0 : s_apsys.empty())
     {
+        s_kParticleGather = 0;
         if (fStencilOff) glDisable(GL_STENCIL_TEST);
         return;
     }
-    if (!s_shParticle.ID)
+    if (!s_shParticle.ID && !fGather)
     {
         s_shParticle.Init("particle.vert", "particle.frag");
         s_vbo = GlNewBuffer(GL_ARRAY_BUFFER, 0, nullptr, GL_STREAM_DRAW);
@@ -2681,8 +2726,7 @@ void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, 
         glBindVertexArray(0);
         }
     }
-    g_particlestats.cdrawn = 0;
-    g_particlestats.cpsys = int(s_apsys.size());
+    if (!fGathered) g_particlestats.cdrawn = 0, g_particlestats.cpsys = int(s_apsys.size());
     // the view frustum (as render.cpp's); (VR, both eyes in one pass) either eye's
     glm::vec4 aplane[2][5];
     const int cview = pmatView1 ? 2 : 1;
@@ -2707,7 +2751,7 @@ void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, 
     struct PKLOCS { GLuint prog = 0; GLint tex = -1, fTextured = -1, afail = -1; uint32_t aid[5] = {}; };
     static PKLOCS s_pkl;
     const cane::draw::Packets* pk = cane::gl::ActiveBackend() ? cane::gl::ActiveBackend()->packets : nullptr;
-    if (!(fStencilOff && pk && pk->drawArrays && pk->applyState && pk->bindTexture && pk->bindStorage)) pk = nullptr;
+    if (!(fStencilOff && pk && pk->drawArrays && pk->applyState && pk->bindTexture && pk->bindStorage) || fGather) pk = nullptr;
     if (pk && s_pkl.prog != s_shParticle.ID)
     {
         using namespace cane::draw;
@@ -2731,10 +2775,10 @@ void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, 
     }
     if (pk && !(s_pkl.aid[0] && s_pkl.aid[1] && s_pkl.aid[2] && s_pkl.aid[3] && s_pkl.aid[4])) pk = nullptr;
     bool fSamplerBound = false;
-    const GLint locAfail = pk ? s_pkl.afail : s_shParticle.Loc("afailMode");
+    const GLint locAfail = pk ? s_pkl.afail : fGather ? -1 : s_shParticle.Loc("afailMode");
     const cane::draw::Packets* const pkb = pk ? PpacketsBuf() : nullptr;   // (native buffers: the uploads by name, no binding)
     if (pk) { if (!pkb) glBindBuffer(GL_ARRAY_BUFFER, s_vbo); }   // (the uploads below)
-    else
+    else if (!fGather)
     {
     if (fStencilOff) glDisable(GL_STENCIL_TEST);
     s_shParticle.Use();
@@ -2758,6 +2802,104 @@ void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, 
     std::vector<PVTX> av;
 #endif
     static std::vector<glm::vec4> s_av1;   // (both eyes in one pass: the second eye's corners)
+#ifdef __WIIU__
+    // (gathered: the systems seen, each one's vertices then made by whichever helper is free, into its own batch)
+    struct PARTJOB { const PSYS* pp; size_t imatFirst, cmat; };
+    static std::vector<PARTJOB> s_ajob;
+    static std::vector<glm::mat4> s_amatJob;
+    s_ajob.clear();
+    s_amatJob.clear();
+#endif
+    GLint vtxFirst = -1;   // (the batch's vertices are in the buffer already, from here; -1: not)
+    const auto drawBatch = [&](const SHD* pshd, bool fAdditive) {
+        const auto [tex, ctex] = TexArrayOf(pshd);
+        if (pk)
+        {
+            pk->bindTexture(0, tex, 1, fSamplerBound ? cane::draw::kSamplerKept : 0u);
+            fSamplerBound = true;
+        }
+        else
+        {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
+        glUniform1i(s_shParticle.Loc("fTextured"), tex ? 1 : 0);
+        glBlendEquation(GL_FUNC_ADD);
+        glBlendFunc(GL_SRC_ALPHA, fAdditive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+        }
+        if (pmatView1)
+        {
+            // (the second eye's corners after the vertices, read by the two-view program's storage buffer 10)
+            const size_t cbVtx = av.size() * sizeof(PVTX), offClip1 = (cbVtx + 255) & ~size_t(255), cbClip1 = s_av1.size() * sizeof(glm::vec4);
+            if (uint8_t* p = pk && pk->mapStream ? static_cast<uint8_t*>(pk->mapStream(s_vbo, offClip1 + cbClip1)) : nullptr)
+            {
+                std::memcpy(p, av.data(), cbVtx);
+                if (cbClip1) std::memcpy(p + offClip1, s_av1.data(), cbClip1);
+            }
+            else if (pkb)
+            {
+                pkb->bufferData(s_vbo, offClip1 + cbClip1, nullptr, cane::draw::kBufferStream);
+                pkb->bufferSubData(s_vbo, 0, cbVtx, av.data());
+                pkb->bufferSubData(s_vbo, offClip1, cbClip1, s_av1.data());
+            }
+            else
+            {
+            glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(offClip1 + cbClip1), nullptr, GL_STREAM_DRAW);
+            glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(cbVtx), av.data());
+            glBufferSubData(GL_ARRAY_BUFFER, GLintptr(offClip1), GLsizeiptr(cbClip1), s_av1.data());
+            }
+            if (pk && cbClip1) pk->bindStorage(10, s_vbo, offClip1, cbClip1);
+            else glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 10, s_vbo, GLintptr(offClip1), GLsizeiptr(cbClip1));
+        }
+        else if (void* p = pk && pk->mapStream ? pk->mapStream(s_vbo, av.size() * sizeof(PVTX)) : nullptr) std::memcpy(p, av.data(), av.size() * sizeof(PVTX));
+        else if (pkb) pkb->bufferData(s_vbo, av.size() * sizeof(PVTX), av.data(), cane::draw::kBufferStream);
+        else if (vtxFirst < 0) glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(av.size() * sizeof(PVTX)), av.data(), GL_STREAM_DRAW);
+        if (pk)
+        {
+            const int a = fAdditive ? 1 : 0;
+            cane::draw::Constant ac[2];
+            uint32_t cc = 0;
+            if (s_pkl.fTextured >= 0) ac[cc++] = {s_pkl.fTextured, tex ? 1u : 0u};
+            const uint32_t iafail = cc;
+            if (locAfail >= 0) ac[cc++] = {locAfail, 1u};
+            pk->drawArrays(s_pkl.aid[a | 2], s_vao, 0, uint32_t(av.size()), ac, cc);
+            if (locAfail >= 0) ac[iafail].bits = 2;
+            pk->drawArrays(s_pkl.aid[a], s_vao, 0, uint32_t(av.size()), ac, cc);
+            return;
+        }
+        // ATE GEQUAL 0x80 with AFAIL FB_ONLY: the opaque part writes Z, the rest only colour
+        glUniform1i(locAfail, 1);
+        glDepthMask(GL_TRUE);
+        glDrawArrays(GL_TRIANGLES, std::max(vtxFirst, 0), GLsizei(av.size()));
+        glUniform1i(locAfail, 2);
+        glDepthMask(GL_FALSE);
+        glDrawArrays(GL_TRIANGLES, std::max(vtxFirst, 0), GLsizei(av.size()));
+    };
+#ifdef __WIIU__
+    // (all the batches' vertices in one buffer, copied by the helpers too; each batch draws its part. A batch is whole
+    // particles, 288 bytes each: it starts on a cache line)
+    if (fGathered && !pk && !pmatView1)
+    {
+        size_t cvtx = 0;
+        for (size_t i = 0; i < s_cbatch; ++i) cvtx += s_abatch[i].av.size();
+        if (PVTX* pvtx = static_cast<PVTX*>(CaneWiiU::StreamBegin(s_vbo, cvtx * sizeof(PVTX))))
+        {
+            static STREAMCOPIES s_copies;
+            for (size_t i = 0; i < s_cbatch; pvtx += s_abatch[i].av.size(), ++i) s_copies.Add(pvtx, s_abatch[i].av.data(), s_abatch[i].av.size() * sizeof(PVTX));
+            s_copies.Run();
+            CaneWiiU::StreamDone(s_vbo);
+            vtxFirst = 0;
+        }
+    }
+#endif
+    if (fGathered)
+        for (size_t i = 0; i < s_cbatch; ++i)
+        {
+            PARTICLEBATCH& batch = s_abatch[i];
+            av.swap(batch.av);
+            drawBatch(batch.pshd, batch.fAdditive);
+            if (vtxFirst >= 0) vtxFirst += GLint(av.size());
+            av.swap(batch.av);
+        }
+    else
     for (const auto& pp : s_apsys)
     {
         if (pp->cparticle <= 0) continue;
@@ -2804,71 +2946,62 @@ void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, 
         }
         else if (fVisible(pp->posCenter, pp->sRadius) && !fHiddenDd(par)) amat.push_back(glm::mat4(1.0f));
         if (amat.empty()) continue;
+#ifdef __WIIU__
+        if (fGather)
+        {
+            s_ajob.push_back({pp.get(), s_amatJob.size(), amat.size()});
+            s_amatJob.insert(s_amatJob.end(), amat.begin(), amat.end());
+            continue;
+        }
+#endif
         av.clear();
         s_av1.clear();
         for (const glm::mat4& m : amat) ExpandParticles(pp.get(), m, matWorldToClip, av, pmatView1, pmatView1 ? &s_av1 : nullptr);
         if (av.empty()) continue;
-        const auto [tex, ctex] = TexArrayOf(pp->pshd);
-        if (pk)
+        g_particlestats.cdrawn += int(av.size() / 6);
+        if (fGather)
         {
-            pk->bindTexture(0, tex, 1, fSamplerBound ? cane::draw::kSamplerKept : 0u);
-            fSamplerBound = true;
-        }
-        else
-        {
-        glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
-        glUniform1i(s_shParticle.Loc("fTextured"), tex ? 1 : 0);
-        glBlendEquation(GL_FUNC_ADD);
-        glBlendFunc(GL_SRC_ALPHA, pp->fAdditive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-        }
-        if (pmatView1)
-        {
-            // (the second eye's corners after the vertices, read by the two-view program's storage buffer 10)
-            const size_t cbVtx = av.size() * sizeof(PVTX), offClip1 = (cbVtx + 255) & ~size_t(255), cbClip1 = s_av1.size() * sizeof(glm::vec4);
-            if (uint8_t* p = pk && pk->mapStream ? static_cast<uint8_t*>(pk->mapStream(s_vbo, offClip1 + cbClip1)) : nullptr)
-            {
-                std::memcpy(p, av.data(), cbVtx);
-                if (cbClip1) std::memcpy(p + offClip1, s_av1.data(), cbClip1);
-            }
-            else if (pkb)
-            {
-                pkb->bufferData(s_vbo, offClip1 + cbClip1, nullptr, cane::draw::kBufferStream);
-                pkb->bufferSubData(s_vbo, 0, cbVtx, av.data());
-                pkb->bufferSubData(s_vbo, offClip1, cbClip1, s_av1.data());
-            }
-            else
-            {
-            glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(offClip1 + cbClip1), nullptr, GL_STREAM_DRAW);
-            glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(cbVtx), av.data());
-            glBufferSubData(GL_ARRAY_BUFFER, GLintptr(offClip1), GLsizeiptr(cbClip1), s_av1.data());
-            }
-            if (pk && cbClip1) pk->bindStorage(10, s_vbo, offClip1, cbClip1);
-            else glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 10, s_vbo, GLintptr(offClip1), GLsizeiptr(cbClip1));
-        }
-        else if (void* p = pk && pk->mapStream ? pk->mapStream(s_vbo, av.size() * sizeof(PVTX)) : nullptr) std::memcpy(p, av.data(), av.size() * sizeof(PVTX));
-        else if (pkb) pkb->bufferData(s_vbo, av.size() * sizeof(PVTX), av.data(), cane::draw::kBufferStream);
-        else glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(av.size() * sizeof(PVTX)), av.data(), GL_STREAM_DRAW);
-        if (pk)
-        {
-            const int a = pp->fAdditive ? 1 : 0;
-            cane::draw::Constant ac[2];
-            uint32_t cc = 0;
-            if (s_pkl.fTextured >= 0) ac[cc++] = {s_pkl.fTextured, tex ? 1u : 0u};
-            const uint32_t iafail = cc;
-            if (locAfail >= 0) ac[cc++] = {locAfail, 1u};
-            pk->drawArrays(s_pkl.aid[a | 2], s_vao, 0, uint32_t(av.size()), ac, cc);
-            if (locAfail >= 0) ac[iafail].bits = 2;
-            pk->drawArrays(s_pkl.aid[a], s_vao, 0, uint32_t(av.size()), ac, cc);
+            if (s_cbatch == s_abatch.size()) s_abatch.emplace_back();
+            PARTICLEBATCH& batch = s_abatch[s_cbatch++];
+            batch.pshd = pp->pshd;
+            batch.fAdditive = pp->fAdditive;
+            batch.av.swap(av);
             continue;
         }
-        // ATE GEQUAL 0x80 with AFAIL FB_ONLY: the opaque part writes Z, the rest only colour
-        glUniform1i(locAfail, 1);
-        glDepthMask(GL_TRUE);
-        glDrawArrays(GL_TRIANGLES, 0, GLsizei(av.size()));
-        glUniform1i(locAfail, 2);
-        glDepthMask(GL_FALSE);
-        glDrawArrays(GL_TRIANGLES, 0, GLsizei(av.size()));
+        drawBatch(pp->pshd, pp->fAdditive);
     }
+    s_kParticleGather = 0;
+#ifdef __WIIU__
+    if (fGather && !s_ajob.empty())
+    {
+        if (s_abatch.size() < s_ajob.size()) s_abatch.resize(s_ajob.size());
+        auto makeJobs = [&](size_t iFirst, size_t iLim) {
+            for (size_t i = iFirst; i < iLim; ++i)
+            {
+                const PARTJOB& job = s_ajob[i];
+                PARTICLEBATCH& batch = s_abatch[i];
+                batch.av.clear();
+                for (size_t k = 0; k < job.cmat; ++k) ExpandParticles(job.pp, s_amatJob[job.imatFirst + k], matWorldToClip, batch.av);
+            }
+        };
+        // (the first one alone: ExpandParticles' static values are made by one thread)
+        static bool s_fMade = false;
+        const size_t iFirst = s_fMade ? 0 : 1;
+        if (!s_fMade) makeJobs(0, 1), s_fMade = true;
+        if (s_ajob.size() > iFirst) PassHelpers().ForBlocks(s_ajob.size() - iFirst, 1, [&](size_t a, size_t b) { makeJobs(a + iFirst, b + iFirst); });
+        for (size_t i = 0; i < s_ajob.size(); ++i)
+        {
+            if (s_abatch[i].av.empty()) continue;
+            PARTICLEBATCH& batch = s_abatch[s_cbatch];
+            if (i != s_cbatch) batch.av.swap(s_abatch[i].av);
+            batch.pshd = s_ajob[i].pp->pshd;
+            batch.fAdditive = s_ajob[i].pp->fAdditive;
+            g_particlestats.cdrawn += int(batch.av.size() / 6);
+            ++s_cbatch;
+        }
+    }
+#endif
+    if (fGather) return;
     if (pk)
     {
         if (!fSamplerBound) glBindSampler(0, 0);

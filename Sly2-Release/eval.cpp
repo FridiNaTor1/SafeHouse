@@ -116,6 +116,15 @@ CRef RefEvalAssert(CPair* ppair, CFrame* pframe)
     {
         CPair* ppairMsg = ppairTest->m_ppairNext.get();
         std::fprintf(stderr, "splice: assertion failed");
+#ifdef __WIIU__
+        {
+            // (Wii U check: the test, and what it gave)
+            CRef refTest = ppairTest->m_ref;
+            std::fprintf(stderr, " [test tag %d n %d: ", int(ref.m_tagk), int(ref.m_n));
+            g_mpbifkbif[BIFK_Print].pfnbif(1, &refTest, pframe);
+            std::fprintf(stderr, "]");
+        }
+#endif
         if (ppairMsg != nullptr && ppairMsg->m_ref.m_tagk == TAGK_Pair && ppairMsg->m_ref.m_ppair &&
             ppairMsg->m_ref.m_ppair->m_ppairNext)
         {

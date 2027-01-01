@@ -53,10 +53,14 @@ struct Options
     // glBufferStorage and glMapBufferRange answers nullptr, so the game uses glBufferSubData (each update of a buffer
     // already read this frame is then a copy, ending the render pass). Sly 1 (platform/vulkan/vk_game.cpp) turns it on.
     bool persistentMaps = false;
+    // A driver older than the renderer asks for, with what it lacks replaced (vk_compat.h; older_vulkan.h says when).
+    // Off: such a device is refused, and OlderDriverRefused says so.
+    bool olderDrivers = false;
 };
 // The instance, device and (visible) swapchain for the window (created with GLFW_CLIENT_API = GLFW_NO_API). False
 // (and why) when Vulkan cannot run the game here: the caller falls back to OpenGL.
 bool Initialize(GLFWwindow* window, const Options& options, std::string* error);
+bool OlderDriverRefused();
 bool Initialized();
 // The draw packets (draw_packet.h): states decided once, drawn without the GL-style calls.
 const cane::draw::Packets* DrawPackets();
@@ -74,6 +78,21 @@ void Present();
 // (near-)black, -1 when there is none. A full read-back (a pipeline stall): for the custom driver's check only
 // (custom_driver_watch.h).
 int SampleWindowPicture();
+// The same for a framebuffer's colour attachment (0: the window's picture).
+int SamplePicture(GLuint framebuffer);
+// Safer paths for a device whose start check failed (a game's own, e.g. Sly 1's safehouse/gpucheck.cpp). DropVertexStores:
+// the program becomes a variant without storage writes in the vertex stage, in place: fCompute its CANE_CACHEREAD variant,
+// whose buffer a compute stage fills (FillCache), else CANE_NOVTXSTORE, which has none (false: no such variant here, or it
+// is that one or a later one already). StoreAlways: no VK_ATTACHMENT_STORE_OP_NONE from now on (false: as usual again).
+bool DropVertexStores(GLuint program, bool fCompute);
+// A program on a device without storage writes in the vertex stage (CANE_CACHEREAD): does a compute stage write its buffer
+// (storage binding 7)? Then, before each draw that wrote it, FillCache with the draw's state bound: its vertices first ..
+// first + count - 1 of the bound vertex array, draw the draw's base instance. It runs ahead of the render pass the draw is
+// in. NoteCacheRead: draws just made read that buffer (a later fill of it in the same pass must not run ahead of them).
+bool CacheFilled(GLuint program);
+void FillCache(GLuint program, GLint first, GLsizei count, GLuint draw);
+void NoteCacheRead(GLuint buffer);
+void StoreAlways(bool on);
 // (Android) the window's surface comes and goes (platform/android/android_app.h windowSurfaceSerial): `serial` returns
 // a number that changes whenever the platform replaced the surface and 0 while there is none (the app in the
 // background). Each Present asks it: the layer then renders and submits without presenting, and makes its surface and

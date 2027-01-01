@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 
 // The binocucom (orig ACTOR +0xF00, module 0x19CBF8..0x19DE10; data actor.h BINOC, state ACTOR::nF04 (-1 off,
 // 0 opening, 1 on, 2 closing), view ACTOR::nF20 (0 the player's own recon view, 1 a talk (the briefings: SCPT 0x3B,
@@ -21,6 +22,12 @@ void CloseBinoc(ACTOR* pa);
 void SetBinocState(ACTOR* pa, int n);
 // orig: 0x0019D330 (each frame from the players' updates)
 void UpdateBinoc(ACTOR* pa);
+// (the Wii U: the TV keeps the game's own view meanwhile, game.cpp) whether plo looks through it himself, and his parts
+// the view hides, shown and hidden again around the TV's picture
+bool FBinocOwnView(LO* plo);
+void ShowBinocParts(LO* plo, bool fShow);
+struct ALO;
+void TurnBinocBody(LO* plo, const std::vector<ALO*>& apalo, bool fTurn);   // (his objects among the scene's, for that picture)
 // orig: 0x0019D660 (the window part's state: the frame / window shown or hidden, the HUD's events) and 0x0019DA78
 // (its update): the media code's proposed interface
 void SetBinocWindowState(ACTOR* pa, int n);

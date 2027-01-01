@@ -195,8 +195,8 @@ function(cane_sly1_renderer target)
   DEPENDS ${sly1_vk_shaders} ${CANE_ROOT_DIR}/cmake/vulkan_shaders.py ${CANE_ROOT_DIR}/cmake/switch_shaders.py
           ${CANE_ROOT_DIR}/cmake/glsl_fuse.py VERBATIM)
  target_sources(${target} PRIVATE "${CANE_ROOT_DIR}/platform/vulkan/gl_vulkan.cpp"
-  "${CANE_ROOT_DIR}/platform/vulkan/vk_loader.cpp" "${sly1_vk_out}/vk_shaders.cpp")
- set_source_files_properties("${CANE_ROOT_DIR}/platform/vulkan/gl_vulkan.cpp" "${CANE_ROOT_DIR}/platform/vulkan/vk_loader.cpp"
+  "${CANE_ROOT_DIR}/platform/vulkan/vk_loader.cpp" "${CANE_ROOT_DIR}/platform/vulkan/vk_compat.cpp" "${sly1_vk_out}/vk_shaders.cpp")
+ set_source_files_properties("${CANE_ROOT_DIR}/platform/vulkan/gl_vulkan.cpp" "${CANE_ROOT_DIR}/platform/vulkan/vk_loader.cpp" "${CANE_ROOT_DIR}/platform/vulkan/vk_compat.cpp"
   "${sly1_vk_out}/vk_shaders.cpp" TARGET_DIRECTORY ${target} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
  target_include_directories(${target} PRIVATE "${CANE_ROOT_DIR}/platform/vulkan")
  target_compile_definitions(${target} PRIVATE CANE_VULKAN=1)

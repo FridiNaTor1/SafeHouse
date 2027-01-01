@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <vector>
 
 namespace cane {
@@ -59,7 +60,59 @@ public:
     }
     bool opened() const { return !m_parts.empty(); }
     uint64_t size() const override { return m_size; }
+#ifdef __WIIU__
+    // The Wii U: reads through a cache of 64 KB blocks (the 32 last used, 2 MB). The game reads the disc in small
+    // pieces while it plays (streamed sound), and each became an SD card read of its own (a seek drops the stream's
+    // buffer): the console's game thread waited on them about an eighth of the time.
     bool read(uint64_t offset, void* data, size_t size) override {
+        if (offset > m_size || size > m_size - offset) return false;
+        std::lock_guard<std::mutex> lock(m_cacheLock);
+        auto* out = static_cast<char*>(data);
+        while (size) {
+            const uint64_t block = offset / kBlock;
+            const size_t within = size_t(offset % kBlock);
+            const size_t n = std::min(size, size_t(kBlock) - within);
+            const char* p = cachedBlock(block);
+            if (!p) return false;
+            std::memcpy(out, p + within, n);
+            out += n;
+            offset += n;
+            size -= n;
+        }
+        return true;
+    }
+private:
+    static constexpr uint64_t kBlock = 64 * 1024;
+    static constexpr int kcBlocks = 32;
+    struct Block {
+        uint64_t index = ~0ull;
+        uint64_t used = 0;
+        std::vector<char> data;
+    };
+    const char* cachedBlock(uint64_t index) {
+        Block* victim = &m_blocks[0];
+        for (Block& b : m_blocks) {
+            if (b.index == index) {
+                b.used = ++m_clock;
+                return b.data.data();
+            }
+            if (b.used < victim->used) victim = &b;
+        }
+        victim->data.resize(size_t(kBlock));
+        const uint64_t start = index * kBlock;
+        const size_t n = size_t(std::min<uint64_t>(kBlock, m_size - start));
+        victim->index = ~0ull;
+        if (!readUncached(start, victim->data.data(), n)) return nullptr;
+        victim->index = index;
+        victim->used = ++m_clock;
+        return victim->data.data();
+    }
+    Block m_blocks[kcBlocks];
+    uint64_t m_clock = 0;
+    std::mutex m_cacheLock;
+public:
+#endif
+    bool readUncached(uint64_t offset, void* data, size_t size) {
         if (offset > m_size || size > m_size - offset) return false;
         auto* out = static_cast<char*>(data);
         for (Part& part : m_parts) {
@@ -74,6 +127,9 @@ public:
         }
         return size == 0;
     }
+#ifndef __WIIU__
+    bool read(uint64_t offset, void* data, size_t size) override { return readUncached(offset, data, size); }
+#endif
 
 private:
     struct Part {

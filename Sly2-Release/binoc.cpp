@@ -225,6 +225,65 @@ void CloseBinoc(ACTOR* pa)
     SetBinocState(pa, 2);
 }
 
+#ifdef __WIIU__
+extern bool g_fBinocBodyShown;   // (activate.cpp FAloDrawn)
+namespace
+{
+float RadBody(ALO* palo) { const XF* p = PxfRot(palo); return p ? std::atan2(p->matWorld[0].y, p->matWorld[0].x) : 0.0f; }
+bool s_fTurnFrom = false;             // (this opening's angles below taken)
+float s_radViewFrom, s_radBodyFrom;
+std::vector<std::pair<XF*, glm::mat4>> s_axfTurned;
+}
+// Standing still his body mostly stays as it stood (the original does not draw it meanwhile): the TV's picture has it
+// turned with the view, about where he stands. Not hanging or climbing. TurnBinocBody(false) puts it back.
+void TurnBinocBody(LO* plo, const std::vector<ALO*>& apalo, bool fTurn)
+{
+    if (!fTurn)
+    {
+        for (auto& [pxf, mat] : s_axfTurned) pxf->matWorld = mat, pxf->NoteWorldWritten();
+        s_axfTurned.clear();
+        return;
+    }
+    ACTOR* pa = plo ? PactorFromLo(plo) : nullptr;
+    if (!pa || pa->palo->axf.empty()) return;
+    const float radView = g_cmpolicies.cprecon.radPan, radBody = RadBody(pa->palo);
+    if (!s_fTurnFrom) s_fTurnFrom = true, s_radViewFrom = radView, s_radBodyFrom = radBody;
+    if (!pa->pxpFloor) return;
+    const float rad = std::remainder((radView - s_radViewFrom) - (radBody - s_radBodyFrom), 6.2831853f);
+    if (std::fabs(rad) < 0.002f) return;
+    const glm::vec3 pos = PosAloCenter(pa->palo);
+    const float c = std::cos(rad), s = std::sin(rad);
+    for (ALO* palo : apalo)
+    {
+        const LO* proot = palo;
+        while (proot->paloParent && proot != pa->palo) proot = proot->paloParent;
+        if (proot != pa->palo) continue;
+        for (auto& pxf : palo->axf)
+        {
+            glm::mat4& m = pxf->matWorld;
+            s_axfTurned.emplace_back(&*pxf, m);
+            pxf->NoteWorldWritten();   // (the placements kept from the last frame are not this one's: scenesw.cpp)
+            for (int i = 0; i < 4; ++i)
+            {
+                const float w = i == 3 ? 1.0f : 0.0f, x = m[i].x - pos.x * w, y = m[i].y - pos.y * w;
+                m[i].x = c * x - s * y + pos.x * w;
+                m[i].y = s * x + c * y + pos.y * w;
+            }
+        }
+    }
+}
+bool FBinocOwnView(LO* plo)
+{
+    const ACTOR* pa = plo ? PactorFromLo(plo) : nullptr;
+    return pa && pa->nF04 == 1 && pa->nF20 == 0;
+}
+void ShowBinocParts(LO* plo, bool fShow)
+{
+    g_fBinocBodyShown = fShow;
+    if (ACTOR* pa = plo ? PactorFromLo(plo) : nullptr) ShowActorParts(pa, !fShow);
+}
+#endif
+
 // orig: 0x0019CD38
 void SetBinocState(ACTOR* pa, int n)
 {
@@ -271,6 +330,12 @@ void SetBinocState(ACTOR* pa, int n)
     }
     pa->nF04 = n;
     if (n == -1) b.idSkipScene = 0;
+#ifdef __WIIU__
+    if (cur == 1 && s_fTurnFrom)
+        std::printf("binocucom: interaction %d, floor %d: the view turned %.2f, the body %.2f\n", pa->n4C8, pa->pxpFloor ? 1 : 0,
+                    std::remainder(g_cmpolicies.cprecon.radPan - s_radViewFrom, 6.2831853f), std::remainder(RadBody(palo) - s_radBodyFrom, 6.2831853f));
+    if (n == 1) s_fTurnFrom = false;
+#endif
     static const bool s_fPrint = std::getenv("SLY2N_BINOCPRINT") != nullptr;
     if (s_fPrint)
         std::printf("binoc %d: t %.2f state %d -> %d view %d (free pan %.3f tilt %.3f, recon pan %.3f) speaker %d screen %d window %d frame %d\n", palo->oid, g_clock.t, cur, n,

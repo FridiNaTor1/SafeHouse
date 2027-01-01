@@ -123,6 +123,7 @@ struct ZONESTATE
     LO* ploFocus = nullptr; // +0xE0 (the player it follows)
     bool fInWorld = true;   // (the zone's in-world state at the last pass: its removal 0x220F88 turns the camera off)
     LO* plo = nullptr;      // (the zone itself)
+    int icme = -1;          // +0x118 (the entry the loader selected last, which the scripts' writes reach: 0x221958)
 };
 // an object's vt slot 3 (the base 0x1A61E0: its splice event n, then the game's event 0x1A (5) / 0x1B (6)); 0x221178
 // calls it deferred (its third argument 1: the splice event queued, 0x133040), the task event at once. (Run at once, a
@@ -273,6 +274,7 @@ void BuildZonecm(LO* pzone, ZONESTATE& zs, bool fPrint)
         }
         else if (pfnGet == 0) SetZoneField(zs, ib, v);
     }
+    zs.icme = pcme ? static_cast<int>(pcme - pz->acme.data()) : -1;
     // the path: a PATH child (0x2317E0's message); without one the grf's bit 2 is cleared
     pz->pcrv = nullptr;
     if (FIsLoDerivedFrom(pzone, 0x0F))
@@ -950,6 +952,20 @@ std::array<std::map<LO*, ZONESTATE>, 4> s_ampzoneCoop;
 void SwapCmZones(int iplayer)
 {
     if (iplayer > 0 && iplayer < 4) std::swap(s_mpzone, s_ampzoneCoop[size_t(iplayer)]);
+}
+// The fields of a zone's camera entry (EOPIDs with the getter 0x221958, class 0xF) set at run time, e.g. Ep1's pipe room
+// zone 142195 (its rig's script: the first coefficient 450, back to its loaded -100)
+void SetZoneEntryField(LO* pzone, int eopid, const OPTVAL& v)
+{
+    const uint32_t ib = g_disc.U32Elf(VA_AEOPID + static_cast<uint32_t>(eopid) * 0x28 + 0x18);
+    auto set = [&](std::map<LO*, ZONESTATE>& mp) {
+        auto it = mp.find(pzone);
+        if (it == mp.end()) return;
+        ZONESTATE& zs = it->second;
+        if (zs.icme >= 0 && zs.icme < static_cast<int>(zs.pzcm->acme.size())) SetCmeField(&zs.pzcm->acme[size_t(zs.icme)], ib, v);
+    };
+    set(s_mpzone);
+    for (auto& mp : s_ampzoneCoop) set(mp);
 }
 void BuildCmZonesFor(int iplayer, SW* psw)
 {

@@ -1702,6 +1702,8 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         // (a guard's health +0x33C is GUARD::n33C natively)
         if (eopid == S3EOPID(255))
             if (GUARD* pg = PguardFromLo(plo)) pg->n33C = v.n;
+        // (a camera zone's entry is its own natively)
+        if (pfn) SetZoneEntryField(plo, eopid, v);
     }
     if (bifk == 110 && std::getenv("SLY2N_OPTPRINT"))
     {

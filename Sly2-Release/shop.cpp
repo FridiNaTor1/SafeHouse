@@ -28,6 +28,21 @@
 #include "pcinput.h"
 #include "worldaccess.h"
 
+#ifdef __WIIU__
+#include "../platform/wiiu/wiiu_runtime.h"
+#include "display.h"
+#include "gl.h"
+#include "promptglyph.h"
+#include "pad_idle.h"
+#include "pad_idle_bentley.h"
+#include "pad_idle_murray.h"
+#include <glad/glad.h>
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#include <stb/stb_image.h>
+#endif
+
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -468,6 +483,7 @@ struct GADGETMENU
     int idMsg = -1;      // +0x38
     int ichar = -1;      // +0x40
     int key = -1;        // +0x48 the powerup selected
+    bool fPanel = false; // (Wii U: the GamePad panel's, not the menu's)
     std::vector<GADGETENT> aent;   // +0x4C / +0x50 (0x2C2DE8 / 0x2C3028 / 0x2C3148)
 };
 GADGETMENU s_gm;
@@ -515,6 +531,24 @@ void UpdateGadgetFlags()
     for (GADGETENT& e : s_gm.aent)
     {
         e.grf = (e.grf & ~6u) | (FItemOpen(e.key) ? 2u : 0u) | (FItemOwned(e.key) ? 4u : 0u);
+    }
+}
+
+void LoadGadgetEntries(int s)
+{
+    static const uint32_t s_ava[3] = {0x2C2DE8, 0x2C3028, 0x2C3148};
+    static const int s_ac[3] = {0x12, 9, 8};
+    s_gm.aent.clear();
+    for (int i = 0; i < s_ac[s]; ++i)
+    {
+        const uint32_t v = s_ava[s] + 0x20 * uint32_t(i);
+        GADGETENT e;
+        e.key = NElf(v); e.idOpen = NElf(v + 4); e.idOwned = NElf(v + 8); e.idSel = NElf(v + 0xC); e.cur = -1;
+        int32_t n;
+        n = NElf(v + 0x14); std::memcpy(&e.x, &n, 4);
+        n = NElf(v + 0x18); std::memcpy(&e.y, &n, 4);
+        e.grf = uint32_t(NElf(v + 0x1C));
+        s_gm.aent.push_back(e);
     }
 }
 
@@ -581,20 +615,7 @@ void SetGadgetMenu(int s)
     case 2: p.oid = 0x377; break;
     default: return;
     }
-    static const uint32_t s_ava[3] = {0x2C2DE8, 0x2C3028, 0x2C3148};
-    static const int s_ac[3] = {0x12, 9, 8};
-    p.aent.clear();
-    for (int i = 0; i < s_ac[s]; ++i)
-    {
-        const uint32_t v = s_ava[s] + 0x20 * uint32_t(i);
-        GADGETENT e;
-        e.key = NElf(v); e.idOpen = NElf(v + 4); e.idOwned = NElf(v + 8); e.idSel = NElf(v + 0xC); e.cur = -1;
-        int32_t n;
-        n = NElf(v + 0x14); std::memcpy(&e.x, &n, 4);
-        n = NElf(v + 0x18); std::memcpy(&e.y, &n, 4);
-        e.grf = uint32_t(NElf(v + 0x1C));
-        p.aent.push_back(e);
-    }
+    LoadGadgetEntries(s);
     UpdateGadgetFlags();
     if (std::getenv("SLY2N_GADGETPRINT"))
         for (const GADGETENT& e : p.aent) std::printf("gadget: key %d at %.1f %.1f grf %u\n", e.key, e.x, e.y, e.grf);
@@ -704,10 +725,16 @@ void UpdateGadgetMenu(SW* psw, LO* ploPlayer)
     }
 }
 
+#ifdef __WIIU__
+bool FPanelText();   // (below)
+#endif
 std::string StrGadgetScript(int id)
 {
     // orig 0x001DC598 (0x37A / 0x37B): the message, else the selected gadget's name, description and its button
     if ((id != 0x37A && id != 0x37B) || s_gm.ichar == -1) return "";
+#ifdef __WIIU__
+    if (s_gm.fPanel && !FPanelText()) return "";
+#endif
     const SW* psw = s_gm.psw;
     if (s_gm.msg != -1) return StrLocalized(psw, IdText(s_gm.idMsg));   // (USA ids: 0x31..0x33, 0xE2)
     if (s_gm.key == -1) return StrLocalized(psw, IdText(0xDD));
@@ -716,7 +743,7 @@ std::string StrGadgetScript(int id)
     static const char* const s_aszIcon[3] = {"&2L&.", "&2l&.", "&2r&."};
     std::string buf;
     std::string desc;
-    if (po && (po->grf & 1) && v < 0) buf = StrLocalized(psw, IdText(0xE1));
+    if (po && (po->grf & 1) && v < 0) { if (!s_gm.fPanel) buf = StrLocalized(psw, IdText(0xE1)); }   // (the panel: tapped, not pressed)
     else
     {
         const std::string fmt = StrLocalized(psw, NElf(0x2BCD00 + 0x20 * uint32_t(s_gm.key) + 0x1C));
@@ -728,7 +755,16 @@ std::string StrGadgetScript(int id)
         }
     }
     desc = StrLocalized(psw, ItemDesc(s_gm.key));
-    return StrLocalized(psw, ItemName(s_gm.key)) + (desc.empty() ? "" : ": ") + desc + ". " + buf;
+    if (s_gm.fPanel && !desc.empty() && desc.back() == '.') desc.pop_back();   // (some languages' own full stop)
+    return StrLocalized(psw, ItemName(s_gm.key)) + (desc.empty() ? "" : ": ") + desc + "." + (buf.empty() && s_gm.fPanel ? "" : " " + buf);
+}
+
+// (test: a gadget's text at its longest, as if owned and on no button)
+std::string StrGadgetLongest(int key)
+{
+    if (ItemKind(key) == -1 || ItemName(key) == -1 || ItemDesc(key) == -1) return "";
+    const SW* psw = s_gm.psw;
+    return StrLocalized(psw, ItemName(key)) + ": " + StrLocalized(psw, ItemDesc(key)) + ". " + StrLocalized(psw, IdText(0xE1));
 }
 
 // orig 0x001DAC58: on each entry assigned to the player's slot j, that slot's button ("&2L&." L1, "&2l&." L2,
@@ -736,7 +772,8 @@ std::string StrGadgetScript(int id)
 // colour 0x80808080, left / top (0x2163B0 at priority 0x13)
 void DrawGadgetIcons(const FONTBRX* pfont, const FONTBRX* picons)
 {
-    if (!pfont || s_gm.ichar < 0 || !s_gm.plo || !FScreenObjVisible(s_gm.plo)) return;
+    if (!pfont || s_gm.ichar < 0) return;
+    if (!s_gm.fPanel && (!s_gm.plo || !FScreenObjVisible(s_gm.plo))) return;
     static const char* const s_asz[3] = {"&2L&.", "&2l&.", "&2r&."};
     const float size = 0.66f * 51.2f;
     for (const GADGETENT& e : s_gm.aent)
@@ -1033,3 +1070,261 @@ int ShopItemSelected(int* pmsg)
     if (pmsg) *pmsg = s_shop.msg;
     return s_shop.page == 0 ? s_shop.itemBuy : -1;
 }
+
+#ifdef __WIIU__
+// ------------------------------------------------------------ the gadget grid on the GamePad (shop.h)
+extern int g_iframeMain;
+namespace
+{
+constexpr int DX_PANEL = 854, DY_PANEL = 480;
+struct PADPANEL
+{
+    GADGETMENU gm;                      // the panel's own selection (the menu's state while its functions run on it)
+    std::shared_ptr<SCREENOBJ> pso;     // the character's grid
+    uint32_t serial = 0;                // its world
+    std::string sig;                    // what the drawn picture shows
+    bool fDue = false;                  // to be drawn again
+    int cWait = 0;                      // steps to the next look for changes
+    unsigned cTap = 0;                  // the taps taken
+    GLuint fbo = 0, tex = 0, rbo = 0;
+};
+PADPANEL s_pp;
+struct PANELSTATE   // the gadget menu's functions work on the panel's state in its scope
+{
+    PANELSTATE() { std::swap(s_gm, s_pp.gm); }
+    ~PANELSTATE() { std::swap(s_gm, s_pp.gm); }
+};
+// the buttons beside the grid (canvas pixels, 640 x 448): L, ZL, ZR (the slots 0..2)
+constexpr float X_SLOT = 699.0f, Y_SLOT0 = 153.0f, DY_SLOT = 89.0f, R_SLOT_X = 42.0f, R_SLOT_Y = 40.0f;
+// the grid is drawn larger than on the TV, from the left edge; its description under it, over the whole width
+constexpr float K_GRID = 1.18f, X_GRID = -104.0f, Y_GRID = -14.0f, Y_TEXT = 393.0f, DY_TEXT = 52.0f;
+bool s_fPanelText = true;   // (off while the grid is drawn: its own text element stays empty)
+
+// (the panel's sounds come from the screen that was tapped while the GamePad is the controller in use, else from the TV)
+void StartPanelSound(int sfxid)
+{
+    CSnd* psnd = PsndStartSound(sfxid);
+#ifdef __WIIU__
+    static_cast<CSndPlain*>(psnd)->m_fPad = CaneWiiU::GamePadUsed();   // (a CSndPlain always; it starts at the sounds' next update)
+#else
+    (void)psnd;
+#endif
+}
+
+void TapPanel(ACTOR* pa, float x, float y)
+{
+    const float xg = (x - X_GRID) / K_GRID, yg = (y - Y_GRID) / K_GRID;
+    for (const GADGETENT& e : s_gm.aent)
+    {
+        if (!(e.grf & 4) || std::fabs(xg - (e.x + 26.5f)) >= 40.0f || std::fabs(yg - (e.y - 8.0f) / 1.1f) >= 40.0f / 1.1f) continue;
+        if (e.key != s_gm.key) s_gm.key = e.key, StartPanelSound(0x35);
+        return;
+    }
+    for (int i = 0; i < 3; ++i)
+    {
+        if (std::fabs(x - X_SLOT) > R_SLOT_X || std::fabs(y - (Y_SLOT0 + DY_SLOT * float(i))) > DY_SLOT * 0.5f) continue;
+        const GADGETENT* r = PgeFind(s_gm.key);
+        if (!r || !(r->grf & 4) || !(r->grf & 1)) StartPanelSound(0x36);   // (none, or one that is never on a button)
+        else SetActorAbilitySlot(pa, i, s_gm.key), StartPanelSound(0x34);
+        return;
+    }
+}
+}  // namespace
+
+bool FPanelText() { return s_fPanelText; }
+
+void ResetPadPanel()
+{
+    s_pp.gm = GADGETMENU{};
+    s_pp.pso.reset();
+    s_pp.sig.clear();
+    s_pp.cWait = 0;
+    s_pp.fDue = false;
+    CaneWiiU::g_uPanelTexture = 0;
+}
+
+bool FTitleShown();
+bool FBeforeTitle();
+GLuint s_atexIdle[3] = {};   // (the pictures without a panel: Sly's, Bentley's, Murray's)
+void UpdatePadPanel(SW* psw, LO* plo)
+{
+    PADPANEL& pp = s_pp;
+    const CID cid = plo ? plo->Cid() : CID(-1);
+    const int ichar = !plo ? -1 : FCidDerivedFrom(cid, 0x35) ? 0 : FCidDerivedFrom(cid, 0x37) ? 1 : FCidDerivedFrom(cid, 0x36) ? 2 : -1;
+    ACTOR* pa = ichar >= 0 ? PactorFromLo(plo) : nullptr;
+    // (the picture without a panel: the one's played last; Sly's on the title screen)
+    if (const int i = FTitleShown() || FBeforeTitle() ? 0 : ichar; i >= 0 && s_atexIdle[i]) CaneWiiU::g_uIdleTexture = s_atexIdle[i];
+    if (!psw || !pa)
+    {
+        if (pp.gm.ichar != -1) ResetPadPanel();
+        pp.cTap = CaneWiiU::g_cPanelTap;
+        return;
+    }
+    if (ichar != pp.gm.ichar || psw->serial != pp.serial)
+    {
+        ResetPadPanel();
+        LO* ploGrid = PloFindSwObjectByOid(psw, OID(0x375 + ichar));
+        pp.gm.ichar = ichar;   // (looked for once: a world without the grid has no panel)
+        pp.serial = psw->serial;
+        pp.pso = ploGrid ? PsoScreenReady(ploGrid) : nullptr;
+        pp.gm.psw = psw;
+        pp.gm.fPanel = true;
+        if (pp.pso) { PANELSTATE state; LoadGadgetEntries(ichar); }
+    }
+    if (!pp.pso) return;
+    bool fTap = pp.cTap != CaneWiiU::g_cPanelTap;
+    pp.cTap = CaneWiiU::g_cPanelTap;
+    float xTap = CaneWiiU::g_xPanelTap, yTap = CaneWiiU::g_yPanelTap;
+    // (test: SLY2N_PADTAP="frame:x,y;..", the screen's fractions)
+    static const char* const s_szTap = std::getenv("SLY2N_PADTAP");
+    for (const char* q = s_szTap; q && *q; q = std::strchr(q, ';') ? std::strchr(q, ';') + 1 : nullptr)
+    {
+        int frame = 0;
+        float x = 0, y = 0;
+        if (std::sscanf(q, "%d:%f,%f", &frame, &x, &y) == 3 && frame == g_iframeMain) fTap = true, xTap = x, yTap = y;
+    }
+    if (!fTap && --pp.cWait > 0) return;
+    pp.cWait = 15;   // (four times a second is enough for what the game changes itself)
+    PANELSTATE state;
+    UpdateGadgetFlags();
+    if (const GADGETENT* r = PgeFind(s_gm.key); !r || !(r->grf & 4))
+    {
+        float best = FLT_MAX;   // (as the menu: the owned one nearest the top left)
+        s_gm.key = -1;
+        for (const GADGETENT& e : s_gm.aent)
+            if ((e.grf & 4) && e.x + e.y < best) best = e.x + e.y, s_gm.key = e.key;
+    }
+    if (fTap) TapPanel(pa, 320.0f + (xTap * 2.0f - 1.0f) * 320.0f / 0.75f, yTap * 448.0f);
+    std::string sig = std::to_string(s_gm.key) + "/" + std::to_string(int(PromptFamily())) + "/" + StrLocalized(psw, ItemName(23));
+    for (int i = 0; i < 3; ++i) sig += "," + std::to_string(NRef(RefGetProgress({s_aszChar[ichar], "apukCur", std::to_string(i)})));
+    sig += "/";
+    for (const GADGETENT& e : s_gm.aent) sig += char('0' + (e.grf & 7));
+    if (sig != s_pp.sig) s_pp.sig = std::move(sig), s_pp.fDue = true;
+}
+
+static GLuint TexPadIdle(const unsigned char* pbPng, int cb)
+{
+    int dx = 0, dy = 0;
+    stbi_uc* pb = stbi_load_from_memory(pbPng, cb, &dx, &dy, nullptr, 4);
+    if (!pb) return 0;
+    std::vector<stbi_uc> ab(size_t(dx) * size_t(dy) * 4);   // (the bottom row first, as the panel's picture)
+    for (int y = 0; y < dy; ++y) std::memcpy(&ab[size_t(dy - 1 - y) * size_t(dx) * 4], pb + size_t(y) * size_t(dx) * 4, size_t(dx) * 4);
+    stbi_image_free(pb);
+    const GLuint tex = GlNewTexture(dx, dy, GL_LINEAR, true);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, dx, dy, GL_RGBA, GL_UNSIGNED_BYTE, ab.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return tex;
+}
+void LoadPadIdlePicture()
+{
+    s_atexIdle[0] = TexPadIdle(pad_idle_png, int(sizeof(pad_idle_png)));
+    s_atexIdle[1] = TexPadIdle(pad_idle_bentley_png, int(sizeof(pad_idle_bentley_png)));
+    s_atexIdle[2] = TexPadIdle(pad_idle_murray_png, int(sizeof(pad_idle_murray_png)));
+    CaneWiiU::g_uIdleTexture = s_atexIdle[0];
+}
+
+bool FPadPanelForMenu()
+{
+    return s_pp.pso && CaneWiiU::g_uPanelTexture && !CaneWiiU::g_fOnGamePad && CaneWiiU::GamePadUsed();
+}
+
+bool FPadPanelDue() { return s_pp.fDue && s_pp.pso && !CaneWiiU::g_fOnGamePad; }
+void DrawPadPanel(SW* psw, int width, int height)
+{
+    PADPANEL& pp = s_pp;
+    if (!pp.fDue || !pp.pso || !psw || CaneWiiU::g_fOnGamePad) return;
+    const FONTBRX* pfont = PfontHud();
+    if (!pfont) return;
+    pp.fDue = false;
+    if (!pp.fbo)
+    {
+        pp.tex = GlNewTexture(DX_PANEL, DY_PANEL, GL_LINEAR, true);
+        glGenRenderbuffers(1, &pp.rbo);
+        glBindRenderbuffer(GL_RENDERBUFFER, pp.rbo);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH32F_STENCIL8, DX_PANEL, DY_PANEL);
+        pp.fbo = GlNewFramebuffer(pp.tex, pp.rbo);
+        if (!pp.fbo) { pp.pso.reset(); return; }
+    }
+    const DISPLAY dispKeep = g_display;   // (the panel is always 16:9, whatever the picture's shape)
+    const GLuint fboKeep = g_gl.fbo, fboMsaaKeep = g_gl.fboMsaa;
+    const float zKeep = g_zScreenBase;
+    std::string (*pfnKeep)(int) = g_pfnScriptString;
+    g_display.uiScale = glm::vec2(0.75f, 1.0f);
+    g_display.uiOffset = glm::vec2(0.0f);
+    g_gl.fbo = pp.fbo, g_gl.fboMsaa = 0;
+    g_pfnScriptString = StrScreenScript;
+    g_hud.Begin();
+    g_hud.FillScreenRect(-108.0f, 0.0f, 748.0f, 448.0f, glm::vec4(0, 0, 0, 128), 0.0f);   // (undermost)
+    {
+        PANELSTATE state;
+        // the grid as the menu shows it, brought to rest at once
+        CScreenPlayer player;
+        player.Init(pp.pso.get());
+        g_fScreenKeysQuiet = true;
+        player.StartRootPart(0x318);
+        for (const GADGETENT& e : s_gm.aent)
+            if (const int v = e.key == s_gm.key ? e.idSel : (e.grf & 4) ? e.idOwned : (e.grf & 2) ? e.idOpen : -1; v != -1) player.SelectPart(v);
+        for (int i = 0; i < 12; ++i) player.Update(1.0f / 12.0f);
+        g_display.uiScale = glm::vec2(0.75f, 1.0f) * K_GRID;
+        g_display.uiOffset = glm::vec2(0.75f * (K_GRID - 1.0f + X_GRID / 320.0f), 1.0f - K_GRID - Y_GRID / 224.0f);
+        s_fPanelText = false;
+        g_zScreenBase = 262144.0f;
+        g_hud.fClipCanvasObj = true;
+        player.Draw(pfont, PfontHudIcons(), psw);
+        g_hud.fClipCanvasObj = false;
+        g_hud.FillScreenRect(-400.0f, -50.0f, 0.0f, 500.0f, glm::vec4(0, 0, 0, 128), (g_zScreenBase + 262000.0f) / 16777216.0f);
+        g_hud.FillScreenRect(640.0f, -50.0f, 1100.0f, 500.0f, glm::vec4(0, 0, 0, 128), (g_zScreenBase + 262000.0f) / 16777216.0f);
+        s_fPanelText = true;
+        player.StopRoot();
+        g_fScreenKeysQuiet = false;
+        g_zScreenBase = 2.0f * 262144.0f;
+        DrawGadgetIcons(pfont, PfontHudIcons());
+        g_hud.Flush(DX_PANEL, DY_PANEL);
+        g_hud.Begin();
+        g_display.uiScale = glm::vec2(0.75f, 1.0f);
+        g_display.uiOffset = glm::vec2(0.0f);
+        // the description
+        g_hud.DrawTextBox(*pfont, PfontHudIcons(), StrGadgetScript(0x37A), -420.0f, (Y_TEXT - 224.0f) * 1.1f, 0.40f * 51.2f, 1.0f, 1.0f, 840.0f, DY_TEXT * 1.1f, 1, 1,
+                          glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), glm::vec4(1.0f), glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), g_zScreenBase);
+        // the three buttons
+        static const char* const s_asz[3] = {"&2L&.", "&2l&.", "&2r&."};
+        const float z = g_zScreenBase / 16777216.0f;
+        // (their colours as the character's grid)
+        static const glm::vec4 s_argbaFrame[3] = {{38, 64, 90, 128}, {30, 76, 56, 128}, {100, 50, 50, 128}},
+                               s_argbaFill[3] = {{0, 26, 51, 128}, {0, 28, 28, 128}, {30, 0, 0, 128}};
+        const int icol = std::clamp(s_gm.ichar, 0, 2);
+        for (int i = 0; i < 3; ++i)
+        {
+            const float y = Y_SLOT0 + DY_SLOT * float(i);
+            const bool f = s_gm.key != -1 && IslotAssigned(s_gm.key) == i;   // (the selected gadget's button)
+            g_hud.FillScreenRect(X_SLOT - R_SLOT_X, y - R_SLOT_Y, X_SLOT + R_SLOT_X, y + R_SLOT_Y, f ? glm::vec4(128, 77, 0, 128) : s_argbaFrame[icol], z);
+            g_hud.FillScreenRect(X_SLOT - R_SLOT_X + 3, y - R_SLOT_Y + 3, X_SLOT + R_SLOT_X - 3, y + R_SLOT_Y - 3, s_argbaFill[icol], z);
+            // (the text's units: from the canvas's centre, y x 1.1 as DrawGadgetIcons')
+            const float size = 1.25f * 51.2f;
+            g_hud.DrawTextBox(*pfont, PfontHudIcons(), s_asz[i], X_SLOT - 320.0f - R_SLOT_X, (y - 224.0f) * 1.1f - 48.0f, size, 1.0f, 1.0f, 2.0f * R_SLOT_X, 76.0f, 1, 1,
+                              glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), glm::vec4(1.0f), glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), g_zScreenBase);
+        }
+        // the corner: the picture between the TV (above) and the GamePad (below)
+        const glm::vec4 line(150, 160, 170, 128), dark(0, 0, 0, 128);
+        const float cx = X_SLOT, cy = -14.0f;
+        auto box = [&](float x0, float y0, float x1, float y1, const glm::vec4& c) { g_hud.FillScreenRect(cx + x0, cy + y0, cx + x1, cy + y1, c, z); };
+        box(-24, 26, 24, 54, line), box(-21, 29, 21, 51, dark), box(-10, 54, 10, 57, line);
+        const glm::vec2 aup[3] = {{cx - 9, cy + 63}, {cx - 16, cy + 72}, {cx - 2, cy + 72}}, adown[3] = {{cx + 9, cy + 81}, {cx + 2, cy + 72}, {cx + 16, cy + 72}};
+        g_hud.FillScreenTris(aup, 3, line, z), box(-11, 72, -7, 81, line);
+        g_hud.FillScreenTris(adown, 3, line, z), box(7, 63, 11, 72, line);
+        box(-27, 87, 27, 107, line), box(-14, 90, 14, 104, dark);
+    }
+    g_hud.Flush(DX_PANEL, DY_PANEL);
+    g_hud.Begin();
+    g_zScreenBase = zKeep;
+    g_pfnScriptString = pfnKeep;
+    g_gl.fbo = fboKeep, g_gl.fboMsaa = fboMsaaKeep;
+    g_display = dispKeep;
+    glBindFramebuffer(GL_FRAMEBUFFER, g_gl.FboScene());   // (the scene's target back, as the HUD leaves it)
+    glViewport(0, 0, width, height);
+    CaneWiiU::g_uPanelTexture = pp.tex;
+    ++CaneWiiU::g_cPanelDrawn;
+    if (CaneWiiU::g_cPanelDrawn <= 3) CaneWiiU::Log("the GamePad's gadget panel drawn (character %d)", pp.gm.ichar);
+}
+#endif

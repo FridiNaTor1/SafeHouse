@@ -15,6 +15,7 @@
 
 #include "disc_image.h"
 #include "install.h"
+#include "sly1_disc.h"
 #include "l10n.h"
 
 namespace cane {
@@ -159,7 +160,7 @@ struct DiscCheck {
     std::optional<GameId> game;
     std::optional<RegionInfo> region;
     std::string release;  // "Europe v2.01"
-    std::string message;  // "" when Ok
+    std::string message;  // "" when Ok, but for a changed disc (a note, sly1_disc.h)
     bool ok() const { return status == Status::Ok; }
     // "Sly 2: Band of Thieves (Europe v2.01)"
     std::string label() const {
@@ -196,18 +197,14 @@ inline void checkDiscContents(const fs::path& file, DiscCheck& c) {
                                 tr(c.region->name).c_str());
     if (game == GameId::Sly1) {
         const Sly1Disc* d = sly1DiscFromBootFile(c.identity.bootFile);
-        const IsoFile* exe = volume.find(c.identity.bootFile);
-        std::vector<uint8_t> program;
-        if (d && exe && exe->size == d->executableSize) {
-            program.resize(exe->size);
-            if (!image->read(uint64_t(exe->sector) * kIsoSector, program.data(), program.size())) program.clear();
-        }
-        if (!d || program.size() != d->executableSize || volume.blocks != d->volumeBlocks ||
-            picosha2::hash256_hex_string(program) != d->sha256) {
+        const Sly1DiscState state = d ? checkSly1Disc(*d, volume, image->reader(), size) : Sly1DiscState::Unsupported;
+        if (state == Sly1DiscState::Unsupported) {
             c.status = DiscCheck::Status::BadChecksum;
             c.message = bad;
             return;
         }
+        if (state == Sly1DiscState::Changed)
+            c.message = tr("This disc was changed, for example by a fan translation. It is installed with its changes.");
         c.release = c.region->name;
     } else if (const DiscImageInstall* di = discImageInstall(game)) {
         const DiscVariant* found = matchDiscImageVariant(*di, volume, image->reader(), size, c.identity.bootFile);

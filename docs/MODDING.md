@@ -1382,6 +1382,14 @@ How the file works:
 - **Comments:** `//` comment lines are allowed in the file.
 - Not covered: the PC-only options (Video, Sound, Controls rows), which are not in the string table.
 
+**A disc image that is already translated.** SafeHouse also installs a changed Sly 1 disc, for example a fan translation,
+when its files are still where the original's are: the launcher says that the disc was changed and keeps the changes
+(level texts, fonts, voices, movies). The European, Japanese and Korean levels carry the menus' strings; the USA game has
+them in its program, so the installer writes those that differ to `Text/English.json` in the installation. Your own
+`Mods/Text/English.json` still wins over it. A disc whose files were moved or do not read correctly is refused. To take
+such a translation to another installation, copy its changed files to the same paths in `Mods`, and the installation's
+`Text/English.json` to `Mods/Text`.
+
 ### Music
 
 Sly 1's music files (`Worlds/Music/MUSID_<id>.mus`) are not recordings: each is a sound bank of instrument

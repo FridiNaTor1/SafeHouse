@@ -33,6 +33,8 @@ bool ContextIsEs();
 bool Init(std::string& error);
 // Init ran and succeeded: the game is on OpenGL ES.
 bool Active();
+// The ES context is gone and the game starts on Vulkan (platform/older_vulkan.h): glad loads its own functions again.
+void Reset();
 // "OpenGL ES 3.2" etc. (for the renderer's name in logs and the debug window)
 const char* Name();
 // A GLSL 4.30 core source as GLSL ES 3.10 / 3.20 (the context's version).

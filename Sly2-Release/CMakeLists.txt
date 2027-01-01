@@ -121,7 +121,7 @@ if(SLY2_VULKAN)
       COMMAND ${Python3_EXECUTABLE} ${CANE_ROOT}/cmake/vulkan_shaders.py --source ${CANE_ROOT} --output ${CMAKE_CURRENT_BINARY_DIR}/generated
               --glslang ${SLY2N_GLSLANG}
       DEPENDS ${sly2n_shaders} ${sly2n_vk_native_shaders} ${CANE_ROOT}/cmake/vulkan_shaders.py ${CANE_ROOT}/cmake/switch_shaders.py VERBATIM)
-    target_sources(Sly2-Release PRIVATE "${CANE_ROOT}/platform/vulkan/gl_vulkan.cpp" "${CANE_ROOT}/platform/vulkan/vk_loader.cpp"
+    target_sources(Sly2-Release PRIVATE "${CANE_ROOT}/platform/vulkan/gl_vulkan.cpp" "${CANE_ROOT}/platform/vulkan/vk_loader.cpp" "${CANE_ROOT}/platform/vulkan/vk_compat.cpp"
                    "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders.cpp")
     target_include_directories(Sly2-Release PRIVATE "${CANE_ROOT}/platform/vulkan")
     target_compile_definitions(Sly2-Release PRIVATE CANE_VULKAN=1)

@@ -41,6 +41,7 @@ void TRKPC::Load(CBinaryInputStream* pbis)
 {
     LOAD_SCOPE(0x12B4F8, pbis);
     pbis->Read(12, &pos);  // orig: Read (0x117968)
+    for (int i = 0; i < 3; ++i) pos[i] = cane::endian::FromLe(pos[i]);
 }
 
 // orig: 0x0012B5E0 (0x30-byte keys) / 0x0012BA98 (0x20-byte keys): c, then per key its frame (U16) and vectors

@@ -589,7 +589,9 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
             Status("reset: world " + std::to_string(iwrec) + " reloaded at its entrance");
             Close();
         }, StrWorldName(g_transition.iwrecCur));
+#ifndef __WIIU__   // (the Wii U: one controller at a time (glfw_wiiu.cpp), and no time for more views)
         item("Co-Op...", [] { Push(PK_Coop); }, cane::coop::playersText(coop::CPlayers()));
+#endif
         item("Close", [] { Close(); });
         break;
     case PK_Coop:
@@ -1238,8 +1240,13 @@ void UpdateDebugMenu(SW* psw)
     in.dirLeftRight = (s_grfRaw & BTN_Right) || s_xStick > 0.5f ? 1 : (s_grfRaw & BTN_Left) || s_xStick < -0.5f ? -1 : 0;
     in.fRightPressed = (grfPressed & BTN_Right) != 0;
     in.fLeftPressed = (grfPressed & BTN_Left) != 0;
+#ifdef __WIIU__
+    in.fSelect = (grfPressed & BtnMenuConfirm()) != 0;
+    in.fBack = (grfPressed & ((BtnMenuConfirm() == BTN_Circle ? BTN_Cross : BTN_Circle) | BTN_Triangle | BTN_Start)) != 0;
+#else
     in.fSelect = (grfPressed & BTN_Cross) != 0;
     in.fBack = (grfPressed & (BTN_Circle | BTN_Triangle | BTN_Start)) != 0;
+#endif
     // the mouse: the row under the cursor once it moves
     if (GLFWwindow* w = g_gl.window)
     {
@@ -1383,10 +1390,13 @@ void DrawDebugMenu(int widthPicture, int heightPicture)
     // for the pad in use; with "Original PlayStation Icons" the PS2 icons and the key's name
     const bool fKeyIcons = picons && PromptKeyboardActive() && !g_pcinput.fAlwaysOriginalPs;
     const PROMPTKEYGLYPH keyF10('!', GLFW_KEY_F10);
-    const std::string strHint = !picons ? "Cross: Select    Circle: Back    F10 / R1+Select: Close"
+    std::string strHint = !picons ? "Cross: Select    Circle: Back    F10 / R1+Select: Close"
                                 : fKeyIcons ? "&2X&. Select    &2O&. Back    &2!&. Close"
                                 : g_pcinput.fAlwaysOriginalPs ? "&2X&. Select    &2O&. Back    F10 / &2R&.+&2_&. Close"
                                 : "&2X&. Select    &2O&. Back    &2R&.+&2_&. Close";
+#ifdef __WIIU__
+    if (picons && BtnMenuConfirm() == BTN_Circle) strHint[2] = 'O', strHint[strHint.find("&2O&. Back") + 2] = 'X';
+#endif
     const float sizeHint = 14.0f;
     w = std::max(w, DxLine(*pfont, picons, strHint, sizeHint));
     w = std::max(w, 300.0f);
@@ -1451,4 +1461,15 @@ void DrawDebugOverlay(int width, int height)
     if (g_pcinput.fDebugKeys && !s_fMenuInView) DrawDebugMenu(width, height);
     s_fMenuInView = false;
     g_hud.Flush(width, height);
+}
+
+// (test: SLY2N_PLAYAS, game.cpp) the world's first character of a class the player
+void DebugPlayAs(SW* psw, int cid)
+{
+    for (const auto& plo : psw->aploAll)
+        if (FCidDerivedFrom(plo->Cid(), CID(cid)))
+        {
+            SwitchCharacter(psw, plo.get());
+            return;
+        }
 }

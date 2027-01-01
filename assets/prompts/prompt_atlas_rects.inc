@@ -156,8 +156,8 @@ inline constexpr PromptKeyRect kPromptKeyRects[105] = {
 // underlay cells, and the cell's top left in the Kenney SVG's 64 x 64 units (8 px per unit). The family, or
 // for the VR controllers 64 + platform/vr_pad_map.h's Controllers (both hands in one picture: kPromptVrLayouts).
 inline constexpr int kPromptDevicePxPerUnit = 8;
-inline constexpr PromptRect kPromptDevicesSize = {0, 0, 938, 6040};
-inline constexpr PromptDeviceRect kPromptDeviceRects[20] = {
+inline constexpr PromptRect kPromptDevicesSize = {0, 0, 938, 6301};
+inline constexpr PromptDeviceRect kPromptDeviceRects[21] = {
     {2, {0, 0, 402, 281}, {473, 0, 402, 281}, 6.875f, 14.000f}, // xbox
     {3, {0, 285, 400, 281}, {473, 285, 400, 281}, 7.000f, 13.875f}, // nintendo
     {4, {0, 570, 465, 229}, {473, 570, 465, 229}, 3.000f, 16.500f}, // steamdeck
@@ -178,6 +178,7 @@ inline constexpr PromptDeviceRect kPromptDeviceRects[20] = {
     {72, {0, 5061, 408, 288}, {473, 5061, 408, 288}, 6.500f, 10.500f}, // vr_vivefocus
     {73, {0, 5353, 436, 319}, {473, 5353, 436, 319}, 4.750f, 6.375f}, // vr_vivecosmos
     {74, {0, 5676, 449, 360}, {473, 5676, 449, 360}, 4.000f, 4.125f}, // vr_hp
+    {18, {0, 6040, 401, 257}, {473, 6040, 401, 257}, 7.000f, 16.000f}, // wiiugamepad
 };
 // The VR pictures' buttons (Button order): the icon's centre in SVG units ({-1, -1}: none) and its size.
 inline constexpr PromptVrLayout kPromptVrLayouts[9] = {

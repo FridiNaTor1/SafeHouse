@@ -22,7 +22,7 @@ int g_nLangVoice = -1;
 
 namespace
 {
-uint32_t Le32(const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; }
+uint32_t Le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
 
 // orig 0x1A2C48: the region's {count, list} (the executable's table 0x2BFBD0, read at the disc's own addresses:
 // the European build's table has another entry, "america3")
@@ -355,11 +355,23 @@ const TEXTIDRANGE* PidrDisc(size_t& c)
 }
 }
 
-uint32_t BtnMenuConfirm() { return g_disc.FJapaneseBuild() ? 0x20 : 0x40; }
-uint32_t BtnMenuBack() { return g_disc.FJapaneseBuild() ? 0x40 : 0x10; }
-uint32_t BtnMenuErase() { return g_disc.FJapaneseBuild() ? 0x80 : 0x20; }
-const char* SzMenuBackGlyph() { return g_disc.FJapaneseBuild() ? "&2X&." : "&2T&."; }
-const char* SzMenuConfirmGlyph() { return g_disc.FJapaneseBuild() ? "&2O&." : "&2X&."; }
+#ifdef __WIIU__
+namespace CaneWiiU { bool GameCubePadUsed(); }   // (glfw_wiiu.cpp)
+#endif
+bool FMenuCircleConfirms()
+{
+#ifdef __WIIU__
+    // (the button labelled A: the east one, and on the GameCube controller the big south one)
+    return !CaneWiiU::GameCubePadUsed();
+#else
+    return g_disc.FJapaneseBuild();
+#endif
+}
+uint32_t BtnMenuConfirm() { return FMenuCircleConfirms() ? 0x20 : 0x40; }
+uint32_t BtnMenuBack() { return FMenuCircleConfirms() ? 0x40 : 0x10; }
+uint32_t BtnMenuErase() { return FMenuCircleConfirms() ? 0x80 : 0x20; }
+const char* SzMenuBackGlyph() { return FMenuCircleConfirms() ? "&2X&." : "&2T&."; }
+const char* SzMenuConfirmGlyph() { return FMenuCircleConfirms() ? "&2O&." : "&2X&."; }
 
 int IdText(int idUsa)
 {

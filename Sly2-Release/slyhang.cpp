@@ -407,6 +407,7 @@ void DrawSlyHangPlace(SLY* p)
     pxf->mat[3] = glm::vec4(glm::vec3(pxf->mat[3]) + v, 1.0f);
     pxf->nStamp = ++g_cXfStamp;
     pxf->matWorld = pxf->pxfRef ? pxf->pxfRef->matWorld * pxf->mat : pxf->mat;  // 0x11C168
+    pxf->NoteWorldWritten();
     ALOPAIR* ppair = nullptr;  // (+0x19CC's +0xA8: the joint whose upper record it is)
     for (ALOPAIR& q : p->palo->apair)
         if (q.apxf[1] == p->pxfArm) { ppair = &q; break; }

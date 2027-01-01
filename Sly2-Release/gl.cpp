@@ -19,9 +19,13 @@
 #include "gles_sly2.h"
 #endif
 #include "vr.h"
+#include "mesa_gl_version.h"
 #include "renderer.h"
 #include "fsr.h"
 #include "nearclipcheck.h"
+#ifdef __WIIU__
+void LoadPadIdlePicture();   // (shop.h)
+#endif
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb/stb_image_write.h>
@@ -35,6 +39,9 @@
 GL g_gl;
 GLSHADER glGlobShader;
 GLSHADER glGlobShaderNoKill;
+#ifdef __WIIU__
+GLSHADER glGlobShaderPair;
+#endif
 GLSHADER glGlobShaderVol, glGlobShaderVolNoGeom;
 GLSHADER glGlobShaderNoGeom, glGlobShaderNoKillNoGeom;
 bool g_fGlobNoGeom = false;
@@ -321,7 +328,15 @@ void GLSHADER::Init(const char* vertexFile, const char* fragmentFile)
     ID = CaneDeko::CreateProgram(vertexFile, nullptr, fragmentFile, "");
     return;
 #endif
-    const std::string vs = ShaderSource(vertexFile), fs = ShaderSource(fragmentFile);
+    // (the vertex-storage define as FInit adds it: celborder.vert reads its edges through texture buffers where the
+    // driver has too few storage blocks)
+    auto withDefine = [](std::string src) {
+        const size_t i = src.find("#version");
+        const size_t j = i == std::string::npos ? 0 : src.find('\n', i) + 1;
+        src.insert(j, cane::gl::vtxstore::Define());
+        return src;
+    };
+    const std::string vs = withDefine(ShaderSource(vertexFile)), fs = withDefine(ShaderSource(fragmentFile));
     const char* pvs = vs.c_str();
     const char* pfs = fs.c_str();
     const GLuint v = glCreateShader(GL_VERTEX_SHADER);
@@ -343,7 +358,30 @@ void GLSHADER::Init(const char* vertexFile, const char* fragmentFile)
     m_fFullScreen = !std::strcmp(vertexFile, "shadowcombine.vert");
 }
 
+// (platform/older_vulkan.h) where OpenGL cannot run the game and Vulkan was only refused for its driver's age, the start
+// is made once more, on that driver
 bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& error)
+{
+    if (FStart(w, h, fVisible, title, error)) return true;
+    if (!FOpenGlFailed(error))
+    {
+        RendererCannotRun(error);
+        return false;
+    }
+    if (window)
+    {
+        cane::gl::DestroyContext(window);
+        glfwDestroyWindow(window);
+    }
+    window = nullptr;
+    cane::gl::vtxstore::Reset();
+    error.clear();
+    if (FStart(w, h, fVisible, title, error)) return true;
+    RendererCannotRun(error);
+    return false;
+}
+
+bool GL::FStart(int w, int h, bool fVisible, const char* title, std::string& error)
 {
     if (!cane::initGlfw()) { error = "glfwInit failed (no display?)"; return false; }
     cane::input::installJoystickCallback();
@@ -372,6 +410,7 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         // Zink on some ARM GPUs stops at 4.3; the shaders are GLSL 430, and what they need from 4.4 and 4.5 is checked below.
         window = createWindow(3);
         if (window) std::printf("OpenGL: 4.5 is not offered, using 4.3 and extensions\n");
+        if (!window) cane::gl::RestartWithMesaGl43();   // (platform/mesa_gl_version.h)
         if (!window && !std::getenv("MESA_LOADER_DRIVER_OVERRIDE"))
         {
             glfwTerminate();
@@ -434,8 +473,26 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
     // driver allows fewer in the vertex stage (platform/render/gl_vertex_storage.h; the Galaxy S21+'s Adreno 660 never
     // linked glob.vert). The Vulkan renderer's programs bind their buffers as Vulkan does.
     if (!FRendererVulkan()) cane::gl::vtxstore::Init(g_fDrawUniform ? 9 : 6, g_fDrawUniform ? 0x7FFu : 0x33Fu);
+    // (Vulkan on an older driver is still possible: the largest programs are built first, to know in time whether this
+    // OpenGL driver builds them; SLY2N_GLFORCEFAIL=1: a test of a driver that does not)
+    if (FOlderVulkanPossible())
+    {
+        const bool fForced = std::getenv("SLY2N_GLFORCEFAIL") && std::atoi(std::getenv("SLY2N_GLFORCEFAIL")) != 0;
+        GLSHADER shGlob, shCel;
+        const bool fBuilt = !fForced && shGlob.FInit("glob.vert", "glob.frag", "") && shCel.FInit("celborder.vert", "celborder.frag", "");
+        if (shGlob.ID) shGlob.Delete();
+        if (shCel.ID) shCel.Delete();
+        if (!fBuilt)
+        {
+            error = "this OpenGL driver does not build the game's shader programs";
+            return false;
+        }
+    }
     const char* szRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     g_fDirectRuns = szRenderer && !std::strncmp(szRenderer, "D3D12 (", 7);
+#ifdef __WIIU__
+    LoadPadIdlePicture();
+#endif
     StartupPcInput();   // (the prompt icons' atlases: pcinput.h / promptglyph.h)
     cane::gl::SwapInterval(1);
     // Reversed Z in [0, 1]: the GS's depth tests (GREATER / GEQUAL, larger = nearer) map one to one.
@@ -471,8 +528,8 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
     // (R51) glob.geom clips at the near plane as the original's VU1 program does, so the GS's screen-affine colours
     // start from the clip-space values there; SLY2N_NEARCLIP=0: GL's own clipping (its noperspective rule extrapolates
     // under a low camera). If the stage fails to build, the program without it.
-#ifdef __SWITCH__
-    constexpr bool s_fNearClip = false;   // (the Switch: GL's own clipping; the stage costs GPU time on every draw)
+#if defined(__SWITCH__) || defined(__WIIU__)
+    constexpr bool s_fNearClip = false;   // (the Switch, the Wii U (CafeGLSL has no geometry stage): GL's own clipping; the stage costs GPU time on every draw)
 #elif defined(__APPLE__)
     // (macOS / iOS: the programs run on Metal (platform/metal), which has no geometry stage: glCreateShader refuses
     // GL_GEOMETRY_SHADER with GL_INVALID_ENUM and glob.metal is the program without it, so the stage is not asked for
@@ -540,6 +597,10 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         if (!(fGlobGeom ? glGlobShaderNoKill.FInit("glob.vert", "glob.geom", "glob.frag", prefixNoKill.c_str())
                         : glGlobShaderNoKill.FInit("glob.vert", "glob.frag", prefixNoKill.c_str())))
             glGlobShaderNoKill.ID = 0;
+#ifdef __WIIU__
+        // (glob.frag CANE_PAIR: a solid part's two passes in one draw; ID 0: as two)
+        if (!glGlobShaderPair.FInit("glob.vert", "glob.frag", (globPrefix + "#define NOKILL 1\n#define CANE_PAIR 1\n").c_str())) glGlobShaderPair.ID = 0;
+#endif
         // (the Vulkan renderer's pulled programs, CANE_BLEND1) the no-discard program without CANE_BLEND1's second output, for
         // the projected volumes' colour draws (render.cpp FDrawProjVolumePackets): the Quest 3S's Adreno hangs the GPU drawing
         // the volumes' fill with that output (a blend that doesn't read it) while its video capture preempts the GPU (notes/

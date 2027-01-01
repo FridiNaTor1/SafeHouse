@@ -56,6 +56,7 @@ Korea; Sly 3 from the USA (`SCUS-97464`), Europe (`SCES-53409`) and Korea
    | Android / Meta Quest (preview) | `SafeHouse-Android-arm64-v8a.apk` |
    | Nintendo Switch (homebrew) | `SafeHouse.nro`, copied to `sdmc:/switch/SafeHouse/` |
    | Nintendo Switch 2 (kaiHEN homebrew) | `SafeHouse-NX2.nro`, copied to `sdmc:/switch/SafeHouse/` |
+   | Wii U (homebrew, Sly 2 only) | `SafeHouse-WiiU-Sly2.zip`, unzipped onto the SD card of a console with Aroma (its `README.txt` says how the game gets there); tried with the European 2.01 disc on one console |
 
 2. Open **SafeHouse**, pick a game, choose **Install** and select (or drag in) your disc image (`.iso` or `.chd`).
    The image is checked first: the game, the region, the free space and whether the image is complete.
@@ -136,7 +137,7 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
 - **Mod support:** texture, music, dialog, text and movie replacements, texture packs, and a built-in import of the
   HD textures from the PS3 Sly Collection. On Windows, Sly 3 also runs C++ mods (new vehicles, gadgets, characters and
   levels): **[docs/SLY3-MODS.md](docs/SLY3-MODS.md)**.
-- **Import your old saves** for Sly 2 and Sly 3 from PlayStation 2 memory cards and save files:
+- **Import your old saves** for Sly 1, Sly 2 and Sly 3 from PlayStation 2 memory cards and save files:
   **[docs/SAVE-IMPORT.md](docs/SAVE-IMPORT.md)**.
 - **Optional ShadowNet account:** move saves between your devices and take part in the leaderboards of Bentley's
   Hackpack. Everything plays offline and without an account.
@@ -216,6 +217,7 @@ cmake --build --preset linux-release --parallel 4
 - **Xarishark:** RecompLauncher support.
 - **LittleSixfie:** the fix for Sly 2 installs on the Switch.
 - **hchalin:** the fix for Sly 1's shadow on macOS.
+- **[Bachel0r](https://github.com/Bachel0r):** the Wii U port of Sly 2.
 - **HoshiYumeHime** (DeviantArt): the SafeHouse logo and the app icon.
 - **SteamGridDB artists** (ctwoafiveb, Benuno, AnimeFan69, Spaghetti Overlord, Pedrogon18, RealSayakaMaizono, Nuke,
   simenfje, FrostWolf): the Steam library artwork (`launcher/assets/steam/CREDITS.md`).

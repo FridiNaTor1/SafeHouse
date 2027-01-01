@@ -83,6 +83,8 @@ bool FLangStoreHasVoices(int lang);
 // (LoadTextFromBrx, before the strings) g_nLang's text as this world shows it: sets region.h's FWideChars and the
 // font below.
 void LatchLanguageStoreText();
+// a text of the disc's (its id there) with the menus' buttons as this build takes them (region.h FMenuCircleConfirms)
+std::string StrMenuButtons(int id, std::string str);
 // The text font of the languages folder while FWideChars() on a USA / European disc (a set element: the characters,
 // their widths, their glyphs, as a Japanese world's font: screenobj.h), else nullptr.
 const SELEM* PsetLanguageStoreFont();

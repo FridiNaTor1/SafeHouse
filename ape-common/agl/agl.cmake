@@ -54,7 +54,7 @@ if(NOT NINTENDO_SWITCH AND (WIN32 OR ANDROID OR (UNIX AND NOT APPLE)))
    DEPENDS ${agl_shaders} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vulkan_shaders.py ${CMAKE_CURRENT_SOURCE_DIR}/cmake/switch_shaders.py
            ${CMAKE_CURRENT_SOURCE_DIR}/cmake/glsl_fuse.py VERBATIM)
   target_sources(ape-agl PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/platform/vulkan/gl_vulkan.cpp"
-   "${CMAKE_CURRENT_SOURCE_DIR}/platform/vulkan/vk_loader.cpp" "${bentley_vk_out}/vk_shaders.cpp")
+   "${CMAKE_CURRENT_SOURCE_DIR}/platform/vulkan/vk_loader.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/platform/vulkan/vk_compat.cpp" "${bentley_vk_out}/vk_shaders.cpp")
   target_include_directories(ape-agl PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/platform/vulkan")
   target_compile_definitions(ape-agl PUBLIC CANE_VULKAN=1)
   message(STATUS "Agl: Vulkan renderer on (${BENTLEY_GLSLANG})")

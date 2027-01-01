@@ -77,14 +77,6 @@ HIDE& Hide(const LO* plo)
     return s_hides.mp[plo];
 }
 
-float GField(const LO* plo, uint32_t ib, uint32_t uDefault)
-{
-    const uint32_t u = plo->U32Field(0, ib, uDefault);
-    float g;
-    std::memcpy(&g, &u, 4);
-    return g;
-}
-
 // orig 0x001F68A8 (every collision entry's bit 48 (a sensor) set to f)
 void SetAloSensors(ALO* palo, bool f)
 {
@@ -112,7 +104,15 @@ void InitHide(LO* plo)
 }
 
 int NHideState(LO* plo) { return plo ? Hide(plo).state : 0; }
-float SHideHeight(LO* plo) { return GField(plo, 0x158, 0x43960000u); }
+float SHideHeight(LO* plo)
+{
+    // (its description's height, where the loader and the scripts store option 909: Sly 2's key, the getter 0x259A28
+    // +0x8; no world of Sly 3 places a hiding spot, so this only matters to modded worlds)
+    const uint32_t u = plo->U32Field(0x259A28, 8, plo->U32Field(0, 0x158, 0x43960000u));
+    float g;
+    std::memcpy(&g, &u, 4);
+    return g;
+}
 bool FHideFollows(LO* plo) { return plo->U32Field(0, 0x18C, 1) != 0; }
 ACTOR* PactorHideHolder(LO* plo) { return plo ? Hide(plo).pholder : nullptr; }
 void SetHideHolder(LO* plo, ACTOR* pa) { if (plo) Hide(plo).pholder = pa; }

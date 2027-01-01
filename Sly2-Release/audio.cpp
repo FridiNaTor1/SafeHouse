@@ -1,7 +1,9 @@
 #include "audio.h"
 
 // FAudio on every platform (on Windows too, over SDL2), so the mixer behaves the same everywhere.
-#ifdef __SWITCH__
+#if defined(__WIIU__)
+#include "../platform/wiiu/audio_wiiu.h"
+#elif defined(__SWITCH__)
 #include "../platform/switch/audio_switch.h"   // (the Switch's audio renderer, with the same surface)
 #else
 #include "../platform/audio_linux.h"
@@ -228,6 +230,29 @@ void ShutdownAudio()
 }
 
 void SetMonoOutput(bool fMono) { s_fMono = fMono; }
+
+void SetVoiceDirection(IXAudio2SourceVoice* pvoice, int deg, bool fPoint)
+{
+#ifdef __WIIU__
+    if (!pvoice) return;
+    deg %= 360;
+    if (deg < 0) deg += 360;
+    const float a = float(deg > 180 ? 360 - deg : deg);   // (off the middle, 0..180)
+    float rear = 0.0f, center = 0.0f;
+    if (!s_fMono)
+    {
+        // (the front pair at 30 degrees; the rear from 60, whole from 140: from 30 to 110, the speakers' places, a sound just
+        // outside the picture already came from behind (user, run 20); half the power in the centre straight
+        // ahead, none from 30 degrees)
+        rear = a <= 60.0f ? 0.0f : a >= 140.0f ? 1.0f : std::sin((a - 60.0f) / 80.0f * (0.5f * 3.14159265f));
+        if (fPoint) ++CaneWiiU::g_acSoundDir[a <= 30.0f ? 0 : a < 110.0f ? 1 : 2];
+        if (fPoint && a < 30.0f) center = 0.70710678f * std::cos(a * (3.0f * 3.14159265f / 180.0f));
+    }
+    pvoice->SetSurround(rear, center, std::sqrt(std::max(0.0f, 1.0f - rear * rear - center * center)));
+#else
+    (void)pvoice, (void)deg, (void)fPoint;
+#endif
+}
 
 void SetVoiceLevels(IXAudio2SourceVoice* pvoice, int cchSource, float gLeft, float gRight)
 {
@@ -490,7 +515,12 @@ cane::audio::DeviceList ListAudioDevices()
 }
 
 std::string SzAudioOutputOpen() { return s_devOut.open; }
+#ifdef __WIIU__
+namespace CaneWiiU { bool GamePadUsed(); }
+bool FHeadsetOutputReady() { return CaneWiiU::GamePadUsed(); }   // (the GamePad's speakers, while it is what one plays with)
+#else
 bool FHeadsetOutputReady() { return s_pxaudio2Headset && s_pmasterHeadset; }
+#endif
 
 
 bool CPcmStream::FOpen(int cch, int rate, float frqMax, bool fHeadset)
@@ -498,6 +528,10 @@ bool CPcmStream::FOpen(int cch, int rate, float frqMax, bool fHeadset)
     Close();
     if (!FEnsureAudio() || cch < 1 || cch > 2 || rate <= 0) return false;
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
+#ifdef __WIIU__
+    const bool fPad = fHeadset;   // (a voice of the game's own mixer, sent to the GamePad only)
+    fHeadset = false;
+#endif
     if (fHeadset && !FHeadsetOutputReady()) return false;
     const WAVEFORMATEX format = FormatPcm16(cch, rate);
     const bool fOk = fHeadset ? SUCCEEDED(s_pxaudio2Headset->CreateSourceVoice(&m_pvoice, &format, 0, frqMax)) && m_pvoice
@@ -507,6 +541,10 @@ bool CPcmStream::FOpen(int cch, int rate, float frqMax, bool fHeadset)
         m_pvoice = nullptr;
         return false;
     }
+#ifdef __WIIU__
+    if (fPad) m_pvoice->SetPad(true);
+    m_pvoice->stream = true;
+#endif
     m_fHeadset = fHeadset;
     if (fHeadset) ++s_cHeadsetStreams;
     m_cch = cch;
@@ -601,6 +639,16 @@ void CPcmStream::SetMatrix(const float matrix[4])
     }
     else
         m_pvoice->SetOutputMatrix(pout, 2, 2, matrix);
+}
+
+void CPcmStream::SetDirection(int deg) { SetVoiceDirection(m_pvoice, deg, m_cch == 1); }
+void CPcmStream::SetSpread(float gRear)
+{
+#ifdef __WIIU__
+    if (m_pvoice) m_pvoice->SetSurround(s_fMono ? 0.0f : gRear, 0.0f, s_fMono ? 1.0f : std::sqrt(1.0f - gRear * gRear));
+#else
+    (void)gRear;
+#endif
 }
 
 void CPcmStream::SetFrequencyRatio(float r)

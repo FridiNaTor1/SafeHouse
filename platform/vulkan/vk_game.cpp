@@ -13,6 +13,7 @@
 #include "../gl_backend.h"
 #include "../platform.h"
 #include "../renderer_choice.h"
+#include "../older_vulkan.h"
 #if CANE_VULKAN
 #include "gl_vulkan.h"
 #include "vk_loader.h"
@@ -155,6 +156,57 @@ unsigned Program(const char* vertexFile, const char* geometryFile, const char* f
     return 0;
 }
 
+int Picture(unsigned framebuffer)
+{
+#if CANE_VULKAN
+    if (s_active) return CaneVk::SamplePicture(framebuffer);
+#endif
+    (void)framebuffer;
+    return -1;
+}
+
+bool DropVertexStores(unsigned program, bool fCompute)
+{
+#if CANE_VULKAN
+    if (s_active) return CaneVk::DropVertexStores(program, fCompute);
+#endif
+    (void)program, (void)fCompute;
+    return false;
+}
+
+bool CacheFilled(unsigned program)
+{
+#if CANE_VULKAN
+    if (s_active) return CaneVk::CacheFilled(program);
+#endif
+    (void)program;
+    return false;
+}
+
+void FillCache(unsigned program, int firstVertex, int vertexCount, unsigned drawRecord)
+{
+#if CANE_VULKAN
+    if (s_active) CaneVk::FillCache(program, firstVertex, vertexCount, drawRecord);
+#endif
+    (void)program, (void)firstVertex, (void)vertexCount, (void)drawRecord;
+}
+
+void NoteCacheRead(unsigned buffer)
+{
+#if CANE_VULKAN
+    if (s_active) CaneVk::NoteCacheRead(buffer);
+#endif
+    (void)buffer;
+}
+
+void StoreAlways(bool on)
+{
+#if CANE_VULKAN
+    if (s_active) CaneVk::StoreAlways(on);
+#endif
+    (void)on;
+}
+
 namespace {
 GLFWwindow* OpenWindowOnce(int width, int height, bool visible, const char* title, Choice wanted, const Config& config,
                            std::string& error)
@@ -182,7 +234,7 @@ GLFWwindow* OpenWindowOnce(int width, int height, bool visible, const char* titl
 #if CANE_VULKAN
     s_version = config.version && *config.version ? config.version : CANE_GAME_VERSION;
     // (the start marker's rules and counts, platform/renderer_choice.h decideAt)
-    const cane::renderer::Decision decision =
+    cane::renderer::Decision decision =
         cane::renderer::decideAt(cane::renderer::Choice(int(wanted)), built, MarkerPath(), s_version);
 #else
     const cane::renderer::Decision decision =
@@ -190,6 +242,12 @@ GLFWwindow* OpenWindowOnce(int width, int height, bool visible, const char* titl
                                config.version && *config.version ? config.version : CANE_GAME_VERSION);
 #endif
     if (decision.tryVulkan && !decision.why.empty()) std::printf("Renderer: %s\n", decision.why.c_str());
+#if CANE_VULKAN
+    // (older_vulkan.h: a driver older than the renderer asks for)
+    const bool olderDrivers = cane::renderer::older::allow(cane::renderer::Choice(int(wanted)), !fallback, cane::userDirectory(), s_version);
+    decision.tryVulkan |= cane::renderer::older::again(decision.skipped && olderDrivers);
+    cane::renderer::older::notStarted(decision.skipped, decision.why);
+#endif
     if (!decision.tryVulkan)
     {
         error = decision.why;
@@ -201,6 +259,7 @@ GLFWwindow* OpenWindowOnce(int width, int height, bool visible, const char* titl
     if (!cane::vk::LoadLoader(&error))
     {
         std::printf("Vulkan: %s%s\n", error.c_str(), instead().c_str());
+        cane::renderer::older::notStarted(false, error);
         return nullptr;
     }
     RememberFailure("");   // (the start in progress)
@@ -232,7 +291,12 @@ GLFWwindow* OpenWindowOnce(int width, int height, bool visible, const char* titl
         error = "SLY2N_VKFORCEFAIL is set";
         return fallBack(window);
     }
-    if (!CaneVk::Initialize(window, options, &error)) return fallBack(window);
+    options.olderDrivers = olderDrivers;
+    if (!CaneVk::Initialize(window, options, &error))
+    {
+        cane::renderer::older::notStarted(CaneVk::OlderDriverRefused(), error);
+        return fallBack(window);
+    }
     std::string missing;
     if (!ProgramsComplete(config, &missing))
     {
@@ -271,5 +335,25 @@ GLFWwindow* OpenWindow(int width, int height, bool visible, const char* title, C
 #endif
     return window;
 }
+
+bool OlderVulkanPossible()
+{
+#if CANE_VULKAN
+    return cane::renderer::older::possible();
+#else
+    return false;
+#endif
+}
+bool OpenGLFailed(const char* why)
+{
+#if CANE_VULKAN
+    return cane::renderer::older::openGlFailed(why, cane::userDirectory(), s_version, MarkerPath());
+#else
+    (void)why;
+    return false;
+#endif
+}
+
+void CannotRun(const char* openGl) { cane::renderer::older::cannotRun(openGl); }
 
 }  // namespace cane::vkgame

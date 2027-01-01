@@ -43,7 +43,8 @@ inline bool saveName(Name name) {
 }
 inline bool directory(View entry) { return (u16(entry, 0) & 0x8030) == 0x8020; }
 inline bool file(View entry) { return (u16(entry, 0) & 0x8030) == 0x8010; }
-inline bool saveSize(size_t n) { return n == 0x5408 || n == 0x6808; }
+// The slot records: Sly 1 (0x1A00), Sly 2 (0x5408), Sly 3 (0x6808).
+inline bool saveSize(size_t n) { return n == 0x1a00 || n == 0x5408 || n == 0x6808; }
 
 // PS2 memory card (PCSX2, .VM2, VMC*.card). File clusters are relative
 // to the allocation area. The indirect FAT and FAT use absolute clusters.
@@ -197,7 +198,7 @@ template<class Receive> void single(View data, Name folder, Name name, Receive& 
         psv(data, receive);
     else if (data.size() >= 1536 && directory(data) && nameAt(data, 512 + 64) == ".")
         psu(data, receive);
-    else if (saveSize(data.size()))
+    else if (saveSize(data.size()) || data.size() == 0x1a14)  // (0x1a14: a slotN.sav of SafeHouse's Sly 1)
         receive(folder, name, data);
 }
 

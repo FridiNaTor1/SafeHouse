@@ -5,6 +5,11 @@
 // the decomp's inits (0x1EDD60) and Sly1-Release's updates.
 
 #include "shd.h"
+#include "../platform/le_data.h"
+
+#include "alo.h"
+#include "glob.h"
+#include "objmethod.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,7 +18,7 @@
 
 namespace
 {
-float F(const SAA* p, int ib) { float f; std::memcpy(&f, p->ab + ib, 4); return f; }
+float F(const SAA* p, int ib) { float f; cane::endian::LoadLe(&f, p->ab + ib, 4); return f; }
 // orig: 0x0011D448 GRandInRange
 float GRandInRange(float lo, float hi) { return lo + (hi - lo) * (float(std::rand()) / float(RAND_MAX)); }
 
@@ -31,7 +36,7 @@ void InitLoop(SAA* p, float cRate)
 {
     for (int i = 0; i < 4; ++i) p->aflt[i] = F(p, 0xC + 4 * i);
     uint16_t c;
-    std::memcpy(&c, p->ab + 0x1C, 2);
+    cane::endian::LoadLe(&c, p->ab + 0x1C, 2);
     p->aflt[5] = float(c);
     p->aflt[4] = cRate * float(p->cframe) / std::max(GRandInRange(p->aflt[0], p->aflt[1]), 1e-6f);
     p->aflt[6] = p->aflt[7] = GRandInRange(p->aflt[2], p->aflt[3]);
@@ -67,7 +72,7 @@ bool FSaaForShader(const SAA* psaa, const SHD* pshd)
     if (psaa->cid == SAAK2_Eyes)
     {
         int32_t id2;
-        std::memcpy(&id2, psaa->ab + 0x1C, 4);
+        cane::endian::LoadLe(&id2, psaa->ab + 0x1C, 4);
         return id2 == pshd->id;
     }
     return false;
@@ -236,3 +241,87 @@ void UpdateShaderAnimations(float t, float dt)
         UpdateSaa(psaa.get(), t, dt);
     }
 }
+
+// ------------------------------------------------------------ a clone's own animations, and the scripts' options
+
+bool FGlobsetOwnSaas(const GLOBSET* pglobset)
+{
+    if (!pglobset) return false;
+    for (const SAA* p : pglobset->apsaa)
+        if (p && (p->n20 & 4)) return true;
+    return false;
+}
+
+// (natively the groups hold the animation's pointer, so the clone has its own groups: their GPU records are made with
+// its placement)
+std::shared_ptr<GLOBSET> PglobsetCloneOwnSaas(const GLOBSET* pglobset, ALO* palo)
+{
+    auto pset = std::make_shared<GLOBSET>(*pglobset);
+    pset->palo = palo;
+    std::map<const SAA*, SAA*> mpsaa;
+    for (SAA*& p : pset->apsaa)
+    {
+        if (!p || !(p->n20 & 4)) continue;
+        auto pnew = std::make_unique<SAA>(*p);  // 0x1ED850
+        mpsaa[p] = pnew.get();
+        p = pnew.get();
+        g_shds.asaa.push_back(std::move(pnew));
+    }
+    auto remap = [&](SAA*& p) { if (auto it = mpsaa.find(p); it != mpsaa.end()) p = it->second; };
+    for (GLOB& g : pset->aglob)
+    {
+        g.pgl = nullptr;
+        remap(g.psaa);
+        for (SUBGLOB& sub : g.asubglob)
+        {
+            sub.pgpu = nullptr;
+            remap(sub.psaa);
+        }
+    }
+    return pset;
+}
+
+CRef RefSaaOption(int bifk, SAA* psaa, int optid, const CRef* pref)
+{
+    CRef r;
+    // orig: EOPIDs 85 / 86 (LOOP, options 143 / 144) and 87 / 88 (PINGPONG, 147 / 148): the limits of the cycle's time
+    // (+0x50) and of the pause after it (+0x58), read at the next cycle
+    int i = -1;
+    if (psaa->cid == SAAK2_Loop && (optid == 143 || optid == 144)) i = (optid - 143) * 2;
+    if (psaa->cid == SAAK2_PingPong && (optid == 147 || optid == 148)) i = (optid - 147) * 2;
+    if (i < 0) return r;
+    if (bifk == 111) r.SetLm(LM{psaa->aflt[i], psaa->aflt[i + 1]});
+    else if (bifk == 110 && pref && pref->m_tagk == TAGK_Lm)
+    {
+        const LM lm = pref->GetLm();
+        psaa->aflt[i] = lm.gMin;
+        psaa->aflt[i + 1] = lm.gMax;
+    }
+    return r;
+}
+
+namespace
+{
+struct INITSAA
+{
+    INITSAA()
+    {
+        // orig: 0x00101368 (EOPID 66, option 174) -> 0x001F8198: the object's shader animation of an id. Palace Ballroom's
+        // guests give theirs each its own times at the start: they do not move in step.
+        RegisterObjectMethod(0x101368, [](LO* plo, const std::vector<CRef>& a) {
+            CRef r;
+            r.SetBasic(nullptr);
+            const ALO* palo = dynamic_cast<const ALO*>(plo);
+            if (!palo || !palo->pglobset) return r;
+            const int id = NArg(a, 0);
+            for (SAA* p : palo->pglobset->apsaa)
+                if (p && p->id == id)
+                {
+                    r.SetBasic(p);
+                    break;
+                }
+            return r;
+        });
+    }
+} s_initsaa;
+}  // namespace

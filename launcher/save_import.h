@@ -32,6 +32,46 @@ inline Bytes load(const fs::path& file, size_t limit = maxInput) {
     return bytes;
 }
 
+// Sly 1's record (struct GS, Sly1/Sly1-Release/game.h). All four discs write and check it alike: its version and
+// size, then the sum of the bytes from the play time on. The game writes a slot with these fields as they stand;
+// SafeHouse's runtime puts its own header in front (save.cpp, SaveFileHeader).
+namespace sly1 {
+inline constexpr size_t record = 0x1a00, time = 0x0c, worlds = 0x10, worldSize = 1100, worldTime = 1092;
+inline constexpr size_t currentWorld = 0x19d8, currentLevel = 0x19dc, header = 20;
+inline constexpr char magic[] = "PCANESAV";
+inline void put(Bytes& out, uint32_t v) {
+    for (int i = 0; i < 4; ++i) out.push_back(uint8_t(v >> (8 * i)));
+}
+inline uint32_t hash(View b) {
+    uint32_t h = 2166136261u;
+    for (auto c : b) h = (h ^ c) * 16777619u;
+    return h;
+}
+inline bool matches(View b) {
+    if (b.size() != record || u32(b, 0) != 0x12 || u32(b, 4) != record) return false;
+    uint32_t sum = 0;
+    for (auto c : b.subspan(time)) sum += c;
+    return u32(b, 8) == sum && u32(b, currentWorld) < 6 && u32(b, currentLevel) < 9;
+}
+// A slotN.sav of SafeHouse or ProjectCane: the record inside it (the runtime does not keep the sum up to date,
+// its own header's hash covers the record instead).
+inline View inside(View b) {
+    if (b.size() != header + record || std::memcmp(b.data(), magic, 8) != 0) return {};
+    const auto version = u32(b, 8);
+    const auto payload = b.subspan(header);
+    if ((version != 1 && version != 3) || u32(b, 12) != record || u32(b, 16) != hash(payload)) return {};
+    return u32(payload, currentWorld) < 6 && u32(payload, currentLevel) < 9 ? payload : View{};
+}
+inline Bytes slot(View payload) {
+    Bytes out(magic, magic + 8);
+    put(out, 3);
+    put(out, record);
+    put(out, hash(payload));
+    out.insert(out.end(), payload.begin(), payload.end());
+    return out;
+}
+} // namespace sly1
+
 // Same record stamp as ValidateGameSave in each runtime. This describes
 // the game's field layout, not the integrity of an individual save.
 struct Layout {
@@ -39,10 +79,16 @@ struct Layout {
     uint32_t length, sum;
     size_t size, timeOffset;
     bool matches(View b) const {
+        if (game == GameId::Sly1) return sly1::matches(b);
         return b.size() == size && u32(b, size - 8) == length && u32(b, size - 4) == sum;
     }
 };
 inline Layout target(GameId game, const fs::path& root) {
+    if (game == GameId::Sly1) {
+        // One layout on every disc: only an installed game is needed.
+        check(regular(root / "extraction_manifest.json"));
+        return {game, 0, 0, sly1::record, sly1::time};
+    }
     check(game == GameId::Sly2 || game == GameId::Sly3);
     const bool two = game == GameId::Sly2;
     const auto data = load(root / "Worlds" / (two ? "Front End" : "dvd_menu") / "World" / "Progress.bin", 2 << 20);
@@ -61,14 +107,27 @@ inline Layout target(GameId game, const fs::path& root) {
     return layout;
 }
 
-inline bool valid(const Layout& layout, View b) {
-    if (!layout.matches(b)) return false;
-    const auto bits = u32(b, layout.timeOffset);
+inline bool played(View b, size_t timeOffset) {
+    const auto bits = u32(b, timeOffset);
     float seconds;
     static_assert(sizeof(seconds) == sizeof(bits));
     std::memcpy(&seconds, &bits, sizeof(seconds));
     // Comparing the representation also rejects NaNs and infinities under fast-math.
-    return bits && bits < 0x7f800000u && seconds < 1.0e9f && u32(b, 0) <= 8 && u32(b, 4) <= 8;
+    return bits && bits < 0x7f800000u && seconds < 1.0e9f;
+}
+inline bool valid(const Layout& layout, View b) {
+    if (!layout.matches(b) || !played(b, layout.timeOffset)) return false;
+    return layout.game == GameId::Sly1 || (u32(b, 0) <= 8 && u32(b, 4) <= 8);
+}
+// What the preview shows as the episode. Sly 1: the furthest world played (0: still in Paris).
+inline int episode(const Layout& layout, View b) {
+    const int current = int(u32(b, 0));
+    if (layout.game == GameId::Sly3) return std::max(0, current - 2);
+    if (layout.game != GameId::Sly1) return current;
+    int world = 0;
+    for (int i = 1; i < 6; ++i)
+        if (played(b, sly1::worlds + i * sly1::worldSize + sly1::worldTime)) world = i;
+    return world;
 }
 inline std::string origin(Name folder, Name name) {
     // Never echo arbitrary folder names, user names or console account IDs.
@@ -77,7 +136,7 @@ inline std::string origin(Name folder, Name name) {
     if (serial.starts_with("BASCUS-")) region = "USA";
     if (serial.starts_with("BESCES-")) region = "PAL";
     if (serial.starts_with("BISCPS-")) region = "JPN";
-    if (serial.starts_with("BISK")) region = "KOR";
+    if (serial.starts_with("BISK") || serial.starts_with("BKSC")) region = "KOR";
     return std::string(region) + (saveName(name) ? " / " + std::string(name) : "");
 }
 
@@ -85,16 +144,22 @@ struct Collector {
     Layout layout;
     std::vector<Candidate> items;
     void operator()(Name folder, Name name, View b) {
-        if (!valid(layout, b)) return;
+        if (layout.game == GameId::Sly1)
+            if (const auto record = sly1::inside(b); !record.empty()) {
+                if (played(record, sly1::time)) add("SafeHouse", record);
+                return;
+            }
+        if (valid(layout, b)) add(origin(folder, name), b);
+    }
+    void add(std::string source, View b) {
+        auto content = layout.game == GameId::Sly1 ? sly1::slot(b) : Bytes(b.begin(), b.end());
         for (const auto& existing : items)
-            if (std::equal(existing.bytes.begin(), existing.bytes.end(), b.begin())) return;
+            if (existing.bytes == content) return;
         check(items.size() < 128);
         const auto bits = u32(b, layout.timeOffset);
         float seconds;
         std::memcpy(&seconds, &bits, sizeof(seconds));
-        const int current = int(u32(b, 0));
-        const int shown = layout.game == GameId::Sly3 ? std::max(0, current - 2) : current;
-        items.push_back({origin(folder, name), shown, int(seconds / 60), Bytes(b.begin(), b.end())});
+        items.push_back({std::move(source), episode(layout, b), int(seconds / 60), std::move(content)});
     }
 };
 
@@ -163,13 +228,19 @@ inline std::vector<Candidate> scan(const fs::path& input, GameId game, const fs:
 
 inline int install(const Candidate& item, GameId game, const fs::path& dataDir, const fs::path& userDir) {
     try {
-        ps2::check(!userDir.empty() && detail::valid(detail::target(game, dataDir), item.bytes));
+        const auto layout = detail::target(game, dataDir);
+        const bool sly1 = game == GameId::Sly1;
+        ps2::check(!userDir.empty() &&
+                   (sly1 ? !detail::sly1::inside(item.bytes).empty() : detail::valid(layout, item.bytes)));
+        const auto slotPath = [&](int i) {
+            return userDir / "Saves" / (sly1 ? "slot" + std::to_string(i) + ".sav" : "save" + std::to_string(i));
+        };
         const auto dir = userDir / "Saves";
         fs::create_directories(dir);
         ps2::check(fs::is_directory(fs::symlink_status(dir)));
         int freeSlot = 0;
         for (int i = 1; i <= 30; ++i) {
-            const auto path = dir / ("save" + std::to_string(i));
+            const auto path = slotPath(i);
             const auto status = fs::symlink_status(path);
             if (fs::is_regular_file(status) && fs::file_size(path) == item.bytes.size() &&
                 detail::load(path, item.bytes.size()) == item.bytes)
@@ -179,7 +250,7 @@ inline int install(const Candidate& item, GameId game, const fs::path& dataDir, 
                 freeSlot = i;
         }
         if (freeSlot) {
-            detail::create(dir / ("save" + std::to_string(freeSlot)), item.bytes);
+            detail::create(slotPath(freeSlot), item.bytes);
             return freeSlot;
         }
     } catch (...) {

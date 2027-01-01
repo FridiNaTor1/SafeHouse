@@ -6,12 +6,13 @@
 
 uniform sampler2D tex;
 uniform int  fTextured;
+// (these before the test's: at the same places in the variant without it, which gl_gx2.cpp PlainPixels needs)
+uniform vec4 fogColor;       // 0..1
+uniform int  fFogBlack;      // the pass's FOGCOL is 0 (0x1EB960: kinds 1 / 7's additive passes), not fogColor
 uniform int  ate;            // TEST: alpha test enable
 uniform int  atst;           //       0 never 1 always 2 less 3 lequal 4 equal 5 gequal 6 greater 7 notequal
 uniform float aref;          //       reference (GS units)
 uniform int  afailMode;      // 0: no test, 1: keep fragments that pass, 2: keep fragments that fail
-uniform vec4 fogColor;       // 0..1
-uniform int  fFogBlack;      // the pass's FOGCOL is 0 (0x1EB960: kinds 1 / 7's additive passes), not fogColor
 uniform int  fDate;          // TEST DATE, DATM 0 (the shadow hulls): only where the frame's alpha before the marking
 uniform sampler2D texDate;   //   (texDate, 0x16DA48's copy) is below 0x80
 
@@ -30,6 +31,12 @@ flat in uint vLayer;
 noperspective in vec4 vColor;
 in vec2 vUv;
 noperspective in float vFog;
+#ifdef CANE_PAIR
+// (the Wii U, render.cpp: a solid part's two passes, the picture and what the second adds to it, (Cs - 0) x As + Cd,
+// as one draw without blending: the vertices go through the GPU once. The second pass has the black fog.)
+noperspective in vec4 vColorB;
+uniform sampler2D tex2;
+#endif
 
 out vec4 FragColor;
 #ifdef CANE_BLEND1
@@ -40,6 +47,15 @@ uniform int caneBlend1;
 layout(location = 0, index = 1) out vec4 FragColor1;
 #endif
 
+#ifdef CANE_GX2
+// (the Wii U: the same table without branches, which cost its GPU a clause each: of below 1, equal 2 and above 4 the
+// ones test atst passes, a hex digit for each test)
+bool AlphaPasses(float a)
+{
+    int side = a < aref ? 1 : (a == aref ? 2 : 4);
+    return (((0x54623170 >> (atst * 4)) & 7) & side) != 0;
+}
+#else
 bool AlphaPasses(float a)
 {
     switch (atst)
@@ -54,7 +70,19 @@ bool AlphaPasses(float a)
     default: return a != aref;
     }
 }
+#endif
 
+#ifdef CANE_PAIR
+void main()
+{
+    vec4 c = clamp(floor(texture(tex, vUv) * 255.0 * vColor / 128.0), 0.0, 255.0);
+    vec4 b = clamp(floor(texture(tex2, vUv) * 255.0 * vColorB / 128.0), 0.0, 255.0);
+    float aB = min(b.a / 128.0, 1.0);
+    // (the first pass's colour as the frame would have kept it between the two: in whole steps)
+    vec3 rgb = floor(mix(c.rgb / 255.0, fogColor.rgb, vFog) * 255.0 + 0.5) / 255.0;
+    FragColor = vec4(rgb + b.rgb / 255.0 * (1.0 - vFog) * aB, aB);
+}
+#else
 void main()
 {
 #ifdef CANE_DRAWSTATE
@@ -68,6 +96,11 @@ void main()
     if (fDate != 0 && texelFetch(texDate, ivec2(gl_FragCoord.xy), 0).a > 254.0 / 255.0) discard;
 #endif
     vec4 c = vColor;
+#if defined(CANE_GX2) && !defined(TEXARRAY) && !defined(BINDLESS)
+    // (no branch: an untextured draw samples what is bound and does not use it)
+    vec4 cTex = floor(texture(tex, vUv) * 255.0 * vColor / 128.0);
+    c = fTextured != 0 ? cTex : vColor;
+#else
     if (fTextured != 0)
     {
 #ifdef BINDLESS
@@ -86,13 +119,18 @@ void main()
         c = floor(t * vColor / 128.0);
 #endif
     }
+#endif
     c = clamp(c, 0.0, 255.0);
 #ifndef NOKILL
+#ifdef CANE_GX2
+    if ((afailMode != 0) && (ate != 0) && ((afailMode == 1) != AlphaPasses(c.a))) discard;
+#else
     if (afailMode != 0 && ate != 0)
     {
         bool fPass = AlphaPasses(c.a);
         if ((afailMode == 1) != fPass) discard;
     }
+#endif
 #endif
 #ifdef CANE_FP16
     // (throwaway experiment, SLY2N_VKFP16=1: the fog mix and the alpha in float16; the fog mix is not exact)
@@ -110,3 +148,4 @@ void main()
     FragColor1 = vec4(0.0, 0.0, 0.0, caneBlend1 == 1 ? FragColor.a : 0.0);
 #endif
 }
+#endif

@@ -44,6 +44,12 @@ struct Program
     // (per-state specialization, cmake/vulkan_shaders.py SPEC) bit i: the program reads SPEC uniform i through
     // specialization constant i + 1 where bit i of constant 0 is set
     uint32_t specMask;
+    // (Sly 1's glob, CANE_CACHEREAD) a compute stage made from the vertex stage's source, which fills the storage buffer
+    // the vertex stage cannot write on this device, and the storage bindings it uses in a set of its own (the program's,
+    // and the layer's three: gl_vulkan.cpp FillCache); nullptr: none
+    const uint32_t* spirvComp;
+    uint32_t spirvCompSize;
+    uint16_t storageMaskComp;
 };
 extern const Program programs[];
 extern const size_t programCount;

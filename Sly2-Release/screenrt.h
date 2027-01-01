@@ -13,12 +13,16 @@ const FONTBRX* PfontHudIcons();
 #include "lo.h"
 
 #include <array>
+#include <memory>
 #include <string>
 
 struct SW;
+struct SCREENOBJ;
 
 // orig: 0x002128E8 (vt slot 49): shows the object on part k (-1: its 0x30F / 0x310 / 0x311 parts)
 void ShowScreenObj(LO* plo, int k);
+// (Wii U: the GamePad panel) its elements and groups, an external object's file loaded first; null: none
+std::shared_ptr<SCREENOBJ> PsoScreenReady(LO* plo);
 // orig: 0x00212A30: shown idle (state 2): its idle time (+0x5C, against +0x8C) starts again
 void RefreshScreenObj(LO* plo);
 // orig: 0x002129E8 (vt slot 50): hides it (through its 0x311 part when it has one)
