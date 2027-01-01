@@ -242,6 +242,7 @@ void JOBRIDE3::Init()
     AIJOB::Init();
     st = -1;
     ploRider = nullptr;
+    directControl = false;
     if (!pguard) return;
     AddGuardState(pguard, IstateGuard2FromIstate3(0x41));
     u164 = pguard->palo->U32Field3(0, 0x164, 0);
@@ -295,6 +296,11 @@ void JOBRIDE3::GiveRiderPad()
 // orig3: 0x1F5CC8: the rider told to get off (0x22D318), whose state change releases the ride (0x22D2B0 -> 0x1F5CF0)
 void JOBRIDE3::RiderOff()
 {
+    if (directControl) {
+        directControl = false;
+        if (st != -1) SetState(-1);
+        return;
+    }
     LO* pr = ploRider;
     if (!pr) return;
     if (g_pfnRiderOff3) g_pfnRiderOff3(pr);
@@ -397,7 +403,7 @@ void JOBRIDE3::Update()
         case 1: case 2:
         {
             if (FPostRideWallHit(pg, ploRider != nullptr)) break;
-            if (!ploRider && PloGuardRider3(pg))
+            if (!directControl && !ploRider && PloGuardRider3(pg))
             {
                 ploRider = PloGuardRider3(pg);
                 GiveRiderPad();
@@ -474,7 +480,7 @@ void JOBRIDE3::Update()
         fSteer = true;
         vecJumpFeet = -(glm::transpose(St(pg).matHeading) * w);
     }
-    else if (ploRider && ppc && (st == 2 || st == 5 || st == 6))
+    else if ((ploRider || directControl) && ppc && (st == 2 || st == 5 || st == 6))
     {
         if (ppc->uJoy > 0.0f)
         {

@@ -1,5 +1,5 @@
-// Included after debug_cast.inc. Use the native rider and reaction 19 on a
-// private patrol copy. In particular, never search the mission for a host.
+// Use the patrol copy's own movement and attack job. The player supplies
+// input directly, without creating a Guru, a rider link or a possession.
 #include "debug_encounters.h"
 #include "debug_props.h"
 #include "aipursuit.h"
@@ -25,15 +25,12 @@ bool eligible(const debug_encounters::Guard& row)
 
 namespace detail
 {
-constexpr int guruIndex = 3;
-static_assert(debugcast::detail::roles[guruIndex].cid == sly3::CID_GURU);
 struct Ride
 {
     SW* world = nullptr;
     uint32_t serial = 0;
     int key = -1;
     LO* previous = nullptr;
-    LO* guru = nullptr;
     LO* body = nullptr;
     uint64_t generation = 0;
     int oldMode = 0;
@@ -78,46 +75,28 @@ std::string finish(Ride& r)
 {
     SW* world = r.world;
     if (!r.body || r.generation != r.body->nAdd) { r = {}; return {}; }
-    // Triangle, a hit and the character menu can all have dismounted us
-    // already. Do not detach a different rider or reclaim a scripted pad.
-    LO* current = PloPoCurrent(world);
-    auto* guru = sly3::PguruFromLo(r.guru);
-    if (guru && guru->ploRide == r.body)
-    {
-        if (current == r.body || current == r.guru) sly3::GuruJumpOff3(r.guru);
-        else
-        {
-            // A script has taken the controller. Release() would enable the
-            // Guru again and steal it back. Detach just our own pair before
-            // the normal state transition unparents the rider.
-            if (auto* guard = PguardFromLo(r.body))
-                if (auto* job = dynamic_cast<JOBRIDE3*>(PjobFind(guard,CID_JOBRIDE3));
-                    job && job->ploRider == r.guru)
-                {
-                    job->ploRider = nullptr;
-                    if (NPoEnabled(r.body) == 1) EnablePo(world,r.body,0);
-                    r.body->SetField3(0,0x130,0xFFFFFFFFu);
-                    if (guard->watchA.cOff3 > 0 && --guard->watchA.cOff3 == 0) guard->watchA.fOn = 1;
-                }
-            sly3::SetGuruState3(guru,0);
-        }
-        current = PloPoCurrent(world);
-        if (guru->ploRide == r.body) return "Character unavailable";
+    // A mission may already have taken over. Only return the pad if we
+    // still own it, and never write a campaign character selection.
+    if (PloPoCurrent(world) == r.body) {
+        if (!FCanDebugHandoff3()) return "Resume single-player gameplay";
+        if (r.previous->fRemoved) AddLo(world,r.previous);
+        if (!r.previous->fInWorld) return "Character unavailable";
+        // Patrols can fall off the map without the campaign's death trigger.
+        // Keep the parked player's position unless the guard has real support.
+        auto* guard = PguardFromLo(r.body);
+        if (debugcast::detail::playable(r.previous) && r.body->fInWorld &&
+            guard && guard->n33C > 0 && FGuardFloor(guard))
+            TeleportActor(r.previous,r.body);
+        if (!FDebugHandoff3(world,r.previous)) return "Character unavailable";
+        CutCm(&g_cm);
     }
-    if (current == r.body) return "Character unavailable";
+    if (NPoEnabled(r.body) == 1) EnablePo(world,r.body,0);
     r.body->SetField(0,0x11CC,r.oldMode);
     r.body->SetField(0,0x11D0,r.oldAttack);
-    if (debug_encounters::spawnedGuard(r.body))
-    {
-        RemoveLo(world,r.body);
-        ParkDebugGuardPad3(r.body);
-    }
-    const Ride old = r;
+    if (debug_encounters::spawnedGuard(r.body)) RemoveLo(world,r.body);
+    ParkDebugGuardPad3(r.body);
     r = {};
-    if (current != old.guru || old.guru == old.previous) return {};
-    auto& cast = debugcast::detail::session(world);
-    if (!debugcast::detail::canSwitch(world,current)) return "Resume single-player gameplay";
-    return debugcast::detail::change(cast,current,old.previous);
+    return {};
 }
 
 std::string mount(Ride& r)
@@ -128,8 +107,7 @@ std::string mount(Ride& r)
     if (PloPoCurrent(world) != r.previous || !debugcast::detail::canSwitch(world,r.previous) ||
         cast.pending >= 0 || sly3::debugprops::pending(world) || sly3::debugprops::driving(world))
         return cancel("Resume single-player gameplay");
-    // Load both sources before moving a single player. Cancel and failed
-    // reads therefore need no compensating character or camera change.
+    // Finish loading before handing off the controller.
     const auto rows = debug_encounters::guards(world);
     const auto it = std::find_if(rows.begin(),rows.end(),[&](const auto& g) { return g.key == r.key; });
     if (it == rows.end() || !eligible(*it)) return cancel("Not available");
@@ -139,19 +117,6 @@ std::string mount(Ride& r)
         if (state == PCKWS_Ready || state == PCKWS_Failed) return cancel("Not available");
         debug_encounters::preview(world,r.key);
         return {};
-    }
-    auto* local = debugcast::detail::local(cast,guruIndex,r.previous);
-    if (!local)
-    {
-        const auto& role = debugcast::detail::roles[guruIndex];
-        const int record = debugcast::detail::recordFor(role);
-        if (!debugcast::detail::donor(record,role))
-        {
-            const auto state = PckwsKeptWorld(record);
-            if (state == PCKWS_Ready || state == PCKWS_Failed) return cancel("Character unavailable");
-            debugcast::requestPreview(world,guruIndex);
-            return {};
-        }
     }
     LO* body = nullptr;
     if (!debug_encounters::spawn(world,r.key,&body)) return cancel("Not available");
@@ -166,31 +131,28 @@ std::string mount(Ride& r)
     auto* reaction = dynamic_cast<JOBREACT*>(PjobFind(guard,0x9C));
     auto* strike = attack(guard);
     if (!reaction || !strike) return reject("Not available");
-    if (CpoRegistered() + int(!PpadctlOfSo3(body)) + int(!PpadctlOfSo3(local)) > 16)
-        return reject("Controller slots full");
-    if (local != r.previous) debugcast::select(world,guruIndex);
-    LO* rider = PloPoCurrent(world);
-    if (!rider || rider->Cid() != sly3::CID_GURU) return reject("Character unavailable");
-    r.guru = rider;
+    if (!PpadctlOfSo3(body) && CpoRegistered() >= 16) return reject("Controller slots full");
+
     r.body = body;
     r.generation = body->nAdd;
     r.oldMode = GuardField3(guard,0x11CC);
     r.oldAttack = GuardField3(guard,0x11D0,-1);
-    // Mode 2 stands at neutral and uses the native run when the stick moves.
     body->SetField(0,0x11CC,2);
     body->SetField(0,0x11D0,strike->oid);
-    // A direct host is supported by PloRideGuard3. Passing the body avoids
-    // the global link lookup when several clones share the same link OID.
-    sly3::ArriveRideLink3(PactorFromLo(rider),body);
-    if (PloGuardRider3(guard) == rider)
-    {
-        AIMSG ride{};
-        ride.k = 19;
-        reaction->React(ride);
-        if (PloPoCurrent(world) == body && NPoEnabled(body) == 1) return it->name;
+    AIMSG msg{};
+    msg.k = 19;
+    reaction->React(msg);
+    auto* job = dynamic_cast<JOBRIDE3*>(PjobFind(guard,CID_JOBRIDE3));
+    if (!job || job->ploRider || !FDebugHandoff3(world,body)) {
+        finish(r);
+        return "Character unavailable";
     }
-    finish(r);
-    return "Character unavailable";
+    job->directControl = true;
+    job->SetState(1);
+    debugcast::detail::cancelFireworks(r.previous);
+    if (debugcast::detail::playable(r.previous)) RemoveLo(world,r.previous);
+    CutCm(&g_cm);
+    return it->name;
 }
 } // namespace detail
 
@@ -226,7 +188,11 @@ std::string step(SW* world, bool enabled)
     if (!r.body) return enabled ? detail::mount(r) : detail::finish(r);
     if (!FCanDebugHandoff3() || g_transition.wipes != WIPES_Idle) return {};
     if (enabled && PloPoCurrent(world) == r.body && debug_encounters::spawnedGuard(r.body) &&
-        r.body->nAdd == r.generation && PloGuardRider3(PguardFromLo(r.body)) == r.guru) return {};
+        r.body->nAdd == r.generation) {
+        auto* guard = PguardFromLo(r.body);
+        auto* job = dynamic_cast<JOBRIDE3*>(PjobFind(guard,CID_JOBRIDE3));
+        if (job && job->directControl && job->st >= 0 && guard->n33C > 0) return {};
+    }
     return detail::finish(r);
 }
 } // namespace debug_guardplay

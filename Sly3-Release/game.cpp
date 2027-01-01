@@ -970,6 +970,9 @@ static int VrGameView(SW* psw)
 
 int RunGame(const GAMEOPTS& go)
 {
+    // A player can exit while a debug preview is still reading another map.
+    // Cover early returns as well, before the caller can release the disc.
+    struct JoinLibraryReads { ~JoinLibraryReads() { JoinPcKeptReads(); } } joinReads;
 #if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
     sea_intro::Loading seaLoading;
     if (go.fModTestWorld && go.world == "32" && !go.fHeadless && !std::getenv("SLY2N_HIDDENWINDOW"))

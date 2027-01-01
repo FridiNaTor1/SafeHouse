@@ -661,6 +661,16 @@ PADCTL* PpadctlOfActor3(ACTOR* p)
 }
 PADCTL* PpadctlOfSly3(SLY* p) { return PpadctlOfActor3(p); }
 
+float Combo3ClipPhase(ACTOR* p)
+{
+    const auto* c = PcmbrOf(p, false);
+    if (!c || c->state < 0 || !c->pasega || FAsegaRetracted(c->pasega) || !c->pasega->paseg)
+        return -1.f;
+    const auto* clip = PasegdOf(c->pasega->paseg);
+    if (!clip || !(clip->tMax > 0.f) || !std::isfinite(c->pasega->t)) return -1.f;
+    return std::clamp(c->pasega->t / clip->tMax, 0.f, 1.f);
+}
+
 bool FCombo3Attacking(ACTOR* p)
 {
     if (SLY* psly = dynamic_cast<SLY*>(p)) return psly->jts == jts::Attack;   // (Sly's state 23)

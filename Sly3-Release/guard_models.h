@@ -1,5 +1,6 @@
 #pragma once
 // Shared by the level editor and the debug menu's native patrol copies.
+#include "activate.h"
 #include "alo.h"
 #include "sw.h"
 #include "pcloader.h"
@@ -11,6 +12,26 @@
 #include <map>
 
 namespace guard_models {
+// PAL and USA use 7913 for the looping whack trail (stars and smoke),
+// 8777 and 8792 for the knockout birds and stars.
+// A placed proxy has the ID as an alias, a streaming one as its own OID.
+inline bool dazeEffect(const LO* part)
+{
+    auto effect = [](OID oid) { return oid == 7913 || oid == 8777 || oid == 8792; };
+    return effect(part->oid) || effect(part->oidInstance);
+}
+
+// Only on debug entry, while the actor is parked. Some donors leave the
+// stars enabled until a mission script or an animation event removes them.
+// RemoveLo moves a child to the end. Walk backwards to keep siblings stable.
+inline void resetDebugDaze(SW* world, ALO* actor)
+{
+    for (size_t i = actor->aploChild.size(); i > 0; --i) {
+        LO* child = actor->aploChild[i - 1];
+        if (dazeEffect(child)) RemoveLo(world, child);
+    }
+}
+
 // PloPcCloneIntoWorld skips children removed from the original mission.
 // The Ecto head uses two bones on just such a child. Give each guard its
 // own copy before moving it, preserving the original skin's bind matrices.

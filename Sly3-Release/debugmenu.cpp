@@ -815,7 +815,7 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
             if (!entry.enabled || busy) { row->pfn = nullptr; row->fDim = true; }
         }
         if (!busy) {
-            item("Appearance", [] { Push(PK_Appearance); })->hint = "Original look for special moves";
+            item("Appearance", [] { Push(PK_Appearance); })->hint = "Keep your current abilities";
             item("Play as guard", [] { Push(PK_PlayGuard); });
         }
         break;
@@ -828,7 +828,7 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
                 Defer([key](SW* p) { Status(debugswap::select(p,key)); });
             }, entry.value);
             row->preview = entry.preview;
-            row->hint = "Original look for special moves";
+            row->hint = entry.description;
             row->swapKey = entry.index;
             if (!entry.enabled) { row->pfn = nullptr; row->fDim = true; }
         }
@@ -1725,8 +1725,8 @@ void UpdateDebugTools(SW* psw)
         if (debug_encounters::paused()) debug_encounters::pause(false);
         s_apfnDeferred.clear();
         sly3::debugprops::step(psw,false);
-        debugcast::step(psw,false);
         debug_guardplay::step(psw,false);
+        debugcast::step(psw,false);
         debugswap::step(psw,false);
         debug_encounters::step(psw,false);
         OnPcWorldStep(psw, false);   // (the guest characters / outfits / guards turned off: pcloader.h)
@@ -1777,7 +1777,7 @@ void UpdateDebugTools(SW* psw)
         placed = nullptr;
     }
     // A temporary vehicle owns the controller until the pilot steps out.
-    if (!sly3::debugprops::driving(psw))
+    if (!sly3::debugprops::driving(psw) && !debug_guardplay::active(psw))
         if (auto msg = debugcast::step(psw,true); !msg.empty()) Status(msg);
     if (auto msg = debug_guardplay::step(psw,true); !msg.empty()) Status(msg);
     if (auto msg = debugswap::step(psw,true); !msg.empty()) Status(msg);

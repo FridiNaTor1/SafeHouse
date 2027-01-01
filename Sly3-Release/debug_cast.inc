@@ -271,6 +271,8 @@ std::string change(Session& s, LO* current, LO* next)
     SW* world = s.world;
     const bool returning = next == s.original;
     const bool added = next->fRemoved;
+    if (added && !returning && next->Cid() == sly3::CID_CARMELITA)
+        guard_models::resetDebugDaze(world, static_cast<ALO*>(next));
     if (added) AddLo(world, next);
     if (!next->fInWorld)
     {

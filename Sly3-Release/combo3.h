@@ -35,6 +35,8 @@ void StartAbilityCombo3(SLY* p, int ability);              // the abilities 31 /
 bool FAbilityCombo3Ready(SLY* p, int ability);             // 0x1AF308's 31 / 25 (s3-decomp, gadget.cpp)
 void StopCombo3(ACTOR* p);                                   // orig3 0x155CE0 (vt slot 102's base: the combo off)
 bool FCombo3Attacking(ACTOR* p);                             // Sly 3's state 23
+// Read-only pose clock, including moving overlays and follow-ups. Negative when inactive.
+float Combo3ClipPhase(ACTOR* p);
 bool FLeaveCombo3Attack(SLY* p);                             // orig3 0x1AC098 case 23: the attack left for state 0 (moving)
 void UpdateCombo3Motion(ACTOR* p);                           // orig3 0x13A9E0 (the attack's air steering: Sly's state 23)
 int NCombo3State(ACTOR* p);                                  // the runner's state (-1 off)

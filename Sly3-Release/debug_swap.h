@@ -14,8 +14,11 @@ std::string step(SW* world, bool enabled);
 
 #ifdef SLY3_DEBUG_SWAP_IMPLEMENTATION
 #include "binoc3.h"
+#include "combo3.h"
 #include "gang.h"
 #include "game/guru3.h"
+#include "jt.h"
+#include <glm/gtc/quaternion.hpp>
 #include "pcinput.h"
 #include "pcrc.h"
 #include "po.h"
@@ -32,7 +35,7 @@ using debugcast::detail::roles;
 constexpr int first = 3, last = 5;
 static_assert(roles[first].cid == sly3::CID_GURU && roles[4].cid == sly3::CID_PANDA_KING &&
               roles[last].cid == sly3::CID_PENELOPE);
-enum Motion { Idle, Walk, Run, Jump, Fall, Original };
+enum Motion { Idle, Walk, Run, Jump, Fall, Hit, Attack, MotionCount };
 
 // Store only detached drawing records. No clone is added to the world, no
 // donor script, animation event, physics, character init or input handler runs.
@@ -48,7 +51,7 @@ struct Model
     };
     std::vector<Piece> tree;
     std::vector<ALO*> draw;
-    std::array<Clip, Original> clips;
+    std::array<Clip, MotionCount> clips;
 
     bool load(ALO* source)
     {
@@ -129,7 +132,7 @@ struct Model
         auto bind = [&](Motion motion, ASEG* segment) {
             if (!segment) return false;
             auto* data = PasegdOf(segment);
-            if (!(data->tMax > 0.f && std::isfinite(data->tMax))) return false;
+            if (!data || !(data->tMax > 0.f && std::isfinite(data->tMax))) return false;
             Clip clip;
             clip.duration = data->tMax;
             ALO* root = tree.front().node.get();
@@ -154,8 +157,26 @@ struct Model
         auto slot = [&](Motion m, uint32_t id) { return bind(m,dynamic_cast<ASEG*>(part(id))); };
         if (!slot(Walk,FN3_TAG | 0x1494)) slot(Walk,FN3_TAG | 0x14D4);
         if (!slot(Run,FN3_TAG | 0x1584)) slot(Run,FN3_TAG | 0x1544);
-        // Penelope lacks the normal fall. Avoid a change midway through a jump.
-        if (!slot(Jump,0x3E0) || !slot(Fall,0x3F4)) clips[Jump] = clips[Fall] = {};
+        slot(Jump,0x3E0);
+        slot(Fall,0x3F4);
+        slot(Hit,FN3_TAG | 0xF4C);
+
+        // Read a donor's own standing strike (combo3.cpp). Prefer Square,
+        // then an unkeyed strike for the Guru. Never start a second combo.
+        for (int button : {0x80, 0}) {
+            for (LO* def : source->aploOwned) {
+                if (!def || def->Cid() != 0x94 || def->paloParent != source) continue;
+                int press = 0, oid = -1;
+                for (const auto& opt : def->aopt) {
+                    if (opt.aval.empty()) continue;
+                    if (opt.eopid == 1659) press = opt.aval.front().n;
+                    if (opt.eopid == 1673) oid = opt.aval.front().n;
+                }
+                if (press == button && oid >= 0 &&
+                    bind(Attack,dynamic_cast<ASEG*>(sly3::PloFindOwned3(source,oid)))) break;
+            }
+            if (!clips[Attack].tracks.empty()) break;
+        }
         return !clips[Idle].tracks.empty() && !clips[Walk].tracks.empty() && !clips[Run].tracks.empty();
     }
 };
@@ -170,7 +191,7 @@ struct Session {
     int key = -1;
     Model* model = nullptr;
     bool inScene = false, drawing = false;
-    Motion motion = Original;
+    Motion motion = MotionCount;
     float began = 0;
 } session;
 
@@ -219,7 +240,7 @@ std::vector<debugcast::Entry> list(SW* world)
             (donor || state == PCKWS_None || state == PCKWS_Loading);
         rows.push_back({k, roles[k].name, active ? (session.model ? "Current" : "Loading") :
             !available ? "Unavailable" : donor ? "Ready" : state == PCKWS_Loading ? "Loading" : "Load",
-            "Keeps your moves. Special actions use the original model.", donor, available && !active});
+            "Keep your current abilities", donor, available && !active});
     }
     return rows;
 }
@@ -265,12 +286,12 @@ std::string step(SW* world, bool enabled)
 
 namespace
 {
-Motion movement(ACTOR& actor)
+Motion movement(ACTOR& actor, float phase)
 {
-    if (actor.nSubDF4 >= 0 || actor.dmg.fDeathSent || actor.n4C8 >= 0 ||
-        actor.ploPair3 || actor.psoPair3 || NBinocMode3(actor.palo) >= 0) return Original;
+    if (actor.nSubDF4 >= 0 || actor.dmg.fDeathSent) return Hit;
+    if (phase >= 0.f) return Attack;
     if (actor.jump.state >= 0)
-        return actor.jump.state <= 1 ? Jump : actor.jump.state <= 3 ? Fall : Original;
+        return actor.jump.state <= 1 ? Jump : Fall;
     if (auto* s = dynamic_cast<SLY*>(&actor)) {
         if (s->jts == jts::Stand) return Idle;
         if (s->jts == jts::Walk || s->jts == jts::Sneak) return Walk;
@@ -285,7 +306,7 @@ Motion movement(ACTOR& actor)
         return Motion(m->state);
     if (auto* g = dynamic_cast<sly3::GURU*>(&actor); g && g->state >= 0 && g->state <= 2 &&
         !g->ploRide && g->stateFw < 0) return Motion(g->state);
-    return Original;
+    return Idle;
 }
 
 void append(SW* world, std::vector<ALO*>& out)
@@ -298,8 +319,92 @@ void append(SW* world, std::vector<ALO*>& out)
     session.inScene = true;
 }
 
+// The donors have no pipe clips. Transfer the player's grip to the detached
+// rig, rotating only linked arm bones. Wrist tags differ between characters.
+XF* joint(ALO* root, int tag)
+{
+    for (const auto& r : root->axf)
+        if (r->kind == 6 && r->tag == tag) return r.get();
+    return nullptr;
+}
+
+bool linked(const XF* child, const XF* parent)
+{
+    for (int i = 0; child && i < 6; ++i, child = child->pxfRef)
+        if (child == parent) return true;
+    return false;
+}
+
+void turnJoint(XF* bone, XF* end, glm::vec3 target)
+{
+    // Work in the parent frame so joint offsets and bone lengths are preserved.
+    const glm::mat3 parent(bone->pxfRef->matWorld);
+    if (!(std::abs(glm::determinant(parent)) > 1e-6f)) return;
+    const auto inv = glm::inverse(parent);
+    const glm::vec3 origin(bone->matWorld[3]);
+    auto from = inv * (glm::vec3(end->matWorld[3]) - origin);
+    auto to = inv * (target - origin);
+    if (!(glm::length(from) > .01f && glm::length(to) > .01f)) return;
+    const auto rot = glm::mat4_cast(glm::quat(glm::normalize(from),glm::normalize(to)));
+    const auto offset = bone->mat[3];
+    bone->mat = rot * bone->mat;
+    bone->mat[3] = offset;
+}
+
+void gripPipe(ACTOR& host, ALO* root)
+{
+    struct Arm { XF *shoulder, *elbow, *wrist, *hand; glm::vec3 target; };
+    Arm arms[2]{};
+    UpdateXfWorlds(root);
+    const glm::vec3 grip = PosJtConvert(host.palo,nullptr,host.climb.posHand);
+    const glm::vec3 up(0,0,1);
+    auto pos = [](const XF* r) { return glm::vec3(r->matWorld[3]); };
+    for (int i=0; i<2; ++i) {
+        auto& arm = arms[i];
+        arm.shoulder = joint(root,52+i);
+        arm.elbow = joint(root,54+i);
+        arm.wrist = joint(root,root->Cid() == sly3::CID_PENELOPE ? 37-i : 6962-i);
+        arm.hand = joint(host.palo,37-i);
+        if (!arm.shoulder || !arm.elbow || !arm.wrist || !arm.hand) return;
+    }
+    // Align broad shoulders behind the pipe. Follow the real hand heights
+    // as the climbing animation alternates, even when climbing downwards.
+    auto& frame = root->axf.front()->mat;
+    const auto mid = .5f * (pos(arms[0].shoulder)+pos(arms[1].shoulder));
+    const float span = glm::distance(pos(arms[0].shoulder),pos(arms[1].shoulder));
+    if (!(span > 1.f && span < 300.f)) return;
+    // Keep the King's face clear of his much wider hands.
+    const bool king = root->Cid() == sly3::CID_PANDA_KING;
+    const float setback = std::max(32.f,(king ? .58f : .51f)*span);
+    frame[3] += glm::vec4(grip - mid - glm::vec3(frame[0])*setback + up*(king ? 22.f : -8.f),0.f);
+    UpdateXfWorlds(root);
+    for (int i=0; i<2; ++i) {
+        auto& arm = arms[i];
+        // Some rigs animate a hand independently of its elbow.
+        if (!linked(arm.elbow,arm.shoulder) || !linked(arm.wrist,arm.elbow)) continue;
+        const auto side = glm::vec3(frame[1]) * (i ? -1.f : 1.f);
+        const float reach = std::clamp(pos(arm.hand).z-grip.z,-38.f,38.f);
+        arm.target = grip + side * (.14f*span) + up*reach;
+        const auto start = pos(arm.shoulder);
+        const float a = glm::distance(start,pos(arm.elbow));
+        const float b = glm::distance(pos(arm.wrist),pos(arm.elbow));
+        const float d = glm::distance(start,arm.target);
+        if (!(d > .01f)) continue;
+        const auto axis = (arm.target-start)/d;
+        const auto out = side - up;
+        const auto bend = out - axis*glm::dot(out,axis);
+        if (!(glm::length(bend) > .01f)) continue;
+        const float x = std::clamp((a*a-b*b+d*d)/(2*d),-a,a);
+        const auto elbow = start + x*axis + std::sqrt(std::max(0.f,a*a-x*x))*glm::normalize(bend);
+        turnJoint(arm.shoulder,arm.elbow,elbow);
+        UpdateXfWorlds(root);
+        turnJoint(arm.elbow,arm.wrist,arm.target);
+    }
+}
+
 // Game thread only, before any pass helper reads the pose. Use the same
-// foot pivot and heading as the native player. Unsupported moves stay native.
+// foot pivot and heading as the native player. A missing clip can change
+// the pose, never the identity of the visible player.
 void pose(const SW* world)
 {
     session.drawing = false;
@@ -307,17 +412,21 @@ void pose(const SW* world)
         !FAloDrawn(world,session.host) || SDebugCharScale() != 1.f) return;
     auto* a = dynamic_cast<ACTOR*>(PstepFromLo(session.host));
     if (!a || a->palo != session.host) return;
-    const Motion next = movement(*a);
+    auto& model = *session.model;
+    const float phase = sly3::Combo3ClipPhase(a);
+    Motion next = movement(*a, phase);
+    if (next == Fall && model.clips[Fall].tracks.empty()) next = Jump;
+    if (model.clips[next].tracks.empty()) next = Idle;
     if (next != session.motion) {
         session.motion = next;
         session.began = g_clock.t;
     }
-    if (next == Original) return;
-    auto& model = *session.model;
     const auto& clip = model.clips[next];
-    if (clip.tracks.empty()) return;
     const float elapsed = std::max(0.f,g_clock.t-session.began);
-    const float time = next == Jump || next == Fall ? std::min(elapsed,clip.duration)
+    // Sample the active attack clock so chaining, cancellation and time
+    // scaling remain synchronized with the original hit detection.
+    const float time = next == Attack ? phase * clip.duration :
+        next == Jump || next == Fall || next == Hit ? std::min(elapsed,clip.duration)
                                                     : std::fmod(elapsed,clip.duration);
     for (const auto& piece : model.tree)
         for (auto& r : piece.node->axf) r->mat = r->matLoad;
@@ -333,6 +442,8 @@ void pose(const SW* world)
     frame[1] = glm::vec4(-s,c,0.f,0.f);
     frame[3] = feet;
     model.tree.front().node->axf.front()->mat = frame;
+    if (a->nSubF54 >= 0 && a->pcrvF50 && a->ploF5C && dynamic_cast<SLY*>(a))
+        gripPipe(*a,model.tree.front().node.get());
     for (const auto& piece : model.tree) {
         ALO* p = piece.node.get();
         p->gFade = a->palo->gFade * a->g10D4;

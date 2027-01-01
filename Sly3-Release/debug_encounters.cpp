@@ -10,6 +10,7 @@
 #include "activate.h"
 #include "ai.h"
 #include "aijobs.h"
+#include "aipursuit.h"
 #include "airide3.h"
 #include "alo.h"
 #include "brx.h"
@@ -26,6 +27,7 @@
 #include "pickup.h"
 #include "po.h"
 #include "pocket.h"
+#include "sm.h"
 #include "so.h"
 #include "step.h"
 #include "sw.h"
@@ -177,10 +179,35 @@ void isolate(LO* part)
     // StartLoadedLo honour their removal until an animation shows them.
     // Keep the existing ammunition and root activation rules.
     if (!part->paloParent || !FLoGuard(PloRoot(part))) part->fRemoveAtStart = false;
+    // Keep these local aliases for knockout animation events 7 and 8.
+    if (part->paloParent && FLoGuard(part->paloParent) && guard_models::dazeEffect(part)) return;
     if (part->oidInstance != -1) {
         const auto old = part->oidInstance;
         part->oidInstance = -1;
         NoteOidInstanceChanged(g_psw, part, old);
+    }
+}
+
+// Mission scripts normally register a boss's attacks. The debug copy runs
+// without those scripts, so JOBPURSUE can chase forever with an empty list.
+// Keep explicit loadouts (Muggshot, flashback Panda King) and only recover
+// enabled actions on this copy. PactionSelect still owns range and cooldown.
+void bindBossActions(GUARD* guard)
+{
+    if (!guard->aploEDC.empty()) return;
+    ALO* actor = guard->palo;
+    for (LO* child : actor->aploChild) {
+        if (child->Cid() != S3CID(0x78) || child->paloParent != actor || !child->ploCloneOf) continue;
+        const auto* action = PactionOf(child, guard);
+        if (!action || !action->fA8) continue;
+        const auto& kind = action->kinde;
+        const LO* clip = kind.k == 2 && kind.pk2 ? kind.pk2->paseg : kind.plo;
+        // A numeric OID can also resolve to another actor on the current map.
+        if (!clip || kind.k < 0 || !FLoInParentChain(clip, actor)) continue;
+        if (guard->aploEDC.empty()) guard->aoidEB8.clear();
+        guard->aoidEB8.push_back(child->oid);
+        guard->aploEDC.push_back(child);
+        if (guard->aploEDC.size() == 8) break; // FnAddGuardAction's limit
     }
 }
 
@@ -542,6 +569,7 @@ bool spawn(SW* world, int key, LO** outActor)
     SetStepPos(step, point - glm::vec3(step->vecBase) + glm::vec3(0, 0, 5));
     SetAloVelocityTo(guard->palo, glm::vec3(0));
     SetAloAngVelocityTo(guard->palo, glm::vec3(0));
+    guard_models::resetDebugDaze(world, guard->palo);
     SetLoSt(world, actor, 1);
     AddLo(world, actor);
     CheckLoRootNow(world, actor);
@@ -552,6 +580,7 @@ bool spawn(SW* world, int key, LO** outActor)
     guard->pcmdlistPatrol = nullptr;
     guard->n1000 = 1;
     ClearGuardRegions(actor);
+    if (catalog[key].boss) bindBossActions(guard);
     ResetGuard(actor, nullptr);
     if (!PjobFind(guard, 0x9C) || guard->n33C <= 0 || !guard->palo->pglobset ||
         (std::string_view(catalog[key].group).find("_swarmer") != std::string_view::npos &&

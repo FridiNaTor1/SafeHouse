@@ -40,6 +40,7 @@ struct JOBRIDE3 : AIJOB
     int st = -1;                  // +0x30 the state (0x1F6148)
     float tSt = 0;                // +0x34
     LO* ploRider = nullptr;       // +0x38 the rider (a PO: its +0x130 the player index)
+    bool directControl = false;   // Debug patrol copy, controlled without a rider
     uint32_t u164 = 0;            // +0x3C the guard's +0x164 at the start
     // (native) the feet / heading the update wants after the move's steering (SteerRide3)
     bool fSteer = false;

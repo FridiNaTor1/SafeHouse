@@ -140,6 +140,17 @@ class Roster(unittest.TestCase):
                          r"if \(!debugEnabled && canHandOff\(world, current\)\) "
                          r"sly3::GuruJumpOff3\(s.guest\);\s+return \{\};")
 
+    def test_direct_guard_control(self):
+        guard = (SRC / "debug_guardplay.inc").read_text(encoding="utf-8")
+        # A patrol must be playable even if the Guru's donor is unavailable.
+        self.assertNotIn("CID_GURU", guard)
+        self.assertNotIn("ArriveRideLink3", guard)
+        self.assertNotIn("debugcast::select(", guard)
+        self.assertIn("FDebugHandoff3(world,body)", guard)
+        self.assertIn("FDebugHandoff3(world,r.previous)", guard)
+        self.assertIn("FGuardFloor(guard)", guard)
+        self.assertIn("ParkDebugGuardPad3(r.body)", guard)
+
     def test_firework_path(self):
         self.assertIn("CID_PANDA_KING && !sly3::debugprops::pandaRocket(record)", self.cast)
         self.assertIn("world == landWorld || world == alternateLand", self.ride)
@@ -215,6 +226,48 @@ class Roster(unittest.TestCase):
                 primary = header(main, group)
                 self.assertEqual(primary[1], int(oid))
                 self.assertEqual(header(alternate, group), primary)
+        # Appearance borrows only animation tracks. Both donor worlds must
+        # supply a local strike, even when the host never uses that weapon.
+        for world in (primary_world, land):
+            for name, definition, animation in (("panda_king", 35173, 35368),
+                                                 ("penelope", 35019, 35132),
+                                                 ("shaman", 34973, 34995)):
+                with self.subTest(appearance=name, world=world):
+                    data = objects(world, name).read_bytes()
+                    action = clip(data, 0x94, definition)
+                    self.assertIn(struct.pack("<hi", 1673, animation), action)
+                    self.assertTrue(clip(data, 0x82, animation))
+                    # Parse the actor's transform table, not a byte search
+                    # that might pick up a child skeleton or an animation.
+                    offset = 17
+                    rotations = {}
+                    for index in range(struct.unpack_from("<h", data, 15)[0]):
+                        parent, kind, tag, flags = struct.unpack_from("<hhiB", data, offset)
+                        self.assertIn(parent, range(-1, index))
+                        if kind == 6:
+                            rotations[tag] = index
+                        offset += 9 + (2 if kind in (8, 14) else 48)
+                        offset += sum(size for bit, size in enumerate((4, 8, 1, 51, 9, 12))
+                                      if flags & (1 << bit))
+                    wrists = (37, 36) if name == "penelope" else (6962, 6961)
+                    for tag in (52, 53, 54, 55, *wrists):
+                        self.assertIn(tag, rotations)
+        # 7913 normally uses a bound script to hide its three particle streams.
+        # Debug copies discard scripts but need the native show/hide events.
+        self.assertEqual(header(primary_world, "pe_npc_whack_trail"), (0x2d, 7913))
+        for world, name in [(primary_world, "carmelita"), (fox, "carmelita"),
+                            (23, "npc_prince"), (3, "ecto_swarmer")]:
+            with self.subTest(daze=name, world=world):
+                data = objects(world, name).read_bytes()
+                for oid, size, binds, show, hide in [(7913, 78, 1, 10, 50),
+                                                    (8777, 80, 1, 20, 95),
+                                                    (8792, 66, 0, 20, 95)]:
+                    proxy = struct.pack("<hihiib", 8, oid, -1, size, oid, -1)
+                    offset = data.index(proxy)
+                    self.assertEqual(data[offset + len(proxy) + 2 + 48 + 4], binds)
+                    if name == "npc_prince":
+                        self.assertIn(struct.pack("<Bhi", 7, show, oid), data)
+                        self.assertIn(struct.pack("<Bhi", 8, hide, oid), data)
         for world in (primary_world, land):
             with self.subTest(world=world):
                 guru = objects(world, "shaman").read_bytes()
