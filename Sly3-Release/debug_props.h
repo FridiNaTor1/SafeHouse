@@ -3,6 +3,7 @@
 // A small allowlist from the player's own regional worlds. Do not execute a
 // donor job, take an existing mission actor or persist a temporary pad owner.
 #include "debug_ride.h"
+#include "debug_world_props.h"
 #include "activate.h"
 #include "actor.h"
 #include "breakable.h"
@@ -19,6 +20,7 @@
 #include "step.h"
 #include "worldaccess.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <vector>
@@ -53,9 +55,33 @@ inline constexpr Model models[] = {
     {"Rock",          23,  26376, 0x6f, 40},
     {"Vase",          23,  73984, 0x6f, 40},
     {"Lantern",       23,  84109, CID_ALO, 70},
-    {"Banner",        23,  77637, CID_ALO, 70},
+    {"Banner pole",   23,  77634, CID_ALO, 180},
     {"Cart",          23,  69350, CID_ALO, 140},
-    {"Fishing boat",  23,  87858, CID_ALO, 220}
+    {"Fishing boat",  23,  87858, CID_ALO, 220},
+    {"Barrel",        15,  19264, 0x6f, 105},
+    {"Bench",         15, 110278, 0x6f, 165},
+    {"Cafe table",    15, 110229, 0x6f, 145},
+    {"Chair",         15,  59021, 0x6f, 85},
+    {"Potted plant",  15, 103063, 0x6f, 85},
+    {"Firewood",      15, 110253, 0x6f, 85},
+    {"Sofa",          15, 104878, 0x6f, 200},
+    {"Scarecrow",     15,  95023, 0x6f, 160},
+    {"Headstone",     23,  78188, 0x6f, 115},
+    {"Wooden fence",  23,  78208, 0x6f, 300},
+    {"Dragon statue", 23,  73864, CID_ALO, 350},
+    {"Sandwich board", 3, 155689, 0x6f, 90},
+    {"Market cart",    3, 156150, 0x6f, 250},
+    {"Chimney pipe",   3, 155249, 0x6f, 160},
+    {"Planter",        3, 137526, 0x6f, 160},
+    {"Antenna",        3,   5322, 0x6f, 120},
+    {"Bottle",         8, 121980, 0x6f, 35},
+    {"Metal fence",    8, 124591, 0x6f, 300},
+    {"Fence post",    35,  30536, 0x6f, 35},
+    {"Pot",           31,  59187, 0x6f, 80},
+    {"Stool",         31,  44616, 0x6f, 60},
+    {"Tent",          31,  43885, 0x6f, 330},
+    {"Warning sign",  31,  45499, 0x6f, 70},
+    {"Keg rack",      31,  60697, 0x6f, 195}
 };
 inline constexpr int total = int(sizeof(models) / sizeof(models[0]));
 struct State {
@@ -76,6 +102,8 @@ inline bool sync(SW* world)
     if (state.serial != world->serial) {
         state = {};
         state.serial = world->serial;
+        scenery::state = {};
+        scenery::state.serial = world->serial;
         ride = {};
     }
     return true;
@@ -275,15 +303,118 @@ inline bool leave(SW* world)
     return true;
 }
 
-// Only debug-created copies can be moved. Mission objects, riders and
-// picked-up props remain under the control of their owning scripts.
+// Only copies owned by the menu can use the live transform setters. Existing
+// scenery must go through beginEdit and the render-only placement path.
 inline bool editable(SW* world, ALO* p)
 {
     if (!detail::sync(world) || !p) return false;
+    if (scenery::state.editing == p)
+        return p->nAdd == scenery::state.start.generation && scenery::safe(p);
     for (int i = detail::FirstProp; i < detail::total; ++i)
         for (auto* copy : detail::state.copies[i])
             if (copy == p) return p->fInWorld && !p->fRemoved && !p->paloParent && PxfPos(p) && PxfRot(p) && PxfObj(p);
     return false;
+}
+
+inline int changedCount(SW* world)
+{
+    return detail::sync(world) ? int(scenery::state.saved.size()) : 0;
+}
+
+inline int restoreWorld(SW* world)
+{
+    if (!detail::sync(world)) return 0;
+    const int count = changedCount(world);
+    scenery::state = {};
+    scenery::state.serial = world->serial;
+    return count;
+}
+
+inline const std::vector<Nearby>& nearby(SW* world)
+{
+    static const std::vector<Nearby> empty;
+    if (!detail::sync(world) || !detail::available() || driving(world) || pending(world)) return empty;
+    auto& s = scenery::state;
+    // The menu redraws more than once per paused step. Only walk named
+    // decoration groups once, and never search the active world's object pool.
+    if (s.cached) return s.rows;
+    LO* player = PloPoCurrent(world);
+    if (!player || !player->fInWorld) return empty;
+    const auto origin = PosLoWorld(player);
+    s.rows.clear();
+    for (const auto& group : world->awe) {
+        const char* name = scenery::label(group);
+        if (!name) continue;
+        for (auto* object : group.aplo) {
+            if (!object || object->Cid() != CID_ALO) continue;
+            auto* p = static_cast<ALO*>(object);
+            if (!scenery::safe(p) || !FAloDrawn(world,p)) continue;
+            const auto it = s.saved.find(p);
+            const bool changed = it != s.saved.end() && it->second.generation == p->nAdd;
+            const auto pos = changed ? it->second.center : scenery::pivot(p);
+            const float distance = glm::distance(origin,pos);
+            if (distance <= 5000.f)
+                s.rows.push_back({p,p->oid,int(std::round(distance)),changed,name,p->nAdd});
+        }
+    }
+    std::stable_sort(s.rows.begin(),s.rows.end(),[](const Nearby& a, const Nearby& b) {
+        return a.distance < b.distance;
+    });
+    s.cached = true;
+    return s.rows;
+}
+
+inline bool beginEdit(SW* world, ALO* p)
+{
+    auto& s = scenery::state;
+    if (!detail::sync(world) || !p || s.editing) return false;
+    if (editable(world,p)) return true;
+    const auto& rows = nearby(world);
+    if (std::none_of(rows.begin(),rows.end(),[p](const Nearby& row) {
+            return row.prop == p && row.generation == p->nAdd;
+        }) ||
+        !scenery::safe(p) || !FAloDrawn(world,p)) return false;
+    s.editing = p;
+    const auto it = s.saved.find(p);
+    s.start = it != s.saved.end() && it->second.generation == p->nAdd
+        ? it->second : scenery::Pose{p->nAdd,scenery::pivot(p)};
+    s.draft = s.start;
+    return true;
+}
+
+inline glm::vec3 editOrigin(ALO* p)
+{
+    return scenery::state.editing == p ? scenery::state.start.center : PosAloCenter(p);
+}
+
+inline bool moveEdit(ALO* p, const glm::vec3& center, float yaw)
+{
+    auto& s = scenery::state;
+    if (!p || p != s.editing) return false;
+    // The caller falls back to live setters only for a spawned copy.
+    if (!g_psw || g_psw->serial != s.serial || !editable(g_psw,p) ||
+        !std::isfinite(yaw) || !std::isfinite(glm::distance(center,s.start.center))) return true;
+    const float c = std::cos(yaw), sn = std::sin(yaw);
+    const glm::mat3 turn(c,sn,0,-sn,c,0,0,0,1);
+    glm::mat4 delta(turn);
+    delta[3] = glm::vec4(center - turn*s.start.center,1.f);
+    s.draft.center = center;
+    s.draft.delta = delta*s.start.delta;
+    return true;
+}
+
+inline bool endEdit(SW* world, ALO* p, bool commit)
+{
+    auto& s = scenery::state;
+    if (!p || p != s.editing) return false;
+    if (commit && editable(world,p) && s.start.delta != s.draft.delta) {
+        if (s.draft.delta == glm::mat4(1.f)) s.saved.erase(p);
+        else s.saved[p] = s.draft;
+    }
+    // Neither cancel nor restore needs to touch a live object.
+    s.editing = nullptr;
+    s.cached = false;
+    return true;
 }
 
 inline const char* clear(SW* world)
@@ -365,11 +496,18 @@ inline const char* step(SW* world, bool enabled)
 {
     using namespace detail;
     if (!sync(world)) return nullptr;
+    scenery::state.cached = false;
     if (!enabled) {
+        if (scenery::state.editing || !scenery::state.saved.empty()) restoreWorld(world);
         if (pending(world) || driving(world)) leave(world);
         if (count(world)) clear(world);
         return nullptr;
     }
+    // The SW owns these objects until unload. A removal and subsequent
+    // re-addition assigns a new generation even if the pointer is reused.
+    std::erase_if(scenery::state.saved, [](const auto& row) {
+        return row.first->nAdd != row.second.generation || !scenery::safe(row.first);
+    });
     if (ride.vehicle && (PloPoCurrent(world) != ride.vehicle || !ride.vehicle->fInWorld ||
         (NSoHealthMax3(ride.vehicle) > 0 && NSoHealth3(ride.vehicle) <= 0)))
         return leave(world) ? "Removed" : nullptr;

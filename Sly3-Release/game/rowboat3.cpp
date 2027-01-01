@@ -460,18 +460,26 @@ void CopyPassenger(SW* source, Passenger& actor, int cid, int oid)
         {
             actor.parts.push_back(model);
             const bool oar = rowing && (part->oid == 1913 || part->oid == 1914);
-            if (oar) oars |= part->oid == 1913 ? 1u : 2u;
+            if (oar && model->pglobset) oars |= part->oid == 1913 ? 1u : 2u;
             if (model->pglobset && (model == actor.model || oar || (!part->fRemoveAtStart && !part->fRemoved)))
                 s_crew.drawn.insert(model);
         }
     }
-    if (rowing) s_crew.oars = oars == 3 && actor.clips[0];
-    RequestPcSceneRebuild();
+    if (rowing) {
+        // Only exchange the hull's oars for a complete, animated pair.
+        s_crew.oars = oars == 3 && actor.clips[0];
+        if (!s_crew.oars)
+            for (auto* part : actor.parts)
+                if (part->oid == 1913 || part->oid == 1914) s_crew.drawn.erase(part);
+    }
 }
 
 void PlacePassenger(Passenger& actor, glm::mat4 seat, int mode, float elapsed)
 {
     if (!actor.model || !PxfObj(actor.model)) return;
+    // The previous frame applied a render-only seat matrix. Reconstruct
+    // from local space first, including unanimated attachments and oars.
+    for (auto* part : actor.parts) UpdateAloXfWorlds(part);
     if (mode < 0 || mode >= 9 || !actor.clips[mode]) mode = 0;
     ASEG* clip = actor.clips[mode];
     if (clip)
@@ -1175,6 +1183,8 @@ void sly3::debugprops::beginRowing(LO* plo)
         }
         ride.crew = &s_crew.drawn;
         UpdateRowCrew(*b);
+        // A scene rebuild while disembarked may have culled both passengers.
+        RequestPcSceneRebuild();
     }
 }
 

@@ -5,6 +5,7 @@
 #include "game/sly3.h"
 #include "debugphys.h"
 #include "debug_ride.h"
+#include "debug_world_props.h"
 #include "simdmat.h"
 #include "passhelpers.h"
 #include "drawdist.h"
@@ -42,6 +43,10 @@
 #include <cstring>
 #include <string>
 #include <unordered_set>
+
+#define SLY3_DEBUG_SWAP_IMPLEMENTATION
+#include "debug_swap.h"
+#undef SLY3_DEBUG_SWAP_IMPLEMENTATION
 
 bool (*g_pfnPlaceDelta3)(const ALO* palo, glm::mat4* pdmat) = nullptr;
 
@@ -164,7 +169,8 @@ PLACEDELTA PlaceGlobsetPrepare(ALO* palo, SCENEGLOBSET& sgs)
     sgs.sDrawScale = 1.0f;
     const bool fCharScale = FDebugCharScaleDelta(palo, &delta.dmat, &sgs.sDrawScale);   // (the debug menu's scale: debugphys.h)
     delta.f = fCharScale || FBootyDrawDelta(palo, &delta.dmat) || FFalloffScaleDelta3(palo, &delta.dmat) ||
-              (g_pfnPlaceDelta3 && g_pfnPlaceDelta3(palo, &delta.dmat));
+              (g_pfnPlaceDelta3 && g_pfnPlaceDelta3(palo, &delta.dmat)) ||
+              sly3::debugprops::scenery::drawDelta(palo, &delta.dmat);
     return delta;
 }
 
@@ -347,6 +353,7 @@ constexpr uint32_t CGLOB_PLACE = 64;
 // The parallel 1x prepass must honour the same override as placement and drawing.
 int CharacterDrawOverride(const ALO* actor)
 {
+    if (const int swap = debugswap::visibility(actor); swap >= 0) return swap;
     if (sly3::debugprops::drawsCrew(actor)) return 1;
     const int driver = sly3::NModVehicleDriverDrawOverride(actor);
     return driver >= 0 ? driver : NPcCharDrawOverride(actor);
@@ -374,6 +381,7 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
     // posed, the records restored after the placement; drawdist.h)
     struct POSES { bool f; ~POSES() { if (f) EndDrawDistancePoses(); } } poses{pswDrawn != nullptr};
     if (pswDrawn) BeginDrawDistancePoses(pswDrawn, apalo);
+    debugswap::pose(pswDrawn);
     const size_t c = std::min(scene.aglobset.size(), apalo.size());
     // which entries are placed and their preparation, in order (the vehicles' wheels posed before any placement reads
     // them); then their runs of groups and own parts on the pass helpers; then their ends, in order
@@ -548,6 +556,7 @@ int CBuildSceneFromSw(SW* psw, SCENE& scene, std::vector<ALO*>* papalo, const st
     int c = 0;
     std::vector<ALO*> apaloPc;   // (PC addition, debug menu only: a guest character's objects last, pccharacter.h)
     AppendPcCharSceneAlos(apaloPc);
+    debugswap::append(psw,apaloPc);
     const std::vector<LO*> aploPc(apaloPc.begin(), apaloPc.end());
     const bool sandbox = sly3::FModTestWorld(psw);
     for (int cid = kCidAloFirst3; cid <= kCidAloEnd3; ++cid)

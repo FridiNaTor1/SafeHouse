@@ -8,6 +8,22 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "Sly3-Release"
 
+# Independent group names catch an otherwise valid object ID paired with the wrong label.
+PROP_GROUPS = {
+    "Wooden crate": "crate_small", "Tool chest": "h_tool_chest", "Mug": "h_mug",
+    "Street lamp": "h_lamp_post", "Rock": "throw_rock", "Vase": "c_fb_vase",
+    "Lantern": "c_lamp_post", "Banner pole": "c_climb_banner_pole",
+    "Cart": "c_powder_keg_cart", "Fishing boat": "c_boat",
+    "Barrel": "barrel", "Bench": "h_bench", "Cafe table": "table_cafe", "Chair": "chair",
+    "Potted plant": "h_potted_plant", "Firewood": "h_wood_bundle", "Sofa": "h_couch",
+    "Scarecrow": "h_scarecrow", "Headstone": "c_grave_headstone", "Wooden fence": "c_fence_wood",
+    "Dragon statue": "c_statue_dragon", "Sandwich board": "v_sign_sandwichboard",
+    "Market cart": "v_cart_vending", "Chimney pipe": "v_chimney_pipe", "Planter": "v_potted_plant",
+    "Antenna": "antenna", "Bottle": "o_bottle", "Metal fence": "o_fence_metal",
+    "Fence post": "m_fence_post", "Pot": "p_pot", "Stool": "p_stool", "Tent": "p_pup_tent",
+    "Warning sign": "p_sign_danger", "Keg rack": "p_keg_rack",
+}
+
 
 class Roster(unittest.TestCase):
     def setUp(self):
@@ -18,6 +34,42 @@ class Roster(unittest.TestCase):
                                   self.encounters)
         self.roles = re.findall(r',\s*(\d+),\s*"[^"]+",\s*"FK\$X(\w+)"',
                                 (SRC / "debug_cast.h").read_text(encoding="utf-8"))
+        models = (SRC / "debug_props.h").read_text(encoding="utf-8").split("Model models[] = {", 1)[1]
+        rows = re.findall(r'\{"([^"]+)",\s*([^}]+)\}', models.split("};", 1)[0])
+        self.props = [(name, *[field.strip() for field in fields.split(",")])
+                      for name, fields in rows[4:]]  # FirstProp follows the four vehicles.
+
+    def test_props(self):
+        self.assertCountEqual([row[0] for row in self.props], PROP_GROUPS.keys())
+        self.assertEqual(len({(r[1], r[2]) for r in self.props}), len(self.props))
+        for name, world, oid, cid, radius in self.props:
+            with self.subTest(prop=name):
+                self.assertIn(cid, ("CID_ALO", "0x6f"))
+                self.assertGreater(float(radius), 0)
+
+    def check_prop(self, data, cid, oid):
+        count, mode, actual_cid, actual_oid, _, size = struct.unpack_from("<hBhihi", data)
+        self.assertEqual((count, mode, actual_cid, actual_oid), (1, 0, cid, oid))
+        self.assertLessEqual(15 + size, len(data))
+        body = memoryview(data)[15:15 + size]
+        # LoadAloXfsFromBrx. Only plain, local transforms with a 3x4 matrix and no jobs.
+        n, = struct.unpack_from("<h", body)
+        self.assertGreaterEqual(n, 3)
+        xf = struct.Struct("<hhiB12f")
+        for index in range(n):
+            parent, kind, _, flags, *_ = xf.unpack_from(body, 2 + index * xf.size)
+            self.assertIn(parent, range(-1, index))
+            self.assertNotIn(kind, (8, 14))
+            self.assertEqual(flags, 0)
+        offset = 2 + n * xf.size
+        # No pairs, links or chains. Position, rotation and object must all resolve locally.
+        self.assertEqual(struct.unpack_from("<3B3h", body, offset), (0, 0, 0, 1, 2, 2))
+        # Skip uMeta and check LoadGlobsetFromBrx for a directly drawable, unfiltered model.
+        hidden, radius, anims, ids, globs, filters, conditions = struct.unpack_from(
+            "<B12xfBBhBB", body, offset + 13)
+        self.assertEqual((hidden, anims, ids, filters, conditions), (0, 0, 0, 0, 0))
+        self.assertGreater(radius, 0)
+        self.assertGreater(globs, 0)
 
     def test_roster(self):
         self.assertEqual(len(self.roles), 8)
@@ -27,11 +79,16 @@ class Roster(unittest.TestCase):
                          set(range(62,68)))
 
     def test_temporary_rider(self):
+        riding = self.cast.split("bool riding(", 1)[1].split("bool canSwitch(", 1)[0]
+        self.assertIn("CID_GURU", riding)
+        self.assertIn("PloLinkRider3(PloRideLink3(PguardFromLo(current))) == s.guest", riding)
+        self.assertIn("return guru && guru->ploRide;", riding)
         step = self.cast.split("std::string step(", 1)[1]
-        takeover = step.split("s.guest && s.guest != current", 1)[1].split("RemoveLo(", 1)[0]
-        self.assertIn("CID_GURU", takeover)
-        self.assertIn("PloLinkRider3(PloRideLink3(PguardFromLo(current))) == s.guest", takeover)
-        self.assertRegex(takeover, r"if \(!debugEnabled\) sly3::GuruJumpOff3\(s.guest\);\s+return \{\};")
+        # A guard temporarily owning the pad is not a mission taking control.
+        before_takeover = step.split("s.guest && s.guest != current", 1)[0]
+        self.assertRegex(before_takeover, r"if \(riding\(s, current\)\)\s*\{\s*"
+                         r"if \(!debugEnabled && canHandOff\(world, current\)\) "
+                         r"sly3::GuruJumpOff3\(s.guest\);\s+return \{\};")
 
     def test_firework_path(self):
         self.assertIn("CID_PANDA_KING && !sly3::debugprops::pandaRocket(record)", self.cast)
@@ -59,12 +116,25 @@ class Roster(unittest.TestCase):
         land = int(re.search(r'alternateLand = (\d+)', self.ride)[1])
         self.assertEqual((levels[primary_world], levels[land]), ("c_ext", "c_intro"))
 
-        def objects(world, name):
+        def objects(world, name, prop=False):
             level = levels[world]
             folder = base / level
             groups = json.loads((folder / (level + ".world.json")).read_bytes())["groups"]
             match, = [g for g in groups if g["name"] == "FK$X" + name]
+            if prop:
+                self.assertFalse(match.get("level"))  # ReadWorldReduced excludes these groups.
             return folder / match["folder"] / "Objects.bin"
+
+        ids = (SRC / "regionids.cpp").read_text(encoding="utf-8")
+        table = ids.split("s_aoidEurope[] = {", 1)[1].split("};", 1)[0]
+        ranges = [(int(first), int(delta)) for first, delta in re.findall(r"\{(\d+),\s*(-?\d+)\}", table)]
+        for name, world, oid, cid, _ in self.props:
+            with self.subTest(prop=name):
+                data = objects(int(world), PROP_GROUPS[name], prop=True).read_bytes()
+                oid = int(oid)
+                if region == "pal":
+                    oid += next((d for start, d in reversed(ranges) if start <= oid), 0)
+                self.check_prop(data, 0x2f if cid == "CID_ALO" else int(cid, 16), oid)
 
         def header(world, name):
             with objects(world, name).open("rb") as stream:

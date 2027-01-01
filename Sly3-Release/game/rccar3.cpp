@@ -154,11 +154,11 @@ void Shoot(VEHICLE& v)
     VEHICLERC3& rc = v.rc;
     if (sly3::debugprops::owns(v.owner))
     {
-        const auto m = MatWorld(v.owner);
-        glm::vec3 target;
-        auto dir = glm::vec3(m[0]);
-        if (FFindTarget(v,&target)) dir = target - PosAloCenter(v.owner);
-        debug_encounters::fire(v.owner,debug_encounters::Weapon::Car,dir);
+        // The donor's target volume belongs to its race. Keep the shot
+        // local, with a straight-ahead fallback when there is no target.
+        constexpr auto gun = debug_encounters::Weapon::Car;
+        const auto forward = glm::vec3(MatWorld(v.owner)[0]);
+        debug_encounters::fire(v.owner, gun, debug_encounters::rideAim(v.owner, forward, gun));
     }
     else if (rc.resource && rc.launcher && !rc.muzzles.empty())
     {
@@ -1063,7 +1063,9 @@ bool FIsRcCar3(const LO* plo) { return plo && plo->pcls && FIsLoDerivedFrom(plo,
 
 void sly3::debugprops::beginDriving(LO* plo)
 {
-    if (owns(plo)) ResetRcCarSlot31(plo, nullptr);
+    if (!owns(plo)) return;
+    ResetRcCarSlot31(plo, nullptr);
+    if (auto* v = Pvehicle(plo)) v->rc.nextShot = g_clock.t;
 }
 
 bool FDrivingMissionRcCar3(const LO* plo)

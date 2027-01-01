@@ -1011,7 +1011,8 @@ void Shoot(PLANE3& p)   // 0x144E40
     if (!FCanFire(p)) return;
     if (sly3::debugprops::owns(p.palo))
     {
-        debug_encounters::fire(p.palo, debug_encounters::Weapon::Plane, FwdOf(p.palo));
+        constexpr auto gun = debug_encounters::Weapon::Plane;
+        debug_encounters::fire(p.palo, gun, debug_encounters::rideAim(p.palo, FwdOf(p.palo), gun));
         p.tShot = g_clock.t + 1.f / (p.rate > .1f ? p.rate : 10.f);
         return;
     }
@@ -1326,7 +1327,7 @@ void UpdatePlayer(PLANE3& p)
         }
         p.pitch = g;
     }
-    UpdateCeilingWarning(p);   // 0x146D08
+    if (!sly3::debugprops::owns(p.palo)) UpdateCeilingWarning(p);   // 0x146D08
     if (in.grf & 8)   // R1: the guns
     {
         const bool fAmmo = p.ammo > 0 || p.fInfinite;
@@ -1902,10 +1903,12 @@ void UpdatePlane(LO* plo)
     p.eul = cmm::DecomposeEulerMatrix(glm::mat3(MatObj(p.palo)));
     UpdatePlaneState(p);
     if (p.state != 5) UpdateContacts(p);
-    if (p.state != 5 && sly3::debugprops::owns(p.palo) && g_clock.dt > 0.f)
+    // During a roll the controller sets velocity directly. Normal flight
+    // clips the final velocity in PlaneForces, after engine acceleration.
+    if (p.state != 5 && p.man && !p.fBlend && sly3::debugprops::owns(p.palo) && g_clock.dt > 0.f)
     {
         const auto v = VelAloPos(p.palo);
-        const auto swept = debug_encounters::clipFlight(PosOf(p.palo), v, g_clock.dt);
+        const auto swept = debug_encounters::clipFlight(PosOf(p.palo), glm::vec3(MatObj(p.palo)[1]), v, g_clock.dt);
         if (glm::length(swept-v) > 1.f)
         {
             SetVelWorld(p,swept);
@@ -1996,7 +1999,19 @@ void PlaneForces(ALO* palo)
     const glm::vec3 t = matC * glm::vec3(p.spd, 0.0f, 0.0f);
     const glm::vec3 e = cmm::LimitVectorLength((t - w) / dt, p.accel);
     if (!FXfModeMoving(pos->mode)) SetXfMode(palo, pos, 2);
-    AccelAloPos(palo, VecConvertXfs(rot, nullptr, e));   // 0x244828
+    auto acceleration = VecConvertXfs(rot, nullptr, e);
+    if (sly3::debugprops::owns(palo))
+    {
+        const auto desired = VecConvertXfs(pos->pxfRef, nullptr, v) + acceleration * dt;
+        const auto swept = debug_encounters::clipFlight(PosOf(palo), glm::vec3(MatObj(palo)[1]), desired, dt);
+        acceleration += (swept - desired) / dt;
+        if (glm::length(swept - desired) > 1.f && g_clock.t - p.tHit > .25f)
+        {
+            TriggerJoyRumbleRumk(1, .2f);
+            p.tHit = g_clock.t;
+        }
+    }
+    AccelAloPos(palo, acceleration);   // 0x244828
 }
 NATIVEFN3(0x141870, PlaneForces);
 
@@ -2750,6 +2765,7 @@ void sly3::debugprops::beginFlight(LO* plo)
         p->mode = 0;
         p->fFadeHit = 0;
         p->fInfinite = true;
+        p->tShot = g_clock.t;
         p->ploFade = p->fadeHit = nullptr;
         ResetPlane(*p);
         SetVelWorld(*p, p->spd * FwdOf(p->palo));

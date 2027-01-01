@@ -665,6 +665,9 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
         }
         if (FTrophyPageOpen()) context = TouchContext::Page;   // (a finger beside the buttons is the page's)
 #ifdef __ANDROID__
+        // Placement keeps the debug menu's pause and input filter, but needs
+        // both touch sticks to move the prop and orbit the camera.
+        if (FDebugPlacementActive()) context = TouchContext::Gameplay;
         touchRecon = context == TouchContext::Gameplay && !fMenu && !sly2actions::profile.enabled &&
                      sly2actions::PlayerReconActive();
         if (touchRecon) context = TouchContext::Recon;

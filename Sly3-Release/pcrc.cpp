@@ -2,7 +2,10 @@
 // PC addition, not in the original game: the debug menu's playable RC chopper (pcrc.h). Nothing here runs unless the
 // debug menu (Debug keys) asks for it.
 #include "pcrc.h"
+#include "debug_encounters.h"
 #include "debug_ordnance.h"
+#include "aihit.h"
+#include "airide3.h"
 #include "game/sly3.h"
 #include "pcloader.h"
 #include "pccharacter.h"
@@ -70,6 +73,9 @@ struct RC
     uint32_t serial = 0;            // the world flown in
     ALO* pchopper = nullptr;
     ALO* hook = nullptr;
+    float cable = 0.f;
+    ALO* cargo = nullptr;
+    uint64_t cargoGeneration = 0;
     LO* ploPlayer = nullptr;        // the player that gave the pad
     glm::vec3 dvGravitySaved{0.0f};
     glm::vec3 v{0.0f};              // its velocity (kept here: the contacts' impulses are not fed back)
@@ -149,7 +155,7 @@ glm::vec3 VClipLevel(SW* psw, const glm::vec3& pos, glm::vec3 v, float dt)
         // room left before the clearance: the motion along -n limited to it, the rest slides
         const float sHit = lsg.t0 * glm::length(b - pos);
         const float vn = glm::dot(v, n);
-        const float vnAllowed = -std::max(0.0f, sHit - c_sRadius) / std::max(dt, 1e-4f);
+        const float vnAllowed = std::max(0.0f, sHit - c_sRadius) * glm::dot(dir, n) / std::max(dt, 1e-4f);
         if (vn < vnAllowed) v += n * (vnAllowed - vn);
     }
     // already closer than the clearance (below / above): out at up to 600 units / s
@@ -323,6 +329,11 @@ void Throw(SW* psw, bool fBomb)
         const glm::vec3 left = glm::length(glm::vec2(fwd)) > 1e-3f ? glm::normalize(glm::vec3(-fwd.y, fwd.x, 0.0f)) : glm::vec3(0, 1, 0);
         mat = glm::mat3(fwd, left, glm::cross(fwd, left));
     }
+    // Keep a low pass from dropping the payload underneath the floor.
+    const glm::vec3 origin = PosAloCenter(pc);
+    LSG wall{};
+    if (PsoeHitTestLineObjects(0, origin, pos, ApsoeLevel(psw), &wall))
+        pos = glm::mix(origin, pos, std::max(0.f, wall.t0 - .1f));
     if (void* pv = PvNativeVt(po, 26)) reinterpret_cast<void (*)(LO*, LO*)>(pv)(po, nullptr);
     if (po->fRemoved || !po->fInWorld) AddLo(psw, po);
     SetAloCnstrLin(po, 0);
@@ -335,7 +346,11 @@ void Throw(SW* psw, bool fBomb)
     SetAloVelocityTo(po, v);
     SetAloAngVelocityTo(po, glm::vec3(0.0f));
     SetProjectileLauncher(po, pc);
+    // This donor is a thrown rock. Detonate its private copy on the first
+    // solid contact, including the floor, even outside the original job.
+    if (fBomb) po->SetField3(0, 0x130, 0);
     ExpireProjectileIn(po, fBomb ? 6.0f : 2.0f);
+    CheckLoRootNow(psw, po);
     if (FPrint())
         std::printf("pc rc: %s %d from %.0f %.0f %.0f v %.0f %.0f %.0f\n", fBomb ? "bomb" : "shot", po->oid, pos.x, pos.y, pos.z, v.x, v.y, v.z);
 }
@@ -481,6 +496,102 @@ bool FBegin(SW* psw)
     return true;
 }
 
+// The job's grapple script is deliberately absent from a menu copy. Drive
+// the hook along its cable, using only live guards placed by this menu.
+JOBB0* HeldCargo()
+{
+    auto* a = s_rc.cargo;
+    if (!a || a->nAdd != s_rc.cargoGeneration || !a->fInWorld) return nullptr;
+    auto* guard = PguardFromLo(a);
+    auto* job = guard ? dynamic_cast<JOBB0*>(PjobFind(guard, 0xB0)) : nullptr;
+    return job && job->ploHolder == s_rc.pchopper && job->stHeld == 1 ? job : nullptr;
+}
+
+void StowHook(SW* world)
+{
+    if (auto* job = HeldCargo()) {
+        SetAloVelocityTo(s_rc.cargo, glm::vec3(s_rc.v.x, s_rc.v.y, -120.f));
+        job->SetState(2);
+    }
+    s_rc.cargo = nullptr;
+    s_rc.cable = 0.f;
+    if (s_rc.hook && s_rc.hook->fInWorld) RemoveLo(world, s_rc.hook);
+}
+
+void UpdateHook(SW* world, bool toggle, float dt)
+{
+    auto* hook = s_rc.hook;
+    if (!hook) return;
+    if (s_rc.cable > 0.f && (toggle || !hook->fInWorld || (s_rc.cargo && !HeldCargo()))) {
+        StowHook(world);
+        return;
+    }
+    const auto origin = PosAloCenter(s_rc.pchopper);
+    if (!s_rc.cable) {
+        if (!toggle) return;
+        if (auto reset = PfnVt<void(*)(LO*, LO*)>(hook, 26)) reset(hook, nullptr);
+        SetAloParent(hook, nullptr, nullptr, 3);
+        AddLo(world, hook);
+        SetLoVisible(world, hook, true);
+        SetAloContactsOff(hook, true);
+        SetAloCnstrLin(hook, 3);
+        SetAloCnstrAng(hook, 3);
+        SetAloVelocityTo(hook, glm::vec3(0));
+        SetAloAngVelocityTo(hook, glm::vec3(0));
+        SetProjectileLauncher(hook, s_rc.pchopper);
+        s_rc.cable = 75.f;
+    }
+    const auto down = glm::vec3(0, 0, -1);
+    const float length = s_rc.cargo ? std::max(120.f, s_rc.cable - 500.f * dt)
+                                    : std::min(850.f, s_rc.cable + 800.f * dt);
+    LSG hit{};
+    const auto& walls = ApsoeLevel(world);
+    const float clearance = PsoeHitTestLineObjects(0, origin, origin + down * length, walls, &hit)
+        ? std::max(0.f, length * hit.t0 - 12.f) : length;
+    s_rc.cable = std::max(1.f, clearance);
+    const auto tip = origin + down * s_rc.cable;
+    SetAloPos(hook, tip);
+    CheckLoRootNow(world, hook);
+    if (!hook->fInWorld) { StowHook(world); return; }
+    if (s_rc.cargo) {
+        auto* cargo = s_rc.cargo;
+        const auto center = PosAloCenter(cargo);
+        const auto target = tip + down * 75.f;
+        // Release on the near side of a wall. Never pull a guard through it.
+        if (clearance < 85.f || PsoeHitTestLineObjects(0, center, target, walls, &hit) ||
+            PsoeHitTestLineObjects(0, tip, target + down * 65.f, walls, &hit)) {
+            StowHook(world);
+            return;
+        }
+        if (auto* step = PstepFromLo(cargo)) SetStepPos(step, target);
+        else SetAloPos(cargo, target);
+        SetAloVelocityTo(cargo, s_rc.v);
+        return;
+    }
+    ALO* best = nullptr;
+    float reach = 95.f;
+    for (auto* guard : ApguardActive()) {
+        auto* body = guard ? guard->palo : nullptr;
+        if (!body || !debug_encounters::spawnedGuard(body) || body->paloParent || !FLoActive(body) ||
+            guard->f330 || guard->f32C || guard->n33C <= 0 || PloGuardRider3(guard) ||
+            FGuardState(guard, 0x16) || FGuardState(guard, 0x17)) continue;
+        const auto pos = PosAloCenter(body);
+        const float distance = glm::length(pos - tip);
+        if (distance < reach && !PsoeHitTestLineObjects(0, tip, pos, walls, &hit)) {
+            best = body;
+            reach = distance;
+        }
+    }
+    if (best) {
+        s_rc.cargo = best;
+        s_rc.cargoGeneration = best->nAdd;
+        ReactGuardHeld(best, s_rc.pchopper);
+        CarryGuardHeld(best);
+        if (!HeldCargo()) s_rc.cargo = nullptr;
+        else s_rc.cable = std::max(120.f, origin.z - PosAloCenter(best).z - 75.f);
+    }
+}
+
 // fWorldGone: its objects are freed (nothing touched); fGivePad: the pad back to the player (not when something else
 // took it: a cutscene, the safe house)
 void End(SW* psw, bool fWorldGone, bool fGivePad = true)
@@ -493,7 +604,7 @@ void End(SW* psw, bool fWorldGone, bool fGivePad = true)
             return; // the current cutscene owns the pad, retry after its transition
         if (ALO* pc = s_rc.pchopper)
         {
-            if (s_rc.hook && s_rc.hook->fInWorld) RemoveLo(psw,s_rc.hook);
+            StowHook(psw);
             if (SOST* ps = Psost(pc)) ps->dvGravity = s_rc.dvGravitySaved;
             SetAloVelocityTo(pc, glm::vec3(0.0f));
             if (!pc->fRemoved) RemoveLo(psw, pc);
@@ -501,6 +612,8 @@ void End(SW* psw, bool fWorldGone, bool fGivePad = true)
         CutCm(&g_cm);
     }
     s_rc.fActive = false;
+    s_rc.cargo = nullptr;
+    s_rc.cable = 0.f;
     s_rc.pchopper = nullptr;
     s_rc.ploPlayer = nullptr;
     if (FPrint()) std::printf("pc rc: back to the player\n");
@@ -579,25 +692,7 @@ void Step(SW* psw)
     s_rc.radPitch += (pitchGoal - s_rc.radPitch) * std::min(1.0f, dt * 4.0f);
     s_rc.radRoll += (rollGoal - s_rc.radRoll) * std::min(1.0f, dt * 4.0f);
     SetAloRotation(pc, MatHeading(s_rc.rad, s_rc.radPitch, s_rc.radRoll));
-    // Circle lowers the hook, a second press releases it. Use the same
-    // attachment and collision callbacks as the job's hook.
-    if (s_rc.hook && (j.grfbtnPressed & GrfbtnPs2FromLibpad(BTN_Circle))) {
-        ALO* hook = s_rc.hook;
-        if (hook->fInWorld) RemoveLo(psw,hook);
-        else {
-            if (auto* fn = PvNativeVt(hook,26)) reinterpret_cast<void(*)(LO*,LO*)>(fn)(hook,nullptr);
-            SetAloParent(hook,nullptr,nullptr,3);
-            AddLo(psw,hook);
-            SetLoVisible(psw,hook,true);
-            SetAloCnstrLin(hook,0);
-            SetAloCnstrAng(hook,0);
-            SetAloPos(hook,PosAloCenter(pc)-glm::vec3(0,0,85));
-            SetAloVelocityTo(hook,v-glm::vec3(0,0,800));
-            SetProjectileLauncher(hook,pc);
-            ExpireProjectileIn(hook,4.f);
-            CheckLoRootNow(psw,hook);
-        }
-    }
+    UpdateHook(psw, (j.grfbtnPressed & GrfbtnPs2FromLibpad(BTN_Circle)) != 0, dt);
     // Square: the gun (held: repeats); Cross: a bomb
     const float t = g_clock.t;
     if (held(BTN_Square) && t >= s_rc.tShotNext)
@@ -620,18 +715,46 @@ void Step(SW* psw)
 }
 }  // namespace
 
-glm::vec3 debug_encounters::clipFlight(glm::vec3 pos,glm::vec3 v,float dt)
+glm::vec3 debug_encounters::clipFlight(glm::vec3 pos, glm::vec3 wing, glm::vec3 v, float dt)
 {
     if (!g_psw || dt <= 0.f) return v;
-    // Sweep the fuselage and both wings, even on maps without dogfight bounds.
-    glm::vec3 side(-v.y,v.x,0.f);
-    if (glm::length(side) > .001f) side = glm::normalize(side) * 145.f;
+    // The wing axis follows the airframe, including a bank or a vertical dive.
+    const auto side = glm::length(wing) > .001f ? glm::normalize(wing) * 145.f : glm::vec3(0.f);
     v = VClipLevel(g_psw,pos,v,dt);
-    for (float sign : {-1.f,1.f}) {
-        auto clipped = VClipLevel(g_psw,pos+side*sign,v,dt);
-        if (glm::dot(clipped,v) < glm::dot(v,v)) v = clipped;
-    }
+    for (float sign : {-1.f,1.f}) v = VClipLevel(g_psw,pos+side*sign,v,dt);
     return v;
+}
+
+glm::vec3 debug_encounters::rideAim(ALO* owner, glm::vec3 forward, Weapon weapon)
+{
+    if (!g_psw || !owner || !(glm::length(forward) > .01f)) return forward;
+    forward = glm::normalize(forward);
+    const bool plane = weapon == Weapon::Plane;
+    const auto origin = PosAloCenter(owner) + glm::vec3(0, 0, plane ? 0.f : 15.f);
+    auto aim = forward;
+    float best = plane ? .998f : .966f;
+    for (auto* guard : ApguardActive()) {
+        auto* body = guard ? guard->palo : nullptr;
+        if (!body || !spawnedGuard(body) || body->paloParent || !FLoActive(body) ||
+            guard->n33C <= 0 || guard->f330 || PloGuardRider3(guard)) continue;
+        auto offset = PosAloCenter(body) - origin;
+        const auto range = glm::length(offset);
+        if (range < (plane ? 235.f : 65.f) || range > (plane ? 6000.f : 2400.f)) continue;
+        offset += VelAloPos(body) * (range / (plane ? 30000.f : 5000.f));
+        if (!(glm::length(offset) > .01f)) continue;
+        const auto dir = glm::normalize(offset);
+        const auto alignment = glm::dot(dir, forward);
+        LSG hit{};
+        if (alignment <= best || PsoeHitTestLineObjects(0, origin, origin + offset, ApsoeLevel(g_psw), &hit)) continue;
+        best = alignment;
+        aim = dir;
+    }
+    return aim;
+}
+
+bool FPcRcHook(const ALO* shot)
+{
+    return shot && s_rc.fActive && shot == s_rc.hook && g_psw && g_psw->serial == s_rc.serial;
 }
 
 bool FPcRcBomb(const ALO* shot)

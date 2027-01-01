@@ -23,6 +23,7 @@
 #include "navlink.h"
 #include "pccharacter.h"
 #include "physworld.h"
+#include "pickup.h"
 #include "po.h"
 #include "pocket.h"
 #include "so.h"
@@ -49,6 +50,7 @@ struct Patrol {
     const char* label;
     int world;
     int cid = sly3::CID_GUARD;
+    bool boss = cid >= 0x3E;
 };
 constexpr Patrol catalog[] = {
     {"FK$Xdoberman_guard", "Doberman", 3},
@@ -77,7 +79,12 @@ constexpr Patrol catalog[] = {
     {"FK$Xmuggshot", "Muggshot", 16, 0x40},
     {"FK$Xnpc_prince", "General Tsao", 23, 0x41},
     {"FK$Xnpc_le_fwee", "Captain LeFwee", 31, 0x42},
-    {"FK$Xnpc_doctor_m", "Dr. M", 37, 0x43}
+    {"FK$Xnpc_doctor_m", "Dr. M", 37, 0x43},
+    // Both crocodiles use OID 46839, but the Outback model has its own setup.
+    {"FK$Xo_croc", "Outback crocodile", 8},
+    {"FK$Xo_scorpion", "Scorpion", 9},
+    // The flashback enemy is a GUARD, distinct from the playable Panda King.
+    {"FK$Xflashback_panda_king", "Panda King (flashback)", 25, sly3::CID_GUARD, true}
 };
 
 struct Copy {
@@ -103,7 +110,10 @@ struct Session {
     LO* requester = nullptr;
     // The scene owns the objects until the next level. Reuse inactive actors
     // of the same kind and bound total allocations even if a model fails.
-    std::array<Copy, 16> copies{};
+    // Keep the 16-actor live limit, but let the player try every distinct
+    // template without needing a level change after 16 different knockouts.
+    static constexpr size_t liveLimit = 16;
+    std::array<Copy, std::size(catalog) + liveLimit - 1> copies{};
     size_t count = 0;
 };
 Session session;
@@ -136,7 +146,8 @@ LO* model(const WE& group, int key)
 {
     if (group.cloLoaded < 1 || group.aplo.empty()) return nullptr;
     LO* actor = group.aplo.front();
-    return actor && actor->Cid() == catalog[key].cid && !actor->paloParent && FLoGuard(actor)
+    return actor && actor->Cid() == catalog[key].cid && !actor->paloParent &&
+        !actor->ploCloneOf && !actor->iclone && FLoGuard(actor)
         ? actor : nullptr;
 }
 
@@ -144,13 +155,14 @@ LO* findSource(SW* world, int key)
 {
     // Kept worlds have no active GUARD table. Inspect the class of the
     // unplaced model instead. A running level may only donate a proxy.
-    for (auto* sw : {world, PswKeptWorld(catalog[key].world)}) {
+    for (auto* sw : {PswKeptWorld(catalog[key].world), world}) {
         if (!sw) continue;
         for (const auto& group : sw->awe) {
-            if (sw == world && !group.x60) continue;
+            if (sw == world && (!group.x60 || group.x5C || catalog[key].boss)) continue;
             if (group.cloLoaded > 0 && std::string_view(group.achName,
                     strnlen(group.achName, sizeof group.achName)) == catalog[key].group)
-                if (auto* p = model(group, key); p && !p->fInWorld) return p;
+                if (auto* p = model(group, key); p && !p->fInWorld &&
+                    (sw != world || (p->fRemoved && p->oidInstance == -1 && !PproxyOfInstance(p)))) return p;
         }
     }
     return nullptr;
@@ -201,6 +213,22 @@ bool placement(LO* player, glm::vec3& point, glm::mat3& facing)
     return false;
 }
 
+// A model name alone cannot distinguish a story actor from a street patrol.
+// A mission can take over a spawner's proxy and issue its own command list.
+bool ambient(SW* world, GUARD* guard)
+{
+    auto* actor = guard->palo;
+    if (actor->Cid() != sly3::CID_GUARD || guard->n1000 != 1 || !PproxyOfInstance(actor) ||
+        actor->ichannel < 0 || size_t(actor->ichannel) >= world->awe.size()) return false;
+    const auto& group = world->awe[size_t(actor->ichannel)];
+    const int key = patrol(group);
+    if (!group.x60 || key < 0 || catalog[key].boss || catalog[key].cid != actor->Cid()) return false;
+    const auto* reaction = static_cast<JOBREACT*>(PjobFind(guard, 0x9C));
+    if (!reaction || reaction->msg.k == 5) return false;
+    const auto* script = static_cast<JOBSCRIPT*>(PjobFind(guard, 0xA9));
+    return !script || script->pcmdlist == guard->pcmdlistPatrol || script->pcmdlist == guard->pcmdlistHome;
+}
+
 // Use the same authored filters as a thrown guard's landing or a melee hit.
 // A KO is delivered through the normal contact, animation and listener path.
 uint32_t contact(SW* world, LO* player, GUARD* guard, float radius)
@@ -208,15 +236,10 @@ uint32_t contact(SW* world, LO* player, GUARD* guard, float radius)
     ALO* actor = guard ? guard->palo : nullptr;
     if (!actor || actor == player || actor->paloParent || actor->fRemoved || !actor->fInWorld ||
         !FLoActive(actor) || guard->f330 || guard->n33C <= 0 || !actor->nAdd) return 0;
-    int key = -1;
-    for (const auto& copy : current(world).copies)
-        if (copy.actor == actor) { key = copy.key; break; }
-    if (key < 0 && actor->ichannel >= 0 && size_t(actor->ichannel) < world->awe.size()) {
-        key = patrol(world->awe[size_t(actor->ichannel)]);
-        // Do not treat authored boss encounters as ambient patrols.
-        if (key >= 0 && catalog[key].cid >= 0x3E) return 0;
-    }
-    if (key < 0 || actor->Cid() != catalog[key].cid ||
+    const auto& copies = current(world).copies;
+    const bool own = std::any_of(copies.begin(), copies.end(),
+        [actor](const Copy& copy) { return copy.actor == actor; });
+    if ((!own && !ambient(world, guard)) ||
         !(glm::length(PosAi(actor) - PosLoWorld(player)) <= radius) ||
         PloGuardRider3(guard) || KGuardRelation3(guard, player) < 2) return 0;
     for (uint32_t kind : {0x40000u, 0x20000u, 0x200u})
@@ -267,7 +290,7 @@ std::vector<Guard> guards(SW* world)
     if (!active(world)) return result;
     for (int i = 0; i < int(std::size(catalog)); ++i) {
         const auto& c = catalog[i];
-        result.push_back({i,c.label,findSource(world,i),c.cid,c.world,c.cid >= 0x3E});
+        result.push_back({i,c.label,findSource(world,i),c.cid,c.world,c.boss,c.group});
     }
     return result;
 }
@@ -303,7 +326,8 @@ const char* request(SW* world, int key)
 
 void fire(ALO* owner, Weapon weapon, glm::vec3 direction, int count)
 {
-    if (!g_psw || !owner || PloPoCurrent(g_psw) != owner || !(glm::length(direction) > .01f)) return;
+    const float length = glm::length(direction);
+    if (!g_psw || !owner || PloPoCurrent(g_psw) != owner || !std::isfinite(length) || length <= .01f) return;
     // Preserve the displacement to a locked target until the shot is placed.
     current(g_psw).order = {owner, weapon, direction, std::clamp(count,1,4)};
 }
@@ -319,10 +343,7 @@ void blast(ALO* source, glm::vec3 center, float radius)
         auto* body = g ? g->palo : nullptr;
         if (!body || body == source || body == PloPoCurrent(world) || !body->fInWorld || !FLoActive(body) ||
             g->n33C <= 0 || PloGuardRider3(g) || body->Cid() != sly3::CID_GUARD) continue;
-        const bool spawned = std::any_of(session.copies.begin(),session.copies.end(),
-            [body](const Copy& copy) { return copy.actor == body; });
-        if (!spawned && (body->ichannel < 0 || size_t(body->ichannel) >= world->awe.size() ||
-            patrol(world->awe[body->ichannel]) < 0)) continue;
+        if (!spawnedGuard(body) && !ambient(world, g)) continue;
         const auto point = PosAi(body);
         if (glm::length(point-center) > radius) continue;
         LSG hit;
@@ -352,7 +373,15 @@ static void launch(SW* world, Session& state, Order order)
     auto* tmpl = rocket ? sly3::debugprops::pandaRocket(sly3::debugprops::landWorld) :
         PloKeptFind(plane ? 15 : 23, sly3::OidFromUsa(plane ? 37428 : 38587), S3CID(0x4F));
     if (rocket && !tmpl) tmpl = sly3::debugprops::pandaRocket(sly3::debugprops::alternateLand);
-    if (!tmpl) return;
+    if (!tmpl) {
+        // A vehicle can be ready before its isolated ammunition group. Ask
+        // for the original source once, and never fire a stale input later.
+        int record = plane ? 15 : sly3::debugprops::landWorld;
+        if (rocket && (PckwsKeptWorld(record) == PCKWS_Ready || PckwsKeptWorld(record) == PCKWS_Failed))
+            record = sly3::debugprops::alternateLand;
+        if (PckwsKeptWorld(record) == PCKWS_None) RequestPcCastWorld(record);
+        return;
+    }
     using AimMissile = void (*)(ALO*, LO*, const glm::vec3&);
     const auto aim = rocket ? PfnVt<AimMissile>(tmpl, 78) : nullptr;
     if (rocket && !aim) return;
@@ -393,6 +422,21 @@ static void launch(SW* world, Session& state, Order order)
         SetAloAngVelocityTo(shot,glm::vec3(0));
         SetProjectileLauncher(shot,owner);
         SetProjectileFilter(shot,0x40000u);
+        if (!rocket) {
+            // The RC mission round is controller-only and relies on its
+            // mission handler. Allow direct impacts, not a 2 m explosion.
+            shot->SetField3(0,0x130,0);
+            shot->SetField3(0,0x144,0);
+            const float contactRadius = 10.f;
+            uint32_t radiusBits;
+            std::memcpy(&radiusBits,&contactRadius,sizeof radiusBits);
+            shot->SetField3(0,0x13C,radiusBits);
+            shot->SetField3(0,0x140,radiusBits);
+            // h_ext has the AI round (37428), not the player's 95692.
+            // Use the player's 25 damage and the standard 10 for RC.
+            shot->SetField3(0,0x1D4,plane ? 25 : 10);
+            shot->SetField3(0,0x1D8,0);
+        }
         if (aim) {
             // Same missile slot as the native launcher. A free shot supplies
             // a unit camera vector, a lock supplies target minus owner.
@@ -424,7 +468,23 @@ const char* step(SW* world, bool enabled)
 
 bool spawn(SW* world, int key)
 {
+    return spawn(world, key, nullptr);
+}
+
+bool spawnedGuard(const LO* actor)
+{
+    if (!actor || !g_psw || session.serial != g_psw->serial) return false;
+    for (const auto& copy : session.copies)
+        if (copy.actor == actor)
+            return !catalog[copy.key].boss && actor->Cid() == sly3::CID_GUARD && actor->fInWorld && !actor->fRemoved;
+    return false;
+}
+
+bool spawn(SW* world, int key, LO** outActor)
+{
+    if (outActor) *outActor = nullptr;
     if (!active(world) || key < 0 || size_t(key) >= std::size(catalog)) return false;
+    if (outActor && (catalog[key].boss || catalog[key].cid != sly3::CID_GUARD)) return false;
     LO* player = PloPoCurrent(world);
     if (!player || !player->fInWorld) return false;
     LO* source = findSource(world,key);
@@ -434,6 +494,9 @@ bool spawn(SW* world, int key)
     if (!placement(player, point, facing)) return false;
 
     auto& state = current(world);
+    if (std::count_if(state.copies.begin(), state.copies.end(),
+            [](const Copy& copy) { return copy.actor && copy.actor->fInWorld; }) >= int(Session::liveLimit))
+        return false;
     Copy* slot = nullptr;
     for (auto& copy : state.copies)
         if (copy.key == key && copy.actor && copy.actor->fRemoved && !copy.actor->fInWorld) {
@@ -469,6 +532,9 @@ bool spawn(SW* world, int key)
     PocketOf(actor) = POCKET{};
     actor->SetField(0, 0x490, 0);
     if (guard->plo494 && PloRoot(guard->plo494) != actor) guard->plo494 = nullptr;
+    // ResetGuard removes the object at +0xFEC. A cross-world lookup can
+    // match an unrelated mission object in the active level by number.
+    if (guard->ploFEC && PloRoot(guard->ploFEC) != actor) guard->ploFEC = nullptr;
     SetStepRotation(step, facing);
     SetStepPos(step, point - glm::vec3(step->vecBase) + glm::vec3(0, 0, 5));
     SetAloVelocityTo(guard->palo, glm::vec3(0));
@@ -484,13 +550,17 @@ bool spawn(SW* world, int key)
     guard->n1000 = 1;
     ClearGuardRegions(actor);
     ResetGuard(actor, nullptr);
-    if ((!PjobFind(guard, 0x9C) && catalog[key].cid < 0x3E) || guard->n33C <= 0 || !guard->palo->pglobset ||
+    if (!PjobFind(guard, 0x9C) || guard->n33C <= 0 || !guard->palo->pglobset ||
         (std::string_view(catalog[key].group).find("_swarmer") != std::string_view::npos &&
          !guard_models::showBody(guard->palo))) {
         RemoveLo(world, actor);
         return false;
     }
-    AddDetectorTarget(guard->pdet, player);
+    if (outActor) {
+        // ResetGuard already inserted the local players.
+        guard->pdet->ae.clear();
+        *outActor = actor;
+    } else AddDetectorTarget(guard->pdet, player);
     return true;
 }
 

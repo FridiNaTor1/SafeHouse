@@ -45,15 +45,33 @@ inline bool ownSkeleton(SW* world, ALO* actor, ALO* model, void (*beforeStart)(L
 // when a skin uses them as bones, without binding to a different guard by OID.
 inline bool bindCopy(SW* world, size_t first, ALO* actor, ALO* model, void (*prepare)(LO*))
 {
-    std::map<const ALO*, ALO*> copies{{model, actor}};
+    std::map<const LO*, LO*> copies{{model, actor}};
+    size_t modelCount = 1;
     auto collect = [&](size_t start) {
         for (size_t i = start; i < world->aploAll.size(); ++i) {
-            auto* p = dynamic_cast<ALO*>(world->aploAll[i].get());
-            if (p && p->ploCloneOf)
-                copies.emplace(dynamic_cast<const ALO*>(p->ploCloneOf),p);
+            auto* p = world->aploAll[i].get();
+            if (p && p->ploCloneOf && copies.emplace(p->ploCloneOf,p).second && dynamic_cast<ALO*>(p))
+                ++modelCount;
         }
     };
     collect(first);
+    // Missing bones can be children of another removed part. Walk back to a
+    // copied ancestor and restore its missing subtree, never another root.
+    auto ensureOwner = [&](auto&& self, ALO* owner, int depth) -> ALO* {
+        if (!owner || depth > 32) return nullptr;
+        if (auto match = copies.find(owner); match != copies.end())
+            return dynamic_cast<ALO*>(match->second);
+        auto* parent = self(self, owner->paloParent, depth + 1);
+        if (!parent) return nullptr;
+        // Cloning the parent may already have copied this part.
+        if (auto match = copies.find(owner); match != copies.end())
+            return dynamic_cast<ALO*>(match->second);
+        const auto n = world->aploAll.size();
+        if (modelCount >= 512) return nullptr;
+        auto* copy = dynamic_cast<ALO*>(PloPcCloneIntoWorld(world,owner,true,parent,prepare));
+        if (copy) collect(n);
+        return copy;
+    };
     for (size_t i = first; i < world->aploAll.size(); ++i) {
         auto* p = dynamic_cast<ALO*>(world->aploAll[i].get());
         if (!p || !p->ploCloneOf) continue;
@@ -66,21 +84,28 @@ inline bool bindCopy(SW* world, size_t first, ALO* actor, ALO* model, void (*pre
         for (auto& group : bind) for (auto& bone : group) {
             auto* owner = bone.pxfBone ? bone.pxfBone->palo : nullptr;
             if (!owner) continue;
-            if (!copies.count(owner)) {
-                auto parent = copies.find(owner->paloParent);
-                if (parent == copies.end() || copies.size() >= 512) return false;
-                const auto n = world->aploAll.size();
-                if (!PloPcCloneIntoWorld(world,owner,true,parent->second,prepare)) return false;
-                collect(n);
-            }
-            auto match = copies.find(owner);
+            auto* match = ensureOwner(ensureOwner, owner, 0);
             auto it = std::find_if(owner->axf.begin(),owner->axf.end(),
                 [&](const auto& xf) { return xf.get() == bone.pxfBone; });
-            if (match == copies.end() || it == owner->axf.end() ||
-                match->second->axf.size() != owner->axf.size()) return false;
-            bone.pxfBone = match->second->axf[size_t(it-owner->axf.begin())].get();
+            if (!match || it == owner->axf.end() || match->axf.size() != owner->axf.size()) return false;
+            bone.pxfBone = match->axf[size_t(it-owner->axf.begin())].get();
         }
         SetAloBoneBindings(p,bind);
+    }
+    // Named clips and attachments also resolve by identity. Wait until all
+    // additional bone owners have joined the hierarchy before mapping them.
+    for (const auto& [original, copy] : copies) {
+        const auto* source = dynamic_cast<const ALO*>(original);
+        auto* target = dynamic_cast<ALO*>(copy);
+        if (!source || !target) continue;
+        for (const auto& [slot, owner] : source->apart) {
+            auto linked = copies.find(owner);
+            if (linked == copies.end()) continue;
+            auto part = std::find_if(target->apart.begin(), target->apart.end(),
+                [&](const auto& pair) { return pair.first == slot; });
+            if (part != target->apart.end()) part->second = linked->second;
+            else target->apart.emplace_back(slot, linked->second);
+        }
     }
     return true;
 }

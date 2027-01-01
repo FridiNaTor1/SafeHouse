@@ -27,6 +27,7 @@ uint16_t GrfDebugMenuFilter(uint16_t grf, float* pxl, float* pyl, float* pxr, fl
 
 // The menu is open: game.cpp's step runs UpdateDebugMenu instead of the world.
 bool FDebugMenuOpen();
+bool FDebugPlacementActive();
 void UpdateDebugMenu(SW* psw);
 
 // game.cpp's step, after the world's update (where the F keys are handled): the queued menu actions, noclip, the

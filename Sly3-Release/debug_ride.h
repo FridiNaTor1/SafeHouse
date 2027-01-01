@@ -30,6 +30,7 @@ inline bool needsGroup(int world, std::string_view group)
 {
     if (world == 15)
         return group == "FK$Xh_bullet_enemy" || group == "FK$Xh_raft" || group == "FK$Xh_biplane_hero_multi"
+            || group == "FK$Xjt" || group == "FK$Xmurray"
             || group == "FK$Xrc_chopper_static_geom" || group == "FK$Xrc_chopper"
             || group == "FK$Xrock_throw_ammo" || group == "FK$Xtank_ammo"
             || group == "FK$Xh_tool_chest" || group == "FK$Xh_mug"

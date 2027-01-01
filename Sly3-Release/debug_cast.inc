@@ -10,6 +10,7 @@
 #include "gang.h"
 #include "guard.h"
 #include "guard_models.h"
+#include "objmethod.h"
 #include "physworld.h"
 #include "splitscreen3.h"
 #include <array>
@@ -41,6 +42,8 @@ Session& session(SW* world)
     if (s.world != world || (world && s.serial != world->serial))
     {
         importedPanda = nullptr;
+        pandaMarkers = {};
+        borrowedGuru = nullptr;
         s = Session{};
         s.world = world;
         if (world) s.serial = world->serial;
@@ -54,11 +57,29 @@ bool playable(const LO* p)
                  p->Cid() == sly3::CID_CARMELITA || p->Cid() == diver);
 }
 
+bool canHandOff(SW* world, LO* current)
+{
+    return world && current && current->fInWorld && !current->fRemoved && !current->fSpareNs &&
+           FCanDebugHandoff3() && g_transition.wipes == WIPES_Idle && !FSkipCutFastForward() &&
+           !split3::FActive() && !FPcRcActive() && !sly3::debugprops::sceneRunning();
+}
+
+bool riding(const Session& s, LO* current)
+{
+    if (!s.guest || s.guest->Cid() != sly3::CID_GURU || !s.guest->fInWorld || !current) return false;
+    // The guard owns the pad during JOBRIDE3. For scripted ride links and
+    // the frame before the guard takes over, the Guru still has it himself.
+    if (s.guest != current)
+        return sly3::PloLinkRider3(PloRideLink3(PguardFromLo(current))) == s.guest;
+    auto* guru = sly3::PguruFromLo(s.guest);
+    return guru && guru->ploRide;
+}
+
 bool canSwitch(SW* world, LO* current)
 {
-    if (!world || !current || !current->fInWorld || current->fRemoved || current->fSpareNs ||
-        !FCanDebugHandoff3() || g_transition.wipes != WIPES_Idle || FSkipCutFastForward() ||
-        split3::FActive() || FPcRcActive() || sly3::debugprops::sceneRunning()) return false;
+    if (!canHandOff(world, current)) return false;
+    if (current->Cid() == sly3::CID_GURU)
+        if (auto* guru = sly3::PguruFromLo(current); guru && guru->ploRide) return false;
     // Keep ownership of the safe house, hacking boards, cutscenes and other
     // scripted interfaces intact. A parked vehicle can be resumed where it was.
     const bool vehicle = current->Cid() >= 0x53 && current->Cid() <= 0x58;
@@ -72,6 +93,10 @@ LO* local(Session& s, int index, LO* current)
     if (current && current->Cid() == r.cid) return current;
     if (s.original && s.original->Cid() == r.cid) return s.original;
     if (s.copies[index]) return s.copies[index];
+    // A dormant King can lack the mission proxies that launch his rockets.
+    // The isolated copy has a verified projectile group and uses the native
+    // charge events. Keep the Guru's ride state off campaign actors too.
+    if (r.cid == sly3::CID_PANDA_KING || r.cid == sly3::CID_GURU) return nullptr;
     // Use a dormant campaign actor if available. A live companion may own a
     // scripted path or dialogue, so never take it out of the quest.
     for (LO* p : s.world->mpcidaplo[r.cid])
@@ -122,42 +147,34 @@ void prepare(LO* p)
     }
 }
 
-LO* importActor(Session& s, int index, LO* source)
+void importMarkers(SW* world, int record)
+{
+    // The marker proxy's instance rows only exist in the source world.
+    // Allocate up to the native four locks when the player is imported,
+    // never while the actor update is iterating the world's targets.
+    auto* library = PswKeptWorld(record);
+    if (!library) return;
+    for (const auto& group : library->awe)
+    {
+        if (group.cloLoaded != 1 || group.aplo.empty() || group.StrName() != "FK$Xpanda_king_target") continue;
+        LO* marker = group.aplo.front();
+        if (!marker || marker->paloParent || !FIsLoDerivedFrom(marker, sly3::CID_ALO)) continue;
+        for (auto& copy : pandaMarkers)
+            copy = PloPcCloneIntoWorld(world, marker, false, nullptr, prepare);
+        break;
+    }
+}
+
+LO* importActor(Session& s, int index, LO* source, int record)
 {
     SW* const world = s.world;
     const auto first = world->aploAll.size();
     LO* root = PloPcCloneIntoWorld(world, source, false, nullptr, prepare);
     if (!root || !guard_models::bindCopy(world, first, static_cast<ALO*>(root),
             static_cast<ALO*>(source), prepare)) return nullptr;
-    // The normal batch between StartLoadedLo and StartSw binds the actors
-    // and their named clips. Rebind the copied hierarchy by identity, not
-    // global OID, which can resolve to a different character's children.
     const auto end = world->aploAll.size();
-    std::unordered_map<const LO*, LO*> copies;
     for (size_t i = first; i < end; ++i)
-    {
-        LO* part = world->aploAll[i].get();
-        if (part->ploCloneOf) copies.emplace(part->ploCloneOf, part);
-    }
-    for (size_t i = first; i < end; ++i)
-    {
-        LO* part = world->aploAll[i].get();
-        if (part->ploCloneOf && FIsLoDerivedFrom(part, sly3::CID_ALO))
-        {
-            ALO* model = static_cast<ALO*>(part);
-            const auto* original = static_cast<const ALO*>(part->ploCloneOf);
-            for (const auto& [slot, owner] : original->apart)
-            {
-                auto linked = copies.find(owner);
-                if (linked == copies.end()) continue;
-                auto existing = std::find_if(model->apart.begin(), model->apart.end(),
-                    [&](const auto& pair) { return pair.first == slot; });
-                if (existing != model->apart.end()) existing->second = linked->second;
-                else model->apart.emplace_back(slot, linked->second);
-            }
-        }
-        PostLoadDebugClonePhys(part);
-    }
+        PostLoadDebugClonePhys(world->aploAll[i].get());
     struct StartScope
     {
         explicit StartScope(LO* p) { startingPlayer = p; }
@@ -178,6 +195,14 @@ LO* importActor(Session& s, int index, LO* source)
         ShowAloGlobs(static_cast<ALO*>(root), 0x306, (g_grfGame3 & 2) != 0);
     if (root->Cid() == sly3::CID_PANDA_KING)
     {
+        // The donor's HUD references are level-local object numbers. A
+        // matching number in the loaded world need not even be a HUD item.
+        if (auto* king = sly3::PguruFromLo(root))
+        {
+            king->ploFwCount = king->ploFwGlow = nullptr;
+            king->ploMarkerTmpl = nullptr;
+        }
+        importMarkers(world, record);
         importedPanda = root;
         pandaSerial = world->serial;
     }
@@ -194,9 +219,19 @@ void clearPending(Session& s)
 
 void release(Session& s)
 {
+    borrowedGuru = nullptr;
     s.guest = nullptr;
     s.original = nullptr;
     clearPending(s);
+}
+
+void cancelFireworks(LO* player)
+{
+    if (!player || player != importedPanda) return;
+    // The native disable action also releases the targeting markers and
+    // retracts the charge animation. Do not fire a salvo on reselection.
+    if (auto* king = sly3::PguruFromLo(player); king && king->stateFw != -1)
+        if (const auto disable = PfnObjectMethod(0x110810)) disable(player, {});
 }
 
 std::string change(Session& s, LO* current, LO* next)
@@ -225,6 +260,7 @@ std::string change(Session& s, LO* current, LO* next)
     }
     if (IdefPcCharPuppet() >= 0 || IdefPcCharPuppetWanted() >= 0)
         RequestPcCharPuppet(world, -1);
+    cancelFireworks(current);
     if (playable(current)) RemoveLo(world, current);
     if (FIsLoDerivedFrom(next, sly3::CID_PLAYER))
         if (void* slot = PvNativeVt(next, 88))
@@ -249,6 +285,8 @@ std::string change(Session& s, LO* current, LO* next)
     }
     if (!s.original) s.original = current;
     s.guest = next;
+    borrowedGuru = next->Cid() == sly3::CID_GURU ? next : nullptr;
+    guruSerial = world->serial;
     for (const auto& r : roles)
         if (next->Cid() == r.cid) return r.name;
     return {};
@@ -265,8 +303,10 @@ std::vector<Entry> list(SW* world)
     const bool ready = canSwitch(world, current);
     if (s.pending >= 0)
         result.push_back({cancel, "Cancel switch", "Back", roles[s.pending].name, current, true});
-    if (s.original && s.guest == current)
-        result.push_back({back, "Return to player", "Back", "Resume the original character", s.original, ready});
+    const bool mounted = riding(s, current);
+    if (s.original && (s.guest == current || mounted))
+        result.push_back({back, "Return to player", "Back", "Resume the original character", s.original,
+                          ready || (mounted && canHandOff(world, current))});
     for (int i = 0; i < count; ++i)
     {
         const auto& r = roles[i];
@@ -303,6 +343,12 @@ std::string select(SW* world, int index)
     clearPending(s);
     if (index == cancel) return {};
     LO* current = PloPoCurrent(world);
+    if (index == back && s.original && riding(s, current) && canHandOff(world, current))
+    {
+        sly3::GuruJumpOff3(s.guest);
+        current = PloPoCurrent(world);
+        if (current != s.guest || riding(s, current)) return "Character unavailable";
+    }
     if (!canSwitch(world, current)) return "Resume single-player gameplay";
     if (index == back && s.original && s.guest == current) return change(s, current, s.original);
     if (index < 0 || index >= count) return "Character unavailable";
@@ -310,7 +356,7 @@ std::string select(SW* world, int index)
     const auto& role = roles[index];
     const int record = recordFor(role);
     if (LO* source = donor(record, role))
-        return change(s, current, importActor(s, index, source));
+        return change(s, current, importActor(s, index, source, record));
     const auto state = PckwsKeptWorld(record);
     if (state == PCKWS_Ready || state == PCKWS_Failed) return "Character unavailable";
     if (state == PCKWS_None && !FPcKeptWorldsLoading()) RequestPcCastWorld(record);
@@ -327,24 +373,22 @@ std::string step(SW* world, bool debugEnabled)
     LO* current = PloPoCurrent(world);
     if (!debugEnabled || s.waitingOn != current || !canSwitch(world, current)) clearPending(s);
     if (g_transition.fPending || FPcRcActive() || !FCanDebugHandoff3()) return {};
+    if (riding(s, current))
+    {
+        if (!debugEnabled && canHandOff(world, current)) sly3::GuruJumpOff3(s.guest);
+        return {};
+    }
     if (s.guest && s.guest != current)
     {
-        // JOBRIDE3 temporarily gives the pad to the possessed guard. Preserve
-        // the rider and return point only while this exact pair owns the link.
-        if (s.guest->Cid() == sly3::CID_GURU && s.guest->fInWorld &&
-            sly3::PloLinkRider3(PloRideLink3(PguardFromLo(current))) == s.guest)
-        {
-            if (!debugEnabled) sly3::GuruJumpOff3(s.guest);
-            return {};
-        }
         // A mission reclaimed the controller. Never override its choice.
+        cancelFireworks(s.guest);
         if (s.guest->fInWorld && NPoEnabled(s.guest) != 1 &&
             std::find(s.copies.begin(), s.copies.end(), s.guest) != s.copies.end())
             RemoveLo(world, s.guest);
         release(s);
         return {};
     }
-    if (!debugEnabled && s.original && current == s.guest)
+    if (!debugEnabled && s.original && current == s.guest && canSwitch(world, current))
         return change(s, current, s.original);
     if (s.pending < 0 || FPcKeptWorldsLoading()) return {};
     return select(world, s.pending);

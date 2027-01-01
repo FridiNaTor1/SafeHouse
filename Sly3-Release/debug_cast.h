@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/sly3.h"
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -48,5 +49,10 @@ inline thread_local const SW* sourceBeingRead = nullptr;
 inline thread_local const LO* startingPlayer = nullptr;
 inline thread_local const LO* importedPanda = nullptr;
 inline thread_local uint32_t pandaSerial = 0;
+inline thread_local std::array<LO*, 4> pandaMarkers{};
+// JOBRIDE3 returns the pad outside the scoped debug handoff. That return
+// must not select the borrowed Guru as the next campaign player.
+inline thread_local const LO* borrowedGuru = nullptr;
+inline thread_local uint32_t guruSerial = 0;
 }
 }

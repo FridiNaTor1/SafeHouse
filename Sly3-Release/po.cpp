@@ -6,6 +6,7 @@
 // ports of the original's 0x1C3D70..0x1C4B00), the enable / current player (the world code) and the safe house's
 // slot 79 (0x1D7418 / 0x1D7480).
 #include "po.h"
+#include "debug_cast.h"
 #include "damage.h"
 #include "actor.h"
 #include "guard.h"
@@ -516,7 +517,9 @@ void SetPoCurrent(SW* psw, LO* plo)
     s_ploCur = plo;
     g_transition.ploPlayer = plo;
     if (pcur != pnew && pnew) SetCmFocusObject(pnew, true);   // vt slot 78 (1)
-    if (!s_debugHandoff && plo && FCidDerivedFrom(plo->Cid(), S3CID(0x34)))
+    const bool campaignPlayer = !s_debugHandoff && plo && FCidDerivedFrom(plo->Cid(), S3CID(0x34)) &&
+        !(plo == debugcast::detail::borrowedGuru && psw && psw->serial == debugcast::detail::guruSerial);
+    if (campaignPlayer)
     {
         CRef ref;
         ref.SetS32(plo->oid);
@@ -525,7 +528,7 @@ void SetPoCurrent(SW* psw, LO* plo)
     // orig3: 0x1F4B38 (a player's character set): an actor (cid 0x33) that becomes player 0's character while no world
     // change is under way (0x25AE28) is the game's value (0x1856E0(GAME, 0, its oid): GAME +0x10), which the next world
     // start's player selection takes (0x25B9C0, transition.cpp). SLY3_NOPLAYERWRITE=1: only a task's start sets it.
-    if (!s_debugHandoff && plo && FCidDerivedFrom(plo->Cid(), S3CID(0x34)) && !g_transition.fPending && !std::getenv("SLY3_NOPLAYERWRITE"))
+    if (campaignPlayer && !g_transition.fPending && !std::getenv("SLY3_NOPLAYERWRITE"))
         g_gametasks3.aoidPlayer[0] = plo->oid;
     // 0x194F70(psw, 0, 0, 0): the tracked interaction targets dropped (R58: the safe house's door kept the previous
     // player's aura, e.g. Murray's emblem with Bentley at the door, because it stayed tracked across the switch)
