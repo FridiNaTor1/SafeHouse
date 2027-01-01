@@ -108,6 +108,18 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
 
 </details>
 
+### Carmelita Khaki 1.3.0
+
+This optional Sly 3 mod pairs a redesigned Carmelita with a compact navy and gold shock pistol. Both screenshots show the same moment in Venice. Select either image for the full resolution.
+
+| Original | Carmelita Khaki |
+| :---: | :---: |
+| [![Original Carmelita holding the red and blue shock pistol in Venice](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.0/Carmelita-1.3.0-Venice-before.png)](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.0/Carmelita-1.3.0-Venice-before.png) | [![Carmelita in a khaki jacket with the new compact shock pistol](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.0/Carmelita-1.3.0-Venice-after.png)](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.0/Carmelita-1.3.0-Venice-after.png) |
+
+**[Download PAL (Europe) · .sly3mod](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.0/Carmelita-Khaki-PAL.sly3mod)** · **[Download USA · .sly3mod](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.0/Carmelita-Khaki-USA.sly3mod)** · [Release notes and checksums](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-carmelita-1.3.0)
+
+Choose one file for your disc region. Remove any older Carmelita Khaki package from the same library, even if disabled. In SafeHouse, open **Sly 3 → Mods → Import mod**, select the file and enable it.
+
 ## PC features
 
 <p align="center">
