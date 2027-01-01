@@ -3,7 +3,8 @@
 # a game, running a console binary or distributing toolchain files.
 set -euo pipefail
 export LC_ALL=C
-out="$PWD/build/port-check"
+build_root="${BUILD_ROOT:-$PWD/build}"
+out="$build_root/port-check"
 mkdir -p "$out"
 check() {
     local target=$1 url digest arch prefix cc cxx
@@ -57,13 +58,15 @@ check() {
     "$cxx" "${flags[@]}" -std=c++20 -O2 -c Sly3-Release/regionids.cpp -o "$out/regionids.o"
     local -a objects=("$out/lz4.o" "$out/regionids.o")
     if [[ $target == ps4 ]]; then
-        local kit=build/ps4-kit/gpu
+        local kit="${PS4_KIT_ROOT:-$PWD/build/ps4-kit}/gpu"
         flags+=(-std=c++20 -DCANE_PS4_VIDEOOUT=1 -DCANE_VULKAN=1 -march=btver2
                 -I Libraries/include -I platform -I platform/vulkan -I "$kit" -O2)
-        local generated="$PWD/build/ps4-shaders"
+        local generated="$build_root/ps4-shaders"
         if [[ ! -s "$generated/vk_shaders.cpp" ]]; then
+            local glslang="${GLSLANG_VALIDATOR:-$(command -v glslangValidator)}"
+            test -n "$glslang"
             python3 cmake/vulkan_shaders.py --source "$PWD" --output "$generated" \
-                --glslang "$(command -v glslangValidator)" --game Sly3-Release
+                --glslang "$glslang" --game Sly3-Release
         fi
         for unit in vk_loader vk_compat gl_vulkan; do
             "$cxx" "${flags[@]}" \

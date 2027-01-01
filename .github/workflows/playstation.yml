@@ -145,9 +145,22 @@ jobs:
           path: build/usb-diagnostic/
           if-no-files-found: error
           retention-days: 7
+      - name: Configure the PS4 CMake target
+        if: matrix.console == 'ps4' && inputs.videoout && inputs.package_input
+        run: >-
+          cmake -S . -B build/ps4-cmake -G Ninja
+          -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/cmake/openorbis-ps4-toolchain.cmake"
+          -DCANE_PS4=ON -DOO_PS4_TOOLCHAIN="$OPENORBIS"
+          -DSAFEHOUSE_PS4_DRIVER_ROOT="$PSB"
+          -DSAFEHOUSE_PS4_KIT_ROOT="$GITHUB_WORKSPACE/build/ps4-kit"
+          -DSAFEHOUSE_PS4_BUILD_ROOT="$GITHUB_WORKSPACE/build"
+          -DCANE_GIT_HASH="$GITHUB_SHA"
+      - name: Build the PS4 CMake package-input target
+        if: matrix.console == 'ps4' && inputs.videoout && inputs.package_input
+        run: cmake --build build/ps4-cmake --target SafeHouse-PS4-PackageInput
       - name: Prepare PS4 package input
         if: matrix.console == 'ps4' && inputs.videoout && inputs.package_input
-        run: bash scripts/playstation/package-input.sh
+        run: test -s build/ps4-package-input/SafeHouse-PS4-USB-Test.elf
       - name: Save PS4 package input
         if: matrix.console == 'ps4' && inputs.videoout && inputs.package_input
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

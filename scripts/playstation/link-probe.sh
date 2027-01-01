@@ -3,7 +3,8 @@
 set -euo pipefail
 export LC_ALL=C
 : "${OPENORBIS:?}" "${PSB:?}"
-out="$PWD/build/port-check"
+build_root="${BUILD_ROOT:-$PWD/build}"
+out="$build_root/port-check"
 exec > >(tee -a "$out/report.txt") 2>&1
 clang++-18 --target=x86_64-pc-freebsd12-elf -D_BSD_SOURCE=1 -fPIC -march=btver2 \
     -nostdinc++ -isystem "$OPENORBIS/include/c++/v1" --sysroot="$OPENORBIS" -isystem "$OPENORBIS/include" \

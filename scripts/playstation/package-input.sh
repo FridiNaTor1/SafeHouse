@@ -2,13 +2,14 @@
 set -euo pipefail
 export LC_ALL=C
 
-out="$PWD/build/ps4-package-input"
+build_root="${BUILD_ROOT:-$PWD/build}"
+out="$build_root/ps4-package-input"
 rm -rf "$out"
 mkdir -p "$out"
 
-test -s build/port-check/probe.elf
-cp build/port-check/probe.elf "$out/SafeHouse-PS4-USB-Test.elf"
-cp build/port-check/report.txt "$out/compile-report.txt"
+test -s "$build_root/port-check/probe.elf"
+cp "$build_root/port-check/probe.elf" "$out/SafeHouse-PS4-USB-Test.elf"
+cp "$build_root/port-check/report.txt" "$out/compile-report.txt"
 
 python3 - "$out/manifest.json" "$GITHUB_SHA" <<'PY'
 import json

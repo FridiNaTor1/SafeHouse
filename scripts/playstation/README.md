@@ -12,6 +12,17 @@ target and no authorized PS4 package signer is stored in this repository. Do not
 rename the ELF to `eboot.bin`; use the authorized OpenOrbis packaging/signing
 step only after those two prerequisites are available.
 
+The same target is available locally through CMake on Linux:
+
+```sh
+cmake -S . -B build/ps4-cmake -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/openorbis-ps4-toolchain.cmake -DCANE_PS4=ON
+cmake --build build/ps4-cmake --target SafeHouse-PS4-PackageInput
+```
+
+The OpenOrbis toolchain and the already-built RADV library must be supplied by
+the environment; CMake does not download or sign console software.
+
 ## Expected behaviour on supported hardware
 
 1. VideoOut displays black and teal. The test checks a framebuffer readback of both colours and counts submitted flips.
