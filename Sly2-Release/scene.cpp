@@ -190,7 +190,9 @@ int CApplyRamTransforms(SCENE& scene, const std::string& ramPath)
         const uint32_t agrp = u32(vaGlob + 0x40);
         if (!fValid(agrp)) continue;
         sgs.amatGlob.resize(gs.aglob.size(), glm::mat4(1.0f));
+#ifdef __WIIU__
         std::fill(sgs.averPlaced.begin(), sgs.averPlaced.end(), 0u);
+#endif
         sgs.afVisible.resize(gs.aglob.size(), 1);
 #if SLY2_FASTPATHS
         sgs.fVisibleCleared = false;   // (the groups' flags set below)
@@ -460,7 +462,7 @@ void RelightCompute(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, con
 #ifdef __WIIU__
     const RELIGHTVIEW rv = g_relightview;
 #endif
-    const std::vector<uint8_t>& ahalf = HalvesOfRelight(scene);
+    const uint8_t* const pahalf = ihalf >= 0 ? HalvesOfRelight(scene).data() : nullptr;
     // The entries' checks on the pass helpers (passhelpers.h), in blocks of entries: they are memory bound (each group
     // reads its entry's records of what it was last lit with, scattered across the scene). They read the world's lights
     // and write only their entry's records; what they find to light (the bakes and the forward lightings, which write
@@ -497,7 +499,7 @@ void RelightCompute(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, con
             __builtin_prefetch(sn.aiglobLit.data());
         }
 #endif
-        if (ihalf >= 0 && ahalf[ientry] != ihalf) continue;
+        if (pahalf && pahalf[ientry] != ihalf) continue;
         SCENEGLOBSET& sgs = scene.aglobset[ientry];
         if (!sgs.fTransform) continue;
         GLOBSET& gs = *sgs.pglobset;

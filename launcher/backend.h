@@ -1346,11 +1346,13 @@ struct LauncherBackend {
     // said as such (ProcessFailure::crashed: the launcher offers the log folder with the report), never as an unrelated
     // last line (a crash used to read as the warning printed before it).
     void explainedProcess(const std::vector<std::string>& arguments, const std::atomic<bool>& cancel, const LogFunction& log) {
-        std::string last, lastError, exitReason;
+        std::string last, lastError, exitReason, graphics;
         CrashWatch crash;
         const int code = runProcess(arguments, tools, cancel, [&](const std::string& line) {
             // (Android: why a game ended without its exit code, process.h; said instead of an unrelated last line)
             if (line.rfind("exit reason: ", 0) == 0) exitReason = line.substr(13);
+            // (a game that neither renderer runs on this device: platform/older_vulkan.h cannotRun)
+            if (line.rfind("graphics: ", 0) == 0) graphics = line.substr(10);
             if (crash.feed(line) && !line.empty() && line.front() != '{') {
                 last = line;
                 std::string lower = line;
@@ -1364,6 +1366,9 @@ struct LauncherBackend {
         const std::string program = utf8(path(arguments[0]).filename());
         if (!cancel)
             if (auto failure = crash.failure(program, code)) throw *failure;
+        if (!cancel && !graphics.empty())
+            throw ProcessFailure(std::string(tr("The graphics chip of this device, or its driver, cannot run this game. A newer graphics driver may help.")) +
+                                     " (" + graphics + "; " + program + ", " + describeExitCode(code) + ")", false);
         const std::string& reason = !exitReason.empty() ? exitReason : lastError.empty() ? last : lastError;
         if (cancel || reason.empty())
             throw ProcessFailure(arguments[0] + " failed (" + describeExitCode(code) + "). Details are in the launcher output.", false);

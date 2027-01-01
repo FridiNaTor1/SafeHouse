@@ -105,7 +105,11 @@ namespace prompt_atlas {
 // kPromptKeyRects. Atlas index == Family; index 0 (Keyboard) is the keyboard
 // and mouse atlas.
 #include "prompt_atlas_rects.inc"
+#ifdef __WIIU__
 static_assert(kPromptAtlasCount == kFamilyCount - 1);   // (the Wii U GamePad: the Wii U's atlas, iconFamily)
+#else
+static_assert(kPromptAtlasCount == kFamilyCount);
+#endif
 static_assert(sizeof(kPromptRects[0]) / sizeof(kPromptRects[0][0]) == kButtonCount);
 } // namespace prompt_atlas
 namespace embedded {
@@ -252,7 +256,11 @@ public:
             }
             ok = textures[atlas] != 0;
         }
-        unsigned devices = m_devices;   // (the Wii U's later atlases: made already)
+#ifdef __WIIU__
+        unsigned devices = m_devices;   // (the later atlases: made already)
+#else
+        unsigned devices = 0;
+#endif
         if (ok && !devices) {
             embedded::Image image = embedded::decodePromptDevices();
             if (image.rgba && image.width == prompt_atlas::kPromptDevicesSize.w &&

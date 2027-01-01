@@ -17,7 +17,11 @@
 #include <string>
 #include <vector>
 
+#ifdef __WIIU__
 struct alignas(32) SCENEGLOBSET
+#else
+struct SCENEGLOBSET
+#endif
 {
     // (what the frame's walks over all entries read first, side by side: see GLOB)
     int oid = -1;                           // the object (debugging; set by the placement)
@@ -48,12 +52,16 @@ struct alignas(32) SCENEGLOBSET
     bool fMrdOriginal = false;              // (QoL draw distance above 1x: a character's tree, its whole fade the original's)
     uint32_t vaGlob = 0;                    // where the reference keeps this glob (ALO+0x80)
     std::vector<glm::mat4> amatGlob;        // per GLOB: its world matrix
+#ifdef __WIIU__
     std::vector<uint32_t> averPlaced;       // per GLOB: the owner record's verWorld amatGlob was made of (scenesw.cpp; 0: make it)
     // per GLOB: what its placement reads of it and of its owner every frame (scenesw.cpp, made with the owners)
     struct PLACEGLOB { uint32_t islot; int32_t n0; uint8_t fShown, fSkin; };
     std::vector<PLACEGLOB> aplace;
     bool fAnySkin = false;
     void NoteGlobMatWritten(size_t i) { if (i < averPlaced.size()) averPlaced[i] = 0; }   // (after every other write of amatGlob)
+#else
+    void NoteGlobMatWritten(size_t) {}
+#endif
     std::vector<uint8_t> afVisible;         // per GLOB: not hidden in the reference's RAM
 #if SLY2_FASTPATHS
     // (the Switch: afVisible is all zeros since its last clear, so an entry not drawn frame after frame is not cleared

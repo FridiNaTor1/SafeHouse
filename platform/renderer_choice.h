@@ -172,7 +172,7 @@ inline int& pendingFailures() {
 }
 
 // Writes a marker (to a temporary file, renamed, so a crash never leaves half a marker).
-inline bool writeMarkerFile(const std::filesystem::path& path, const Marker& m) {
+inline bool writeMarkerFile(const std::filesystem::path& path, const Marker& m, const char* heading = nullptr) {
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
     std::filesystem::path tmp = path;
@@ -180,8 +180,8 @@ inline bool writeMarkerFile(const std::filesystem::path& path, const Marker& m) 
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) return false;
-        f << "# Vulkan's last start did not finish: Auto uses OpenGL for a few starts, until Vulkan is chosen and starts, or the game is updated.\n"
-          << "pid=" << m.pid << "\nversion=" << m.version << "\nreason=" << m.reason << "\nfailures=" << m.failures
+        f << "# " << (heading ? heading : "Vulkan's last start did not finish: Auto uses OpenGL for a few starts, until Vulkan is chosen and starts, or the game is updated.")
+          << "\npid=" << m.pid << "\nversion=" << m.version << "\nreason=" << m.reason << "\nfailures=" << m.failures
           << "\nskips=" << m.skips << "\n";
         if (!f) return false;
     }

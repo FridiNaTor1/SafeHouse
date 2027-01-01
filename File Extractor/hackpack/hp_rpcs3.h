@@ -22,6 +22,12 @@ inline std::string lower(std::string s) {
     return s;
 }
 
+// the European release: known by its title id only, so the install can say what it found (not supported: its files,
+// content ids and license names have not been checked)
+inline constexpr const char* kEuropeanTitleId = "NPEA00427";
+inline constexpr auto kEuropeanGame = "This is the European version of Bentley's Hackpack (NPEA00427). "
+                                      "Only the USA version (NPUA80882) is supported.";
+
 // ---------------------------------------------------------------- RPCS3 folders
 inline std::vector<fs::path> rpcs3Dev0Candidates() {
     std::vector<fs::path> out;
@@ -62,6 +68,14 @@ inline std::optional<fs::path> findRpcs3GameFolder() {
         if (fs::is_regular_file(g / "USRDIR" / "EBOOT.BIN", ec) && fs::is_regular_file(g / kDataEdat, ec)) return g;
     }
     return std::nullopt;
+}
+
+// the European release in an RPCS3 install (for the message only)
+inline bool findEuropeanRpcs3Game() {
+    std::error_code ec;
+    for (const auto& d : rpcs3Dev0Candidates())
+        if (fs::is_regular_file(d / "game" / kEuropeanTitleId / "USRDIR" / "EBOOT.BIN", ec)) return true;
+    return false;
 }
 
 inline std::vector<fs::path> listFiles(const fs::path& dir) {

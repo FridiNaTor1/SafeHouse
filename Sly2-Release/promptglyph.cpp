@@ -107,11 +107,13 @@ Button ButtonForGlyph(char ch)
     case kChVrGripR: return Button::North;   // (the right grip: Triangle's)
     case kChVrClickL: return Button::LSPress;
     case kChVrClickR: return Button::RSPress;
+#ifdef __WIIU__
     case kChGcZ: return Button::RB;
     case kChGcUp: return Button::DpadUp;
     case kChGcDown: return Button::DpadDown;
     case kChGcLeft: return Button::DpadLeft;
     case kChGcRight: return Button::DpadRight;
+#endif
     case '(': return Button::LS;
     case ')': return Button::RS;
     case '+': return Button::Dpad;
@@ -351,6 +353,7 @@ static PROMPTGLYPH PromptGlyphForButton(Button button, Family family)
     if (cane::input::isVrFamily(family)) VrButtonIcon(button, family);
     PROMPTGLYPH glyph;
     auto& atlas = cane::input::promptAtlas();
+#ifdef __WIIU__
     // (once more at the first icon drawn: a world started from the command line reads the input settings before the
     // window has a GL context, so the upload at StartupPcInput fails there)
     static bool s_fRetried = false;
@@ -358,6 +361,7 @@ static PROMPTGLYPH PromptGlyphForButton(Button button, Family family)
     if (!atlas.uploaded() && CaneWiiU::OnStepThread()) { g_fHudAheadNeedsGl = true; return glyph; }   // (hudwidget.cpp HudAhead)
 #endif
     if (!atlas.uploaded() && !s_fRetried) { s_fRetried = true; std::printf("prompts: icon atlas %s on retry\n", atlas.upload() ? "loaded" : "not loaded"); }
+#endif
 #ifdef __WIIU__
     // (icons not loaded yet: the Wii U's own for the picture or two until they are)
     if (family != Family::PlayStation && !atlas.texture(family)) family = Family::WiiU;

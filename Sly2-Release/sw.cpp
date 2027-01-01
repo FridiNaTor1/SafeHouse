@@ -44,6 +44,7 @@
 #include "navlink.h"
 #include "nav.h"
 #include "screenrt.h"
+#include "rtgt.h"
 #include "overlay.h"
 
 #include <cstdio>
@@ -72,6 +73,7 @@ void ReleaseSwRuntimeTables()
     // orig: 0x20E068 -> 0x1AE300: screen players and their loaded groups belong to this world.
     // New-world start scripts/wipes run before InitHudWidgets, so drop these before its objects die.
     ResetScreenObjs(nullptr);
+    ResetRtgts();  // (their screens' slots went without giving them back)
     ResetAnimatedOverlays();  // the exclusive owner and captured sheets belong to this world
     // The original posted-call list belongs to this SW. Native callbacks keep raw object
     // pointers, so discard it before the owned objects (also for temporary loader worlds).

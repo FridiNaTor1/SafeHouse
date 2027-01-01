@@ -7,6 +7,7 @@
 namespace cane::gl::vtxstore {
 bool Init(int, unsigned) { return false; }
 bool Active() { return false; }
+void Reset() {}
 const char* Define() { return ""; }
 size_t OffsetAlignment() { return 1; }
 }  // namespace cane::gl::vtxstore
@@ -165,6 +166,7 @@ bool Init(int cBlocks, unsigned bindingMask)
 }
 
 bool Active() { return s_active; }
+void Reset() { s_active = false; }
 
 const char* Define() { return s_active ? "#define CANE_VTXTEX 1\n" : ""; }
 

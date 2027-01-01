@@ -9,6 +9,9 @@
 // (savedata.h MergeProgressKeepDone); the job's end (complete, abandoned, Exit to Episode Menu) returns to the
 // episode menu on the replayed episode with that progress.
 //
+// The prologue (the Cairo museum) has no such screen of its own in the original's menu; its job is the first of
+// episode 1's list and comes back to episode 1.
+//
 // With the list available, CIRCLE goes back from the episode screen (the original's TRIANGLE back still works in
 // an episode that has no job to replay). A multi-part operation (the jobs the game chains directly: Operation: Thunder
 // Beak -> Printing Press Duel, Hippo Drop's three parts, Operation: Wet Tiger -> Showdown with Rajan, Operation: Canada

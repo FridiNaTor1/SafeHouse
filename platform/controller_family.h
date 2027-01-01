@@ -39,9 +39,14 @@ enum class Family : uint8_t { Keyboard, PlayStation, Xbox, Nintendo, SteamDeck, 
                               SteamController2026, GameCube, Switch2, Wii, WiiU,
                               // VR controllers, the two hands as one pad (selected by the VR code: noteVr / prompt style)
                               MetaQuest, ValveIndex, SteamFrame, ViveWand, Pico,
-                              // the Wii U GamePad: the Wii U Pro Controller's icons and words (iconFamily), its own picture
+                              // the Wii U GamePad (the Wii U build only): the Wii U Pro Controller's icons and words (iconFamily),
+                              // its own picture
                               WiiUGamePad };
+#ifdef __WIIU__
 inline constexpr int kFamilyCount = 19;
+#else
+inline constexpr int kFamilyCount = 18;
+#endif
 inline constexpr Family iconFamily(Family family) { return family == Family::WiiUGamePad ? Family::WiiU : family; }
 inline constexpr bool isVrFamily(Family family) {
     return family == Family::MetaQuest || family == Family::ValveIndex || family == Family::SteamFrame ||
@@ -65,10 +70,10 @@ enum class PromptStyle : int { Auto = 0, PlayStation = 1, Xbox = 2, Nintendo = 3
                                PS4 = 6, PS5 = 7, SteamController2026 = 8, GameCube = 9, Switch2 = 10, Wii = 11,
                                WiiU = 12, MetaQuest = 13, ValveIndex = 14, SteamFrame = 15, ViveWand = 16, Pico = 17,
                                WiiUGamePad = 18 };
-inline constexpr int kPromptStyleLast = static_cast<int>(PromptStyle::WiiUGamePad);
+inline constexpr int kPromptStyleLast = settings::Prompt_Last;
 static_assert(static_cast<int>(PromptStyle::SteamController) == settings::Prompt_SteamController);
 static_assert(static_cast<int>(PromptStyle::PS5) == settings::Prompt_PS5);
-static_assert(kPromptStyleLast == settings::Prompt_Last);
+static_assert(static_cast<int>(PromptStyle::Pico) == settings::Prompt_Pico && static_cast<int>(PromptStyle::WiiUGamePad) == settings::Prompt_WiiUGamePad);
 static_assert(static_cast<int>(PromptStyle::GameCube) == settings::Prompt_GameCube);
 // Every family but Keyboard has a prompt style of the same number.
 static_assert(kPromptStyleLast == kFamilyCount - 1);
@@ -183,7 +188,9 @@ inline std::optional<Family> parseFamily(std::string_view text) {
     if (value == "switch2" || value == "ns2") return Family::Switch2;
     if (value == "wii") return Family::Wii;
     if (value == "wiiu") return Family::WiiU;
+#ifdef __WIIU__
     if (value == "wiiugamepad" || value == "gamepad") return Family::WiiUGamePad;
+#endif
     if (value == "metaquest" || value == "quest" || value == "oculus" || value == "touch") return Family::MetaQuest;
     if (value == "valveindex" || value == "index" || value == "knuckles") return Family::ValveIndex;
     if (value == "steamframe" || value == "frame") return Family::SteamFrame;
@@ -410,7 +417,9 @@ inline std::optional<Family> familyFromName(std::string_view name) {
     if (contains(n, "gamecube") || contains(n, "game cube") || contains(n, "wavebird")) return Family::GameCube;
     if (contains(n, "switch 2") || contains(n, "switch2") || contains(n, "joy-con 2") || contains(n, "joy-con2"))
         return Family::Switch2;
+#ifdef __WIIU__
     if (contains(n, "wii u gamepad")) return Family::WiiUGamePad;
+#endif
     // hid-wiimote: "Nintendo Wii Remote Pro Controller" is the Wii U Pro Controller
     if (contains(n, "wii u") || contains(n, "wiiu") || (contains(n, "wii remote") && contains(n, "pro controller")) ||
         contains(n, "rvl-cnt-01-uc"))

@@ -39,7 +39,7 @@ namespace
 bool FOff() { static const bool s_f = std::getenv("SLY2N_NOREPLAYJOBS") != nullptr; return s_f; }
 bool FPrint() { static const bool s_f = std::getenv("SLY2N_REPLAYPRINT") != nullptr; return s_f; }
 
-// the episodes' jobs (1..8), read once
+// the episodes' jobs (0: the prologue in the Cairo museum, listed first in episode 1; 1..8), read once
 bool s_fBuilt = false;
 int s_nLangBuilt = -1;   // (the language of the names: built again in another one, the title's language menu)
 std::vector<JOBINFO> s_aajob[9];
@@ -77,6 +77,7 @@ std::vector<OPINFO> s_aaop[9];
 // the list: a row is a job, or an operation (the whole operation replayed in sequence)
 struct ROW
 {
+    int iepJob = -1;            // the job's episode: the list's own, or 0 (the prologue, in episode 1's list)
     int ijob = -1;              // a job (index into s_aajob[iep])
     int iop = -1;               // else an operation (index into s_aaop[iep])
     int ipart = -1;             // a job listed under its operation: its place in it (drawn indented, numbered)
@@ -125,11 +126,17 @@ int NStateKey(const std::vector<int16_t>& akey)
 
 // a job is offered once its first task was available (1) or done (2 / 3): the save has opened it; an operation once
 // all its parts are (listed before its first part, its parts under it, numbered)
+const JOBINFO& JobOfRow(const ROW& row) { return s_aajob[row.iepJob][size_t(row.ijob)]; }
 bool FJobOpen(int iep, int ijob) { return NStateKey(s_aajob[iep][size_t(ijob)].akeyFirst) >= 1; }
 std::vector<ROW> ArowOpen(int iep)
 {
     std::vector<ROW> a;
     if (iep < 1 || iep > 8) return a;
+    // the prologue has no "Start Episode" screen of its own (its place in the episode menu is the movies): its job
+    // comes before episode 1's
+    if (iep == 1)
+        for (size_t i = 0; i < s_aajob[0].size(); ++i)
+            if (FJobOpen(0, int(i))) a.push_back(ROW{0, int(i), -1, -1});
     for (size_t i = 0; i < s_aajob[iep].size(); ++i)
     {
         if (!FJobOpen(iep, int(i))) continue;
@@ -141,15 +148,15 @@ std::vector<ROW> ArowOpen(int iep)
             if (it == op.aijob.end()) continue;
             if (!std::all_of(op.aijob.begin(), op.aijob.end(), [&](int ij) { return FJobOpen(iep, ij); })) continue;
             ipart = int(it - op.aijob.begin());
-            if (ipart == 0) a.push_back(ROW{-1, int(k), -1});
+            if (ipart == 0) a.push_back(ROW{iep, -1, int(k), -1});
         }
-        a.push_back(ROW{int(i), -1, ipart});
+        a.push_back(ROW{iep, int(i), -1, ipart});
     }
     static bool s_fPrinted = false;
     if (FPrint() && !s_fPrinted)
     {
         s_fPrinted = true;
-        for (int iepP = 1; iepP <= 8; ++iepP)
+        for (int iepP = 0; iepP <= 8; ++iepP)
             for (const JOBINFO& j : s_aajob[iepP])
                 std::printf("replay: episode %d job %d '%s' first-task %d state %d last-task %d state %d\n", iepP, j.oidJob, j.strName.c_str(),
                             j.oidTaskFirst, NStateKey(j.akeyFirst), j.oidTaskLast, NStateKey(j.akeyLast));
@@ -167,7 +174,7 @@ void Text(const TEXTDRAW& st, const std::string& str, float x, float y, float si
                       wBox > 0.0f);
 }
 
-OID OidRow(int iep, const ROW& row) { return row.iop >= 0 ? -2 - row.iop : s_aajob[iep][size_t(row.ijob)].oidJob; }
+OID OidRow(const ROW& row) { return row.iop >= 0 ? -2 - row.iop : JobOfRow(row).oidJob; }
 
 bool FTextHook(const TEXTDRAW& td);
 
@@ -269,7 +276,7 @@ void BuildReplayJobTables(int iwrecLoading)
     g_pfnTextDrawHook = FTextHook;
     const auto grfjoyLoading = g_grfjoyLock;
     const std::vector<WREC>& awrec = AwrecWorlds();
-    for (int iep = 1; iep <= iepMax; ++iep)
+    for (int iep = 0; iep <= iepMax; ++iep)
     {
 #ifdef __WIIU__
         if (s_afIep[iep]) continue;
@@ -337,7 +344,7 @@ void BuildReplayJobTables(int iwrecLoading)
         }
     }
     if (FPrint())
-        for (int iep = 1; iep <= 8; ++iep)
+        for (int iep = 0; iep <= 8; ++iep)
             for (const JOBINFO& j : s_aajob[iep])
                 std::printf("replay: episode %d job %d '%s' first-task state %d last-task state %d\n", iep, j.oidJob, j.strName.c_str(),
                             NStateKey(j.akeyFirst), NStateKey(j.akeyLast));
@@ -373,7 +380,7 @@ int NUpdateReplayMenu(int iep)
         m.arow = a;
         m.oidJobSel = s_menu.oidJobSel;
         for (size_t i = 0; i < a.size(); ++i)
-            if (OidRow(iep, a[i]) == s_menu.oidJobSel) m.isel = int(i);
+            if (OidRow(a[i]) == s_menu.oidJobSel) m.isel = int(i);
         m.itop = std::max(0, m.isel - CrowShown(m.iep) + 1);
         ClearJoySteps();
         PlaySound(0x34);
@@ -390,7 +397,7 @@ int NUpdateReplayMenu(int iep)
     {
         PlaySound(0x34);
         m.fChosen = true;
-        m.oidJobSel = OidRow(iep, m.arow[size_t(m.isel)]);
+        m.oidJobSel = OidRow(m.arow[size_t(m.isel)]);
         return 3;
     }
     const int n = NStepUpDown();
@@ -430,7 +437,7 @@ void StartReplay(SW* psw)
     std::vector<JOBINFO> ajob;   // (an operation: its parts in order)
     if (row.iop >= 0)
         for (int ij : s_aaop[m.iep][size_t(row.iop)].aijob) ajob.push_back(s_aajob[m.iep][size_t(ij)]);
-    else ajob.push_back(s_aajob[m.iep][size_t(row.ijob)]);
+    else ajob.push_back(JobOfRow(row));
     const JOBINFO j = ajob.front();
     s_rep.fActive = true;
     s_rep.iep = m.iep;
@@ -537,7 +544,6 @@ bool FTextHook(const TEXTDRAW& td)
     }
     if (!fStart) return true;
     // the rows (the selected one in the episode name's colours), the description, the buttons
-    const std::vector<JOBINFO>& ajob = s_aajob[iep];
     const float size = td.size * 0.8f, dy = 28.0f;
     const int crowShown = CrowShown(m.iep);
     const float y0 = td.y - 50.0f + float(CROW_SHOWN - crowShown) * dy;
@@ -548,7 +554,7 @@ bool FTextHook(const TEXTDRAW& td)
     // same name)
     auto strName = [&](const ROW& row) {
         if (row.iop >= 0) return s_aaop[iep][size_t(row.iop)].strName;
-        return (row.ipart >= 0 ? std::to_string(row.ipart + 1) + ". " : std::string()) + ajob[size_t(row.ijob)].strName;
+        return (row.ipart >= 0 ? std::to_string(row.ipart + 1) + ". " : std::string()) + JobOfRow(row).strName;
     };
     for (int r = 0; r < cRow; ++r)
     {
@@ -560,7 +566,7 @@ bool FTextHook(const TEXTDRAW& td)
              fSel ? scSel : td.sc);
     }
     const ROW& rowSel = m.arow[size_t(m.isel)];
-    const std::string& strDesc = rowSel.iop >= 0 ? s_aaop[iep][size_t(rowSel.iop)].strDesc : ajob[size_t(rowSel.ijob)].strDesc;
+    const std::string& strDesc = rowSel.iop >= 0 ? s_aaop[iep][size_t(rowSel.iop)].strDesc : JobOfRow(rowSel).strDesc;
     const float yDesc = td.y - 50.0f + dy * float(CROW_SHOWN) + 6.0f;
     Text(td, strDesc, td.x + 22.0f, yDesc, td.size * 0.55f, 500.0f, td.off, td.sc);
     // (the region's confirm / back buttons, the game's "Back" 0x40; the Japanese with its full-width space)

@@ -589,7 +589,9 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
             Status("reset: world " + std::to_string(iwrec) + " reloaded at its entrance");
             Close();
         }, StrWorldName(g_transition.iwrecCur));
+#ifndef __WIIU__   // (the Wii U: one controller at a time (glfw_wiiu.cpp), and no time for more views)
         item("Co-Op...", [] { Push(PK_Coop); }, cane::coop::playersText(coop::CPlayers()));
+#endif
         item("Close", [] { Close(); });
         break;
     case PK_Coop:
@@ -1238,8 +1240,13 @@ void UpdateDebugMenu(SW* psw)
     in.dirLeftRight = (s_grfRaw & BTN_Right) || s_xStick > 0.5f ? 1 : (s_grfRaw & BTN_Left) || s_xStick < -0.5f ? -1 : 0;
     in.fRightPressed = (grfPressed & BTN_Right) != 0;
     in.fLeftPressed = (grfPressed & BTN_Left) != 0;
+#ifdef __WIIU__
     in.fSelect = (grfPressed & BtnMenuConfirm()) != 0;
     in.fBack = (grfPressed & ((BtnMenuConfirm() == BTN_Circle ? BTN_Cross : BTN_Circle) | BTN_Triangle | BTN_Start)) != 0;
+#else
+    in.fSelect = (grfPressed & BTN_Cross) != 0;
+    in.fBack = (grfPressed & (BTN_Circle | BTN_Triangle | BTN_Start)) != 0;
+#endif
     // the mouse: the row under the cursor once it moves
     if (GLFWwindow* w = g_gl.window)
     {
@@ -1387,7 +1394,9 @@ void DrawDebugMenu(int widthPicture, int heightPicture)
                                 : fKeyIcons ? "&2X&. Select    &2O&. Back    &2!&. Close"
                                 : g_pcinput.fAlwaysOriginalPs ? "&2X&. Select    &2O&. Back    F10 / &2R&.+&2_&. Close"
                                 : "&2X&. Select    &2O&. Back    &2R&.+&2_&. Close";
+#ifdef __WIIU__
     if (picons && BtnMenuConfirm() == BTN_Circle) strHint[2] = 'O', strHint[strHint.find("&2O&. Back") + 2] = 'X';
+#endif
     const float sizeHint = 14.0f;
     w = std::max(w, DxLine(*pfont, picons, strHint, sizeHint));
     w = std::max(w, 300.0f);

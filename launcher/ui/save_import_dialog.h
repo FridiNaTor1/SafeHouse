@@ -15,7 +15,9 @@ namespace cane::ui {
 // The confirmation writes the selected bytes, never a second read of the source.
 class SaveImportDialog {
 public:
-    static bool supports(GameId id) { return id == GameId::Sly2 || id == GameId::Sly3; }
+    static bool supports(GameId id) {
+        return id == GameId::Sly1 || id == GameId::Sly2 || id == GameId::Sly3;
+    }
     static bool acceptsDrop(const std::string& file) {
         const auto p = cane::path(file);
         const auto ext = ini::lower(utf8(p.extension()));

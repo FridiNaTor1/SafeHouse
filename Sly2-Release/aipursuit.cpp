@@ -13,6 +13,7 @@
 
 #include "aijobs.h"
 #include "animfind.h"
+#include "brx.h"
 #include "bsp.h"
 #include "clock.h"
 #include "cls.h"
@@ -225,6 +226,23 @@ void PostLoadGuardAction(LO* plo)
             PactionOf(plo, guard);
             break;
         }
+}
+
+LO* PloEnsureGuardAction(LO* plo)
+{
+    if (!plo || !FIsLoDerivedFrom(plo, 0x38)) return nullptr;
+    GUARD* pg = PguardFromLo(plo);
+    if (pg && !pg->aploEDC.empty()) return pg->aploEDC[0];
+    for (const OPT& o : plo->aopt)
+        if (o.eopid == 233 && !o.aval.empty())
+            if (LO* p = PloFindSwNearest(plo, o.aval[0].n)) return p;
+    LO* p = PloNew(0x78, g_psw, static_cast<ALO*>(plo), 0x2CC, -1);
+    if (pg)
+    {
+        pg->aoidEB8.push_back(0x2CC);
+        pg->aploEDC.push_back(p);
+    }
+    return p;
 }
 
 ACTIONOBJ* PactionOf(LO* plo, GUARD* pg)

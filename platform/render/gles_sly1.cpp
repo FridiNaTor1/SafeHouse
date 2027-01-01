@@ -481,6 +481,7 @@ bool Init(std::string& error)
 }
 
 bool Active() { return s_active; }
+void Reset() { s_active = false; }
 const char* Name() { return s_name.c_str(); }
 void* BufferStorageProc() { return s_active ? s_bufferStorage : nullptr; }
 

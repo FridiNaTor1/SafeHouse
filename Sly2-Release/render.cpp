@@ -2,6 +2,7 @@
 
 #include "fastpaths.h"
 #include "../platform/cane_tls.h"
+#include "../platform/le_data.h"
 #include "texmod.h"
 #include "render.h"
 #include "rtgtdiag.h"
@@ -138,7 +139,8 @@ static_assert(sizeof(GPUCOL) == 8);
 // (a memcpy of the word is R first only on a little-endian CPU; the Wii U's is big-endian).
 inline void PutRgbaBytes(uint8_t* pb, uint32_t rgba)
 {
-    pb[0] = uint8_t(rgba), pb[1] = uint8_t(rgba >> 8), pb[2] = uint8_t(rgba >> 16), pb[3] = uint8_t(rgba >> 24);
+    const uint32_t le = cane::endian::FromLe(rgba);
+    std::memcpy(pb, &le, 4);
 }
 inline GPUCOL ColOfGpuVtx(const GPUVTX& v)
 {
@@ -206,13 +208,19 @@ std::vector<ALLPASS> s_aallpass;
 constexpr size_t CWFLAT_HEAD = 5;
 uint32_t s_genFlat = 1;
 #endif
+#ifdef __WIIU__
 void ForgetAllPassOfTex(GLuint tex);   // (only the states with that texture: the others' answers do not read it)
+#endif
 void NoteTexMinAlpha(GLuint tex, uint8_t aMin, int aMax = -1)
 {
     s_mptexMinA[tex] = aMin;
     if (aMax >= 0) s_mptexMaxA[tex] = uint8_t(aMax);
     else s_mptexMaxA.erase(tex);
+#ifdef __WIIU__
     ForgetAllPassOfTex(tex);
+#else
+    s_aallpass.clear();
+#endif
 }
 
 // (perf-5, g_fGlobArrays: GL / GLES without bindless textures) the pass draws' textures copied into layers of 2D array
@@ -1087,15 +1095,13 @@ ALLPASS AllPassOf(uint32_t istate)
     s_aallpass[istate] = ap;
     return ap;
 }
+#ifdef __WIIU__
 void ForgetAllPassOfTex(GLuint tex)
 {
     for (size_t i = 0; i < s_aallpass.size() && i < s_astate.size(); ++i)
-#ifdef __WIIU__
         if (s_astate[i].tex == tex && s_aallpass[i].fKnown) s_aallpass[i].fKnown = false, ++s_genFlat;
-#else
-        if (s_astate[i].tex == tex) s_aallpass[i].fKnown = false;
-#endif
 }
+#endif
 
 std::deque<SUBGLOBGPU> s_asubgpu;
 
@@ -2077,7 +2083,8 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
             const glm::vec3 a = P(ia), b = P(ib), c = P(ic);
             if (!lit(a, b, c) && !lit(a, c, b)) return;   // (edge-on)
             const glm::vec3 af = projected(ia, a), bf = projected(ib, b), cf = projected(ic, c);
-            for (const uint8_t u : {ia, ib, ic}) abUsed[u >> 7] |= uint64_t(1) << ((u >> 1) & 63);
+            if (pavUsed)
+                for (const uint8_t u : {ia, ib, ic}) abUsed[u >> 7] |= uint64_t(1) << ((u >> 1) & 63);
             const glm::vec3 m = (a + b + c + af + bf + cf) / 6.0f;
             const size_t ivtx = avtxOut.size();
             avtxOut.resize(ivtx + 24);
@@ -2593,13 +2600,12 @@ bool FDrawProjVolumePackets(const cane::draw::Packets& pk, const CMD& cmd)
     const UNIFORMS& uVol = *puVol;
     const bool fCCW = FrontCCW() == GL_CCW;
     const uint64_t alpha = (uint64_t((fl & 1) ? 2 : 1) << 2) | 0x40u;
-    // (the step k of the textured / untextured sequence; key: program, step, winding, blend, SLY2N_VOLVA; the colour
-    // draws 2, 4 and 6 with glGlobShaderVol where built, 7 the GL state the glob program's step 6 leaves)
+    // (the step k of the sequence; key: program, step, winding, blend, SLY2N_VOLVA; the colour draws 2 and 4 with
+    // glGlobShaderVol where built)
     auto state = [&](int k) {
-        const bool fColor = fVolProg && (k == 2 || k == 4 || k == 6);
+        const bool fColor = fVolProg && (k == 2 || k == 4);
         const GLuint prog = fColor ? progVol : progGlob;
         const UNIFORMS& u = fColor ? uVol : *s_pu;
-        const int kState = k == 7 ? 6 : k;
         const uint64_t key = (uint64_t(prog) << 32) | (uint64_t(k) << 8) | (fCCW ? 1u : 0u) | ((fl & 1) ? 2u : 0u) | (s_fVa ? 4u : 0u);
         return PacketStateFor(pk, key, [&](State& ps) {
             ps.program = prog;
@@ -2610,36 +2616,27 @@ bool FDrawProjVolumePackets(const cane::draw::Packets& pk, const CMD& cmd)
             // (g_fBlend1: glob.frag's CANE_BLEND1 premultiplying off: these blends are the plain GL ones (PacketBlendOf),
             // and the uniform otherwise keeps the last pass run's mode: the colour times As twice, the beams dim)
             add(u.fTextured, 0), add(u.ate, 0), add(u.afailMode, 0), add(u.caneBlend1, 0);
-            switch (kState)
+            switch (k)
             {
-            case 0: case 1:   // (untextured: the mask, z-fail through the back faces, then cleared through the front)
-                ps.cull = kState == 0 ? 2 : 1;
+            case 0: case 1:   // (the mask, z-fail through the back faces, then cleared through the front)
+                ps.cull = k == 0 ? 2 : 1;
                 ps.colorMask = 0;
                 ps.stencilCompare = kAlways, ps.stencilRef = 0x80;
-                ps.stencilDepthFail = kState == 0 ? kStencilReplace : kStencilZero;
+                ps.stencilDepthFail = k == 0 ? kStencilReplace : kStencilZero;
                 break;
             case 2: case 3:   // (the fill through the back faces, no depth test; 3: the GL state left after it)
-                ps.cull = kState == 2 ? 2 : 1;
-                ps.depthTest = kState == 3;
-                ps.stencilTest = kState == 2;
-                if (kState == 3) ps.stencilWriteMask = 0xFF;
+                ps.cull = k == 2 ? 2 : 1;
+                ps.depthTest = k == 3;
+                ps.stencilTest = k == 2;
+                if (k == 3) ps.stencilWriteMask = 0xFF;
                 ps.stencilCompare = kEqual, ps.stencilRef = 0x80;
                 ps.stencilPass = kStencilZero;
                 PacketBlendOf(alpha, ps);
                 add(u.icolor, s_fVa ? 3 : 2);
                 break;
-            case 4: case 5:   // (textured: the front faces in front of the scene once per pixel, then the bit cleared)
-                ps.cull = 1;
-                ps.colorMask = kState == 4 ? 0xF : 0;
-                ps.stencilCompare = kState == 4 ? kNotEqual : kAlways, ps.stencilRef = kState == 4 ? 0x80 : 0;
-                ps.stencilPass = kState == 4 ? kStencilReplace : kStencilZero;
-                PacketBlendOf(alpha, ps);
-                add(u.icolor, 3);
-                break;
-            default:          // (6: the textured surface, blended, no Z write)
+            default:          // (4: the textured surface, blended, no Z write)
                 ps.cull = 1;
                 ps.stencilTest = 0, ps.stencilWriteMask = 0xFF;
-                ps.depthCompare = kGreaterEqual;
                 ps.stencilCompare = kAlways, ps.stencilRef = 0;
                 ps.stencilPass = kStencilZero;
                 PacketBlendOf(alpha, ps);
@@ -2668,39 +2665,35 @@ bool FDrawProjVolumePackets(const cane::draw::Packets& pk, const CMD& cmd)
         one(uVol.texDate, 1);
         one(uVol.fDate, 0);
     };
-    if (!(fl & 2))
-    {
-        const uint32_t aid[4] = {state(0), state(1), state(2), state(3)};
-        if (!aid[0] || !aid[1] || !aid[2] || !aid[3]) return false;
-        DrawOnePacket(pk, aid[0], cmd);
-        DrawOnePacket(pk, aid[1], cmd);
-        rgbaConst();
-        DrawOnePacket(pk, aid[2], cmd, &uVol);
-        pk.applyState(aid[3]);
-        return true;
-    }
-    const uint32_t aid[4] = {state(4), state(5), state(6), fVolProg ? state(7) : 1u};
-    if (!aid[0] || !aid[1] || !aid[2] || !aid[3]) return false;
+    const uint32_t aid[5] = {state(0), state(1), state(2), state(3), (fl & 2) ? state(4) : 1u};
+    for (uint32_t id : aid)
+        if (!id) return false;
     rgbaConst();
-    DrawOnePacket(pk, aid[0], cmd, &uVol);
-    DrawOnePacket(pk, aid[1], cmd);
-    const TEXSEL sel = TexselFromShd(pshd, sub.psaa ? sub.psaa->iframe : 0, 0);
-    const GLuint tex = TexFromSel(sel);
-    const GLuint sampler = s_asampler[SamplerFor(tex, uint8_t((sel.fClampS ? 1 : 0) | (sel.fClampT ? 2 : 0)))];
-    if (pk.bindTexture) pk.bindTexture(0, tex, 0, sampler);   // (the active unit is 0 here)
-    else
+    if (fl & 2)
     {
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glBindSampler(0, sampler);
+        const TEXSEL sel = TexselFromShd(pshd, sub.psaa ? sub.psaa->iframe : 0, 0);
+        const GLuint tex = TexFromSel(sel);
+        const GLuint sampler = s_asampler[SamplerFor(tex, uint8_t((sel.fClampS ? 1 : 0) | (sel.fClampT ? 2 : 0)))];
+        if (pk.bindTexture) pk.bindTexture(0, tex, 0, sampler);   // (the active unit is 0 here)
+        else
+        {
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glBindSampler(0, sampler);
+        }
+        DrawOnePacket(pk, aid[4], cmd, &uVol);
     }
+    DrawOnePacket(pk, aid[0], cmd);
+    DrawOnePacket(pk, aid[1], cmd);
     DrawOnePacket(pk, aid[2], cmd, &uVol);
-    if (fVolProg) pk.applyState(aid[3]);   // (the glob program's state, as the GL calls leave it)
+    pk.applyState(aid[3]);
     return true;
 }
 
 // Shader kind 3 (rp 11 / 13): a projected volume. 0x1EB960's four lists use the destination alpha's bit 7 as a
-// mask (two untextured passes over the volume, a DATE-tested fill with (rgba1 + 1) / 2, a last pass with rgba2);
-// as in Sly1-Release's DrawProjVolume the mask is the stencil's bit 7: set where the scene is in front of the
+// mask: list 0 the front faces (with flag 2 the beam's textured surface, blended; without it only the mask's 0),
+// list 1 the back faces (the mask's 0x80), list 2 the DATE-tested fill with (rgba1 + 1) / 2, the light on the scene
+// inside the volume (a searchlight's spot on the floor, whoever stands in it), list 3 a last pass with rgba2.
+// As in Sly1-Release's DrawProjVolume the mask is the stencil's bit 7: set where the scene is in front of the
 // volume's back faces, cleared where it is in front of its front faces, then filled where it stays set.
 void DrawProjVolume(const CMD& cmd)
 {
@@ -2721,94 +2714,68 @@ void DrawProjVolume(const CMD& cmd)
     if (s_pu->caneBlend1 >= 0) glUniform1i(s_pu->caneBlend1, 0);   // (as the packets above: the plain GL blends below)
     glm::vec4 c;
     for (int i = 0; i < 4; ++i) c[i] = float(((pshd->argba[1] >> (8 * i)) & 0xFF) + 1) / 2.0f;
-    if (!(fl & 2))
-    {
-        // An untextured volume (the murk of rp 13, e.g. the intro's rooftop 150055): the mask as the original's lists
-        // make it, so only the scene inside the volume is filled (the gang's silhouettes in the dark), not the
-        // volume's faces in front of everything: bit 7 set where the scene is in front of a back face (z-fail),
-        // cleared where it is in front of a front face, filled (and cleared) where it stays set.
-        glEnable(GL_STENCIL_TEST);
-        glStencilMask(0x80);
-        glEnable(GL_CULL_FACE);
-        glFrontFace(FrontCCW());
-        glEnable(GL_DEPTH_TEST);
-        glDepthMask(GL_FALSE);
-        glDepthFunc(GL_GREATER);
-        glDisable(GL_BLEND);
-        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        glStencilFunc(GL_ALWAYS, 0x80, 0x80);
-        glCullFace(GL_FRONT);
-        glStencilOp(GL_KEEP, GL_REPLACE, GL_KEEP);
-        DrawOne(cmd);
-        glCullFace(GL_BACK);
-        glStencilOp(GL_KEEP, GL_ZERO, GL_KEEP);
-        DrawOne(cmd);
-        // the fill through the back faces, without the depth test: the camera may be inside the volume (no front face
-        // in view), and a back face covers every pixel whose scene point can be inside
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        glDisable(GL_DEPTH_TEST);
-        glCullFace(GL_FRONT);
-        glStencilFunc(GL_EQUAL, 0x80, 0x80);
-        glStencilOp(GL_KEEP, GL_KEEP, GL_ZERO);
-        glEnable(GL_BLEND);
-        FSetBlend((uint64_t((fl & 1) ? 2 : 1) << 2) | 0x40u);
-        // (debug: SLY2N_VOLDBG=1: the filled pixels in a colour per volume, red, green, blue, ... in draw order)
-        static const bool s_fVolDbg = std::getenv("SLY2N_VOLDBG") != nullptr;
-        static int s_ivolDbg = 0;
-        static const float s_argbDbg[8][3] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 0}, {255, 0, 255}, {0, 255, 255}, {255, 255, 255}, {255, 128, 0}};
-        if (s_fVolDbg) { const float* prgb = s_argbDbg[s_ivolDbg++ % 8]; SetGlobRgbaConst(prgb[0], prgb[1], prgb[2], 64.0f); }
-        else SetGlobRgbaConst(c.r, c.g, c.b, c.a);
-        // (the lists' DATE fill is a flat sprite of (rgba1 + 1) / 2, not faded by the hull's vertex alpha: SLY2N_VOLVA=1
-        // fades it for comparison)
-        static const bool s_fVa = std::getenv("SLY2N_VOLVA") != nullptr;
-        glUniform1i(s_pu->icolor, s_fVa ? 3 : 2);
-        DrawOne(cmd);
-        glCullFace(GL_BACK);
-        glEnable(GL_DEPTH_TEST);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        glDisable(GL_STENCIL_TEST);
-        glStencilMask(0xFF);
-        return;
-    }
-    // A textured volume (light beams): the volume's front faces in front of the scene, filled once per pixel
-    // (stencil bit 7), with rgba1 / 2 faded by the vertex alpha; then the bit is cleared again. (The exact P_G
-    // 0x3628 / 0x37A8 passes are not reconstructed; this matches the beams PCSX2 shows.)
-    glEnable(GL_STENCIL_TEST);
-    glStencilMask(0x80);
     glEnable(GL_CULL_FACE);
     glFrontFace(FrontCCW());
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glDepthFunc(GL_GREATER);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glStencilFunc(GL_NOTEQUAL, 0x80, 0x80);
-    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-    glEnable(GL_BLEND);
-    FSetBlend((uint64_t((fl & 1) ? 2 : 1) << 2) | 0x40u);
-    SetGlobRgbaConst(c.r, c.g, c.b, c.a);
-    glUniform1i(s_pu->icolor, 3);
-    DrawOne(cmd);
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    glStencilFunc(GL_ALWAYS, 0, 0x80);
-    glStencilOp(GL_KEEP, GL_KEEP, GL_ZERO);
-    DrawOne(cmd);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glDisable(GL_STENCIL_TEST);
-    glStencilMask(0xFF);
     if (fl & 2)
     {
-        // The textured surface of the volume (list 0 with flag 2): blended, no Z write.
-        glFrontFace(FrontCCW());
-        glDepthFunc(GL_GEQUAL);
+        // The textured surface of the volume (list 0 with flag 2, a light beam): blended, no Z write.
         const TEXSEL sel = TexselFromShd(pshd, sub.psaa ? sub.psaa->iframe : 0, 0);
         const GLuint tex = TexFromSel(sel);
         glBindTexture(GL_TEXTURE_2D, tex);
         glBindSampler(0, s_asampler[SamplerFor(tex, uint8_t((sel.fClampS ? 1 : 0) | (sel.fClampT ? 2 : 0)))]);
         glUniform1i(s_pu->fTextured, 1);
         glUniform1i(s_pu->icolor, 0);
+        glDisable(GL_STENCIL_TEST);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glCullFace(GL_BACK);
+        glEnable(GL_BLEND);
         FSetBlend((uint64_t((fl & 1) ? 2 : 1) << 2) | 0x40u);
         DrawOne(cmd);
+        glUniform1i(s_pu->fTextured, 0);
     }
+    // The mask as the original's lists make it, so only the scene inside the volume is filled (the spot of a beam; the
+    // gang's silhouettes in the dark of the intro's rooftop 150055), not the volume's faces in front of everything:
+    // bit 7 set where the scene is in front of a back face (z-fail), cleared where it is in front of a front face,
+    // filled (and cleared) where it stays set.
+    glEnable(GL_STENCIL_TEST);
+    glStencilMask(0x80);
+    glDisable(GL_BLEND);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glStencilFunc(GL_ALWAYS, 0x80, 0x80);
+    glCullFace(GL_FRONT);
+    glStencilOp(GL_KEEP, GL_REPLACE, GL_KEEP);
+    DrawOne(cmd);
+    glCullFace(GL_BACK);
+    glStencilOp(GL_KEEP, GL_ZERO, GL_KEEP);
+    DrawOne(cmd);
+    // the fill through the back faces, without the depth test: the camera may be inside the volume (no front face
+    // in view), and a back face covers every pixel whose scene point can be inside
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDisable(GL_DEPTH_TEST);
+    glCullFace(GL_FRONT);
+    glStencilFunc(GL_EQUAL, 0x80, 0x80);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_ZERO);
+    glEnable(GL_BLEND);
+    FSetBlend((uint64_t((fl & 1) ? 2 : 1) << 2) | 0x40u);
+    // (debug: SLY2N_VOLDBG=1: the filled pixels in a colour per volume, red, green, blue, ... in draw order)
+    static const bool s_fVolDbg = std::getenv("SLY2N_VOLDBG") != nullptr;
+    static int s_ivolDbg = 0;
+    static const float s_argbDbg[8][3] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 0}, {255, 0, 255}, {0, 255, 255}, {255, 255, 255}, {255, 128, 0}};
+    if (s_fVolDbg) { const float* prgb = s_argbDbg[s_ivolDbg++ % 8]; SetGlobRgbaConst(prgb[0], prgb[1], prgb[2], 64.0f); }
+    else SetGlobRgbaConst(c.r, c.g, c.b, c.a);
+    // (the lists' DATE fill is a flat sprite of (rgba1 + 1) / 2, not faded by the hull's vertex alpha: SLY2N_VOLVA=1
+    // fades it for comparison)
+    static const bool s_fVa = std::getenv("SLY2N_VOLVA") != nullptr;
+    glUniform1i(s_pu->icolor, s_fVa ? 3 : 2);
+    DrawOne(cmd);
+    glCullFace(GL_BACK);
+    glEnable(GL_DEPTH_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDisable(GL_STENCIL_TEST);
+    glStencilMask(0xFF);
 }
 
 // Whether a point (the hull's space) is inside a type-3 hull: a ray's crossings of its triangles (as BuildGlobGpu
@@ -4954,9 +4921,11 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         iLim = std::min(iLim, gs.aglob.size());
         for (size_t i = iFirst; i < iLim; ++i)
         {
+#ifdef __WIIU__
             // (a group its volume tree culled ends at the fade test below whatever else it is: most of a level's groups,
             // passed over before anything of them is read)
             if (fTree && s_agVisTree[i] == 0.0f && s_oidFade == -2) { ++blk.cmrd; continue; }
+#endif
 #if SLY2_FASTPATHS
             // (the Switch: the parts of the group four ahead that the tests below read)
             if (i + 4 < iLim)
@@ -7906,7 +7875,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             break;
         case CMDK_Shadow2:
         {
+#ifdef __WIIU__
             if (!cmd.count) break;   // (every late volume turned out empty)
+#endif
             const bool fMarked = !(cmd.order & 8) && markDate();
 #if SLY2_FASTPATHS
             DrawShadow2(cmd, matWorldToClip, fMarked, &planeNearSh, fTwoViews ? &planeNearSh1 : nullptr);

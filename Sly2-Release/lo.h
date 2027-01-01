@@ -175,9 +175,13 @@ struct XFREF
 };
 #endif
 
-struct alignas(32) XF
+#ifdef __WIIU__
+struct alignas(32) XF   // (whole cache lines)
+#else
+struct XF
+#endif
 {
-    // (what the hierarchies' walks read of every record, in whole cache lines)
+    // (what the hierarchies' walks read of every record, side by side)
 #ifdef __WIIU__
     XFMAT mat;                // orig +0: local (glm columns = the original's rows)
 #else
@@ -191,9 +195,9 @@ struct alignas(32) XF
     XF* pxfRef = nullptr;     // orig +0xA0 (the S16 reference)
 #endif
     uint64_t genWorld = 0;    // (native) UpdateXfWorlds' pass stamp: 2g started, 2g + 1 done in pass g
+#ifdef __WIIU__
     // (alo.cpp's walk of the step: matWorld stands while mat, the reference and the reference's world are the same)
     uint32_t anHashMat[2] = {0, 0};   // of mat and pxfRef when matWorld was made; 0 0: not known
-#ifdef __WIIU__
     XFSLOT slot;                      // matWorld's version (0: not known) is g_averXf's at this place
     uint32_t verRef = 0;              // the reference's version it was made with
     uint32_t VerWorld() const { return g_averXf[slot.i]; }

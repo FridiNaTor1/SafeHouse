@@ -4,6 +4,8 @@
 // platform/switch/deko/gl_deko.cpp) exists. The screen shows a colour that changes each frame, so a running game is
 // visible.
 #include "wiiu_runtime.h"
+#include "depth_grid.h"
+#include "../../Sly2-Release/streamcopy_wiiu.h"
 
 #include <glad/glad.h>
 
@@ -219,3 +221,36 @@ const CaneWiiU::Graphics kGraphics = {Initialize, Shutdown, Present, SetSwapInte
 }  // namespace
 
 const CaneWiiU::Graphics& CaneWiiU::GetGraphics() { return kGraphics; }
+
+// ---- what the game asks of gl_gx2.cpp besides the entry points (wiiu_runtime.h, streamcopy_wiiu.h, depth_grid.h)
+namespace CaneWiiU
+{
+unsigned g_uPanelTexture = 0, g_cPanelDrawn = 0, g_uIdleTexture = 0;
+volatile unsigned g_cPanelTap = 0;
+volatile float g_xPanelTap = 0, g_yPanelTap = 0;
+bool g_fOnGamePad = false, g_fSmoothEdges = false;
+// (statistics and a switch render.cpp and passhelpers.h read)
+bool g_fPrefetchOff = false;
+volatile unsigned g_acHelperBlocks[4] = {};
+volatile unsigned g_usLateWait = 0, g_usBesideWait = 0;
+
+void LoadPictures(bool) {}
+void LoadTick(const char*) {}
+void GpuTick() {}
+
+void* StreamBegin(unsigned buffer, size_t cb)
+{
+    std::vector<uint8_t>& ab = g_buffers[buffer];
+    ab.resize(std::max<size_t>(cb, 1));
+    return ab.data();
+}
+void StreamCopy(void* dst, const void* src, size_t cb) { std::memcpy(dst, src, cb); }
+void StreamDone(unsigned) {}
+void DrawIndirectFrom(const void*, int) {}
+void BufferExternal(unsigned, void*, size_t) {}
+bool RunDraw(const RUNSTATE&, const void*, int) { return false; }
+void RunNote(const RUNSTATE&) {}
+void RunLeave() {}
+void DepthGridCapture(const float*, const float*) {}
+const DEPTHGRID* DepthGridNewest() { return nullptr; }
+}  // namespace CaneWiiU

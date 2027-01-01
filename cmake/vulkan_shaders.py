@@ -119,6 +119,10 @@ def material_programs(table):
 SLY1 = 'Sly1 game'
 SLY1_PROGRAMS = [
     ('glob', 'glob.vert', None, 'glob.frag', {}, SLY1),
+    # (devices without vertexPipelineStoresAndAtomics: the lighting cache written by a compute stage ahead of the render
+    # pass, CACHE_FILL; where that does not work either, no cache)
+    ('glob_cacheread', 'glob.vert', None, 'glob.frag', {'CANE_CACHEREAD': '1'}, SLY1),
+    ('glob_novtxstore', 'glob.vert', None, 'glob.frag', {'CANE_NOVTXSTORE': '1'}, SLY1),
     ('celborder', 'celborder.vert', None, 'celborder.frag', {}, SLY1),
     ('dysh', 'dysh.vert', None, 'dysh.frag', {}, SLY1),
     ('geom', 'geom.vert', None, 'geom.frag', {}, SLY1),
@@ -130,6 +134,9 @@ SLY1_PROGRAMS = [
     ('cane_imgui', 'imgui.vert', None, 'imgui.frag', {}, 'platform/vulkan/shaders'),
 ]
 UBO_SLOT = 14
+# The programs with a compute stage made from their vertex stage's source: the define it is preprocessed with in place of
+# the program's own.
+CACHE_FILL = {'glob_cacheread': 'CANE_CACHEFILL'}
 # Agl (--game ape-common/agl/shaders): the hand-written shader families (Bentley-Release/notes/
 # RENDER.md) with the variants the render layer asks for (ape-common/agl/agl_families.cpp ProgramKey::defines:
 # LIT 0 / 1 / 2, PROP, SPEC, NRM, SKIN) and the post chain's programs (agl_frame.cpp).
@@ -393,7 +400,86 @@ def atmosphere_sources(game_dir):
                                + stage('mod_surface_water.h', 'fragment') + stage(header, 'composite')}
 
 
-def build_program(root, key, files, defines, directory, out_dir, glslang):
+def gl_clip_range(src):
+    """A vertex stage written for OpenGL's clip volume (z in -w..w; Sly 1 never calls glClipControl), for Vulkan's (0..w):
+    z' = (z + w) / 2 at every exit of main. The same near and far plane and the same depth values as OpenGL's; without it
+    everything nearer than about twice the near clip is cut away."""
+    src, n = re.subn(r'\bvoid\s+main\s*\(\s*(?:void)?\s*\)', 'void caneMain()', src)
+    if n != 1:
+        fail('gl_clip_range: no main()')
+    return src + '\nvoid main()\n{\n    caneMain();\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n}\n'
+
+
+# (the compute stage's own storage blocks, in the set of its own, platform/vulkan/gl_vulkan.cpp FillCache: the vertex
+# buffer, what to do, the program's uniforms)
+FILL_VERTICES, FILL_PARAMS, FILL_UNIFORMS, FILL_GROUP = 8, 12, 15, 64
+TOP_FUNCTION = re.compile(r'^[ \t]*(?!layout\b|struct\b|uniform\b|const\b)\w+\s+(\w+)\s*\([^;{}()]*\)\s*([;{])', re.M)
+TOP_BLOCK = re.compile(r'layout\s*\([^)]*\)\s*(?:\w+\s+)*?(?:uniform|buffer)\s+\w+\s*\{([^}]*)\}\s*(\w*)\s*;', re.S)
+
+
+def prune(src):
+    """The source without the functions main() never reaches and without the storage blocks nothing left reads."""
+    parts, at = [], 0   # (name or None, text)
+    for m in iter(lambda: TOP_FUNCTION.search(src, at), None):
+        end = m.end()
+        if m.group(2) == '{':
+            depth = 1
+            while depth:
+                depth += {'{': 1, '}': -1}.get(src[end], 0)
+                end += 1
+        parts += [(None, src[at:m.start()]), (m.group(1), src[m.start():end])]
+        at = end
+    parts.append((None, src[at:]))
+    words = lambda text: set(re.findall(r'[A-Za-z_]\w*', text))
+    names = {n for n, _ in parts if n}
+    reached, todo = set(), ['main']
+    while todo:
+        name = todo.pop()
+        if name in reached:
+            continue
+        reached.add(name)
+        for n, text in parts:
+            if n == name:
+                todo += words(text) & names
+    src = ''.join(text for n, text in parts if n is None or n in reached)
+
+    def block(m):
+        rest = src[:m.start()] + src[m.end():]
+        members = [m.group(2)] if m.group(2) else re.findall(r'(\w+)\s*(?:\[[^\]]*\])?\s*;', m.group(1))
+        return m.group(0) if words(rest) & set(members) else ''
+    return TOP_BLOCK.sub(block, src)
+
+
+def vertex_to_compute(key, src):
+    """A vertex stage's source as a compute stage: its inputs fetched from the vertex buffer (the layer passes each
+    attribute's place), gl_VertexID counted from the draw's first vertex, its outputs plain variables. wrap: what comes
+    after the multiply-adds are written out."""
+    load = []
+    for loc, kind, name in VERT_INPUT.findall(src):
+        if name == 'drawIndex':
+            load.append('    drawIndex = caneDraw;')
+            continue
+        n = int(kind[-1]) if kind[-1] in '234' else 1
+        if kind.startswith(('mat', 'ivec')) or kind == 'int':
+            fail(f'{key}: vertex input {name} ({kind}) in a compute stage')
+        words = [f'caneVertexWords[at + caneAttrib[{int(loc)}] + {i}u]' for i in range(n)]
+        if not kind.startswith('u'):
+            words = [f'uintBitsToFloat({w})' for w in words]
+        load.append(f'    {name} = {kind}({", ".join(words)});')
+    src = re.sub(r'layout\s*\(\s*location\s*=\s*\d+\s*\)\s*(?:flat\s+)?(?:in|out)\s+(\w+)\s+(\w+)\s*;', r'\1 \2;', src)
+    src = re.sub(r'\bgl_VertexID\b', 'caneVertexID', src)
+    src = prune(src)
+    decl = (f'layout(std430, binding = {FILL_VERTICES}) restrict readonly buffer CaneVertices {{ uint caneVertexWords[]; }};\n'
+            f'layout(std430, binding = {FILL_PARAMS}) restrict readonly buffer CaneFill {{ int caneFirst; uint caneCount; uint caneDraw; '
+            'uint caneStride; uint caneAttrib[8]; };\nint caneVertexID;\n')
+    first = TOP_FUNCTION.search(src)
+    wrap = ('void main()\n{\n    uint i = gl_GlobalInvocationID.x;\n    if (i >= caneCount)\n        return;\n'
+            '    caneVertexID = caneFirst + int(i);\n    uint at = uint(caneVertexID) * caneStride;\n' + '\n'.join(load) +
+            '\n    caneVertexMain();\n}\n')
+    return src[:first.start()] + decl + src[first.start():], wrap
+
+
+def build_program(root, key, files, defines, directory, out_dir, glslang, gl_clip=False):
     embedded = atmosphere_sources(root / directory) if key == 'atmosphere' else {}
 
     def source(name):
@@ -594,8 +680,14 @@ def build_program(root, key, files, defines, directory, out_dir, glslang):
             if not m:
                 fail(f'{key}.{stage}: no main() for the specialization constants')
             src = src[:m.end()] + sets + src[m.end():]
-        if stage in ('vert', 'geom') and not NOFUSE:
+        if stage in ('vert', 'geom', 'comp') and not NOFUSE:
             src = glsl_fuse.fuse_source(src)   # (the OpenGL compiler's fused multiply-adds: cmake/glsl_fuse.py)
+        if gl_clip and stage == 'vert':
+            if 'geom' in sources:
+                fail(f'{key}: gl_clip_range handles programs without a geometry stage only')
+            src = gl_clip_range(src)
+        if stage == 'comp':
+            src = f'layout(local_size_x = {FILL_GROUP}) in;\n' + re.sub(r'\bvoid\s+main\s*\(', 'void caneVertexMain(', src) + '\n' + comp_wrap
         header = '#version 460\n#extension GL_EXT_nonuniform_qualifier : require\n'
         if 'CANE_FP16' in defines and stage == 'frag':
             header += '#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require\n'
@@ -619,6 +711,34 @@ def build_program(root, key, files, defines, directory, out_dir, glslang):
             return None, subst
         return src, subst
 
+    def compile_stage(stage, text, suffix):
+        glsl = out_dir / f'{key}{suffix}.{stage}.glsl'
+        binary = out_dir / f'{key}{suffix}.{stage}.spv'
+        glsl.write_text(text, encoding='utf-8')
+        proc = subprocess.run([str(glslang), '-V', '--target-env', 'vulkan1.1', '--quiet', '-S', stage, '-o', str(binary),
+                               str(glsl)], capture_output=True, text=True)
+        if proc.returncode != 0:
+            sys.stderr.write(proc.stdout + proc.stderr)
+            fail(f'glslangValidator failed on {glsl}')
+        data = binary.read_bytes()
+        if len(data) < 20 or len(data) % 4 or data[:4] != b'\x03\x02\x23\x07':
+            fail(f'invalid SPIR-V output: {binary}')
+        return data
+
+    # the compute stage made from the vertex stage's source (CACHE_FILL)
+    comp_wrap, comp = '', None
+    if key in CACHE_FILL:
+        src = sw.preprocess(sw.strip_comments(source(files[0])), dict(VULKAN='1', **{CACHE_FILL[key]: '1'}))
+        if sw.UNIFORM.findall(src) != sw.UNIFORM.findall(sources['vert']):
+            fail(f'{key}: {CACHE_FILL[key]} changes the uniforms (the block must stay the same)')
+        src, comp_wrap = vertex_to_compute(key, src)
+        stage_uniforms['comp'], stage_samplers['comp'] = stage_uniforms['vert'], set()
+        text, storage = stage_text('comp', src, None)
+        text = text.replace('layout(push_constant, std140) uniform CanePush',
+                            f'layout(set = {SET_BUFFERS}, binding = {FILL_UNIFORMS}, std140) restrict readonly buffer CanePush')
+        text = re.sub(rf'\bset = {SET_BUFFERS}\b', 'set = 0', text)   # (its only set)
+        comp = {'data': compile_stage('comp', text, ''), 'storage': storage | 1 << FILL_UNIFORMS}
+
     result = {}
     for stage, name in zip(STAGES, files):
         if stage not in sources:
@@ -626,18 +746,7 @@ def build_program(root, key, files, defines, directory, out_dir, glslang):
         text, storage = stage_text(stage, sources[stage], None)
 
         def compile_text(text, suffix):
-            glsl = out_dir / f'{key}{suffix}.{stage}.glsl'
-            binary = out_dir / f'{key}{suffix}.{stage}.spv'
-            glsl.write_text(text, encoding='utf-8')
-            proc = subprocess.run([str(glslang), '-V', '--target-env', 'vulkan1.1', '--quiet', '-S', stage, '-o', str(binary),
-                                   str(glsl)], capture_output=True, text=True)
-            if proc.returncode != 0:
-                sys.stderr.write(proc.stdout + proc.stderr)
-                fail(f'glslangValidator failed on {glsl}')
-            data = binary.read_bytes()
-            if len(data) < 20 or len(data) % 4 or data[:4] != b'\x03\x02\x23\x07':
-                fail(f'invalid SPIR-V output: {binary}')
-            return data
+            return compile_stage(stage, text, suffix)
         result[stage] = {'data': compile_text(text, ''), 'storage': storage, 'ubo': None, 'mv': None, 'storage_mv': storage}
         if push_size > PUSH_MINIMUM:
             push_decl = 'layout(push_constant, std140) uniform CanePush'
@@ -651,7 +760,7 @@ def build_program(root, key, files, defines, directory, out_dir, glslang):
 
     sampler_list = sorted(samplers.items(), key=lambda kv: kv[1]['binding'])
     return {'key': key, 'files': files, 'defines': defines, 'rows': rows, 'push_size': push_size,
-            'samplers': sampler_list, 'stages': result, 'inputs': inputs,
+            'samplers': sampler_list, 'stages': result, 'inputs': inputs, 'comp': comp,
             'spec_mask': sum(1 << i for i in spec_used)}
 
 
@@ -676,6 +785,7 @@ def main():
 
     work = args.output / 'vk_shaders'
     work.mkdir(parents=True, exist_ok=True)
+    gl_clip_programs = set()   # (the programs written for OpenGL's clip range: gl_clip_range)
     if args.shader_pair:
         table = [(f'custom_{i}', vert, None, frag, {}, args.game)
                  for i, (vert, frag) in enumerate(args.shader_pair)]
@@ -689,6 +799,7 @@ def main():
         # (Sly 1: its own programs and the layer's)
         table = [(k, v, g, f, d, args.game if dr == SLY1 else dr) for k, v, g, f, d, dr in SLY1_PROGRAMS] + \
                 [p for p in PROGRAMS if p[5] == NATIVE]
+        gl_clip_programs = {p[0] for p in SLY1_PROGRAMS if p[5] == SLY1}
     else:
         table = [(k, v, g, f, d, args.game if dr in (SLY2, SLY2_ONLY) else SLY2 if dr == SLY2_SHARED else dr) for k, v, g, f, d, dr in PROGRAMS
                  if dr != SLY2_ONLY or args.game == SLY2]
@@ -697,7 +808,8 @@ def main():
             table.append(('shader_api', 'shader_api.vert', None, 'shader_api.frag', {}, args.game))
             table.append(('atmosphere', 'atmosphere.vert', None, 'atmosphere.frag', {}, args.game))
             table.append(('brightness', 'shader_api.vert', None, 'brightness.frag', {}, args.game))
-    programs = [build_program(args.source, key, (vert, geom, frag), defines, directory, work, args.glslang)
+    programs = [build_program(args.source, key, (vert, geom, frag), defines, directory, work, args.glslang,
+                              key in gl_clip_programs)
                 for key, vert, geom, frag, defines, directory in table]
 
     c = ['// Generated by cmake/vulkan_shaders.py from the GLSL sources: do not edit.',
@@ -722,6 +834,10 @@ def main():
                 ubo_blobs.append((f'{key}_{stage}_ubo', f'sizeof({key}_{stage}_ubo)'))
             else:
                 ubo_blobs.append(('nullptr', '0'))
+        comp = ''
+        if p['comp']:
+            c.extend(c_words(f'{key}_comp', p['comp']['data']))
+            comp = f', {key}_comp, sizeof({key}_comp), {p["comp"]["storage"]}'
         rows = [f'    {{"{f["name"]}", {f["offset"]}, {f["size"]}, {f["count"]}, {f["stride"]}, {sw.TYPE_CODES[f["type"]]}, 0, 0}},'
                 for f in p['rows']]
         rows += [f'    {{"{name}", {8 * s["binding"]}, 8, 1, 8, {sw.TYPE_CODES[s["type"]]}, {s["binding"]}, {s["stages"]}}},'
@@ -745,7 +861,7 @@ def main():
                        f'{input_mask}u, {input_kinds}u, '
                        f'{{{", ".join(b[0] for b in ubo_blobs)}}}, {{{", ".join(b[1] for b in ubo_blobs)}}}, '
                        f'{{{", ".join(b[0] for b in mv_blobs)}}}, {{{", ".join(b[1] for b in mv_blobs)}}}, {{{storage_mv}}}, '
-                       f'{p["spec_mask"]}u}},')
+                       f'{p["spec_mask"]}u{comp}}},')
     c.append('}  // namespace')
     c.append('const Program programs[] = {')
     c.extend(entries)

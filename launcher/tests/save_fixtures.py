@@ -5,7 +5,29 @@ from struct import pack, pack_into
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 
-def _slot(game):
+def _sly1():
+    """Sly 1's record: version, size, sum of the bytes from the play time on; world 2 is the furthest played."""
+    data = bytearray(0x1A00)
+    pack_into("<f", data, 0x0C, 2520.0)
+    for world, seconds in enumerate((600.0, 1200.0, 720.0)):
+        pack_into("<f", data, 0x10 + world * 1100 + 1092, seconds)
+    pack_into("<5I", data, 0x19D8, 2, 0, 5, 1, 42)
+    data[0x1000] = 200  # (a byte above 127: the sum takes them unsigned)
+    pack_into("<III", data, 0, 0x12, len(data), sum(data[0x0C:]))
+    return bytes(data)
+
+
+def sly1_slot(record):
+    """The same record as the runtime keeps it: slotN.sav."""
+    fnv = 2166136261
+    for byte in record:
+        fnv = (fnv ^ byte) * 16777619 & 0xFFFFFFFF
+    return pack("<8s3I", b"PCANESAV", 3, len(record), fnv) + record
+
+
+def _slot(game, serial=None):
+    if game == 1:
+        return (serial or "BASCUS-97198") + "YAOTWTD!", _sly1()
     size, time_offset, footer, serial = {
         2: (0x5408, 16, (20632, 2582452), 97316),
         3: (0x6808, 20, (21764, 2978085), 97464),

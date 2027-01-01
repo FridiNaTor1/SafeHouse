@@ -19,6 +19,7 @@
 #include "gles_sly2.h"
 #endif
 #include "vr.h"
+#include "mesa_gl_version.h"
 #include "renderer.h"
 #include "fsr.h"
 #include "nearclipcheck.h"
@@ -357,7 +358,30 @@ void GLSHADER::Init(const char* vertexFile, const char* fragmentFile)
     m_fFullScreen = !std::strcmp(vertexFile, "shadowcombine.vert");
 }
 
+// (platform/older_vulkan.h) where OpenGL cannot run the game and Vulkan was only refused for its driver's age, the start
+// is made once more, on that driver
 bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& error)
+{
+    if (FStart(w, h, fVisible, title, error)) return true;
+    if (!FOpenGlFailed(error))
+    {
+        RendererCannotRun(error);
+        return false;
+    }
+    if (window)
+    {
+        cane::gl::DestroyContext(window);
+        glfwDestroyWindow(window);
+    }
+    window = nullptr;
+    cane::gl::vtxstore::Reset();
+    error.clear();
+    if (FStart(w, h, fVisible, title, error)) return true;
+    RendererCannotRun(error);
+    return false;
+}
+
+bool GL::FStart(int w, int h, bool fVisible, const char* title, std::string& error)
 {
     if (!cane::initGlfw()) { error = "glfwInit failed (no display?)"; return false; }
     cane::input::installJoystickCallback();
@@ -386,6 +410,7 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         // Zink on some ARM GPUs stops at 4.3; the shaders are GLSL 430, and what they need from 4.4 and 4.5 is checked below.
         window = createWindow(3);
         if (window) std::printf("OpenGL: 4.5 is not offered, using 4.3 and extensions\n");
+        if (!window) cane::gl::RestartWithMesaGl43();   // (platform/mesa_gl_version.h)
         if (!window && !std::getenv("MESA_LOADER_DRIVER_OVERRIDE"))
         {
             glfwTerminate();
@@ -448,6 +473,21 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
     // driver allows fewer in the vertex stage (platform/render/gl_vertex_storage.h; the Galaxy S21+'s Adreno 660 never
     // linked glob.vert). The Vulkan renderer's programs bind their buffers as Vulkan does.
     if (!FRendererVulkan()) cane::gl::vtxstore::Init(g_fDrawUniform ? 9 : 6, g_fDrawUniform ? 0x7FFu : 0x33Fu);
+    // (Vulkan on an older driver is still possible: the largest programs are built first, to know in time whether this
+    // OpenGL driver builds them; SLY2N_GLFORCEFAIL=1: a test of a driver that does not)
+    if (FOlderVulkanPossible())
+    {
+        const bool fForced = std::getenv("SLY2N_GLFORCEFAIL") && std::atoi(std::getenv("SLY2N_GLFORCEFAIL")) != 0;
+        GLSHADER shGlob, shCel;
+        const bool fBuilt = !fForced && shGlob.FInit("glob.vert", "glob.frag", "") && shCel.FInit("celborder.vert", "celborder.frag", "");
+        if (shGlob.ID) shGlob.Delete();
+        if (shCel.ID) shCel.Delete();
+        if (!fBuilt)
+        {
+            error = "this OpenGL driver does not build the game's shader programs";
+            return false;
+        }
+    }
     const char* szRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     g_fDirectRuns = szRenderer && !std::strncmp(szRenderer, "D3D12 (", 7);
 #ifdef __WIIU__

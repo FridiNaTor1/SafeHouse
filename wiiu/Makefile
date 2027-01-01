@@ -62,8 +62,10 @@ else
 GFX_SKIP := $(ROOT)/platform/wiiu/gl_gx2_stub.cpp
 GFX_EXTRA := $(ROOT)/platform/wiiu/gx2/shader_compat.cpp
 endif
-# (flacfile.cpp is FFmpeg's: platform/wiiu/flacfile_drflac.cpp stands in)
-SLY2_CPP := $(filter-out $(ROOT)/Sly2-Release/flacfile.cpp,$(wildcard $(ROOT)/Sly2-Release/*.cpp))
+# (flacfile.cpp is FFmpeg's: platform/wiiu/flacfile_drflac.cpp stands in. cloudsave.cpp and speedrun.cpp are ShadowNet's:
+# platform/wiiu/net_stub.cpp, no network)
+SLY2_SKIP := flacfile.cpp cloudsave.cpp speedrun.cpp
+SLY2_CPP := $(filter-out $(addprefix $(ROOT)/Sly2-Release/,$(SLY2_SKIP)),$(wildcard $(ROOT)/Sly2-Release/*.cpp))
 PLATFORM_CPP := $(ROOT)/platform/render/fsr.cpp $(ROOT)/platform/render/texmod.cpp $(ROOT)/platform/render/gl_vertex_storage.cpp \
                 $(ROOT)/platform/disc_image.cpp $(ROOT)/assets/prompts/prompt_data.cpp \
                 $(filter-out $(GFX_SKIP),$(wildcard $(ROOT)/platform/wiiu/*.cpp)) $(GFX_EXTRA)

@@ -341,7 +341,7 @@ struct Symbols {
         return true;
     }
     const char* nameOf(const unsigned char* r) const {
-        #ifdef __WIIU__
+#ifdef __WIIU__
         static char shortName[9];   // (no TLS on the Wii U)
 #else
         static thread_local char shortName[9];

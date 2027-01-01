@@ -17,8 +17,8 @@ namespace cane::endian
 inline constexpr bool kBig = CANE_BIG_ENDIAN != 0;
 
 inline uint16_t Swap16(uint16_t v) { return uint16_t((v >> 8) | (v << 8)); }
-inline uint32_t Swap32(uint32_t v) { return __builtin_bswap32(v); }
-inline uint64_t Swap64(uint64_t v) { return __builtin_bswap64(v); }
+inline uint32_t Swap32(uint32_t v) { return (v >> 24) | ((v >> 8) & 0xFF00u) | ((v << 8) & 0xFF0000u) | (v << 24); }
+inline uint64_t Swap64(uint64_t v) { return (uint64_t(Swap32(uint32_t(v))) << 32) | Swap32(uint32_t(v >> 32)); }
 
 // A little-endian value of an arithmetic type (or an enum), as read from the data, in the host's order.
 template <typename T>

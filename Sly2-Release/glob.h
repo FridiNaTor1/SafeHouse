@@ -122,7 +122,11 @@ struct WRBG
     uint32_t nGen = 0;               // (native) bumped when astate changes
 };
 
+#ifdef __WIIU__
 struct alignas(32) GLOB
+#else
+struct GLOB
+#endif
 {
     // What the frame's walks over all groups read (their placement, their culling, their records), side by side: on the
     // Wii U each cache line is a wait for memory, and the fields were spread over nine of them.

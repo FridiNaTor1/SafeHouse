@@ -3,7 +3,7 @@
 # generated header, launcher_developers.h (cmake/embed-developers.cmake: cane_developer_pictures[], each picture then
 # its silhouette). Used by the desktop, Android and iOS builds.
 set(CANE_DEVELOPERS fridinator mrshakos theclub654 menaman123 thematuu nagaa95 cooperbooperscooper fyrnas maxigasparini razziedazzel
-    eliasm4r ridwanc12 borjavelez xarishark littlesixfie hchalin)
+    eliasm4r ridwanc12 borjavelez xarishark littlesixfie hchalin bachel0r)
 
 function(cane_embed_developers target)
  set(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/..")

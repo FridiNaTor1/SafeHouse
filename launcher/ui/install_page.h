@@ -375,6 +375,7 @@ private:
         m_job.start(replaces ? "Reinstall" : "Installation", [this, selected, game](const auto& log) {
             m_backend.install(selected, game, m_job.cancel, log);
         });
+        m_note = check.message;   // (a changed disc's note)
         if (onStarted) onStarted(game);
         invalidate();
     }
@@ -575,7 +576,8 @@ private:
         const bool canRoute = check && check->status == DiscCheck::Status::WrongGame &&
                               check->identity.kind == DiscIdentity::Kind::Supported && check->game &&
                               check->region && check->region->supported;
-        const std::string info = check && check->ok() ? discInfo(*check) : std::string{};
+        const std::string info = !check || !check->ok() ? std::string{}
+                                 : check->message.empty() ? discInfo(*check) : discInfo(*check) + "\n" + check->message;
         // Where it goes (backend.h regionDir: the region's folder, else a new one in the install folder).
         const std::string regionKey = check && check->ok() && check->region ? check->region->key : std::string{};
         if (ImGui::GetTime() >= m_nextDestination || regionKey != m_destinationRegion) {

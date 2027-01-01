@@ -160,6 +160,7 @@ struct ZONESTATE
     LO* ploFocus = nullptr; // +0xE0 (the player it follows)
     bool fInWorld = true;   // (the zone's in-world state at the last pass: its removal 0x220F88 turns the camera off)
     LO* plo = nullptr;      // (the zone itself)
+    int icme = -1;          // (the entry the loader selected last, which the scripts' writes reach: Sly 2's 0x221958)
 };
 // an object's vt slot 3 (the base 0x1A61E0: its splice event n, then the game's event 0x1A (5) / 0x1B (6)); 0x221178
 // calls it deferred (its third argument 1: the splice event queued, 0x133040), the task event at once. (Run at once, a
@@ -352,6 +353,7 @@ void BuildZonecm(LO* pzone, ZONESTATE& zs, bool fPrint)
             }
         }
     }
+    zs.icme = pcme ? static_cast<int>(pcme - pz->acme.data()) : -1;
     // the path: a PATH child (0x2317E0's message); without one the grf's bit 2 is cleared
     pz->pcrv = nullptr;
     if (FIsLoDerivedFrom(pzone, S3CID(0x0F)))
@@ -1150,6 +1152,18 @@ void ApplyCmFog(const CM& cm, RENDEROPTS* popts)
 void SetZoneLook(LO* pzone, LO* plo)
 {
     if (ZONECM* pz = PzonecmFromLo(pzone)) pz->ploLook = plo;
+}
+
+// The fields of a zone's camera entry (the EOPIDs with EOPID 205's getter) set at run time, e.g. the quarry's truck
+// (block 54): its camera goes from -1900 to -4000 behind it when its tires give up
+void SetZoneEntryField(LO* pzone, int eopid, const OPTVAL& v)
+{
+    const uint32_t va = VA_AEOPID + static_cast<uint32_t>(eopid) * 0x28;
+    auto it = s_mpzone.find(pzone);
+    if (it == s_mpzone.end() || !(g_disc.U32Elf(va + 4) & 0x2000) || g_disc.U32Elf(va + 0x24) != g_disc.U32Elf(VA_AEOPID + 205 * 0x28 + 0x24)) return;
+    ZONESTATE& zs = it->second;
+    if (zs.icme >= 0 && zs.icme < static_cast<int>(zs.pzcm->acme.size()))
+        SetCmeField(&zs.pzcm->acme[size_t(zs.icme)], g_disc.U32Elf(va + 0x18), v);
 }
 
 // EOPIDs 203 / 204 (options 333 / 334 of class 0xF, fields +0x170 / +0x174): the zone's first return time and

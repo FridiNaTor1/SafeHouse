@@ -1,4 +1,132 @@
-# Older GPUs: Vulkan 1.1 / 1.2 and OpenGL drivers with low limits (2026-12-02)
+# Older GPUs: Vulkan 1.1 / 1.2 and OpenGL drivers with low limits
+
+Two rounds: drivers that have Vulkan 1.3's features as extensions, and OpenGL drivers without vertex storage blocks
+(2026-12-02, from "What went wrong on the S21+" on); drivers that lack those features altogether (2027-01-01, the next
+two sections).
+
+## What a game needs now
+
+| | Needed | Used when there, replaced when not |
+|---|---|---|
+| Vulkan, all games | version 1.1 with a swapchain; a graphics queue that can present; 128 push-constant bytes; as many storage buffers a stage as the game's programs bind (Sly 1 twelve in the vertex stage); D24S8 or D32S8; for a device without descriptor indexing `shaderSampledImageArrayDynamicIndexing`, 2 x N sampled images and N samplers a stage, N the most samplers of one of the game's programs | dynamic rendering, synchronization2, extended dynamic state, timeline semaphores, host query reset, timestamps, descriptor indexing, push descriptors, more than 128 push-constant bytes, multi-draw-indirect, geometry shaders, last-vertex provoking, demote, float16 and the rest of the `Vulkan: features:` log line |
+| Sly 1 on Vulkan also | | writes from the vertex stage (`vertexPipelineStoresAndAtomics`): its `glob.vert` stores the cached lighting. Without them a compute stage does ("Sly 1's cached lighting" below) |
+| OpenGL (desktop) | 4.3, or Mesa 4.0 - 4.2 with `ARB_shader_storage_buffer_object`, `ARB_multi_draw_indirect`, `ARB_copy_image` and `ARB_clip_control` (Linux) | |
+| OpenGL ES | 3.1 (Sly 2 / Sly 3: 3.2 + `EXT_clip_control`); Sly 1: 12 vertex storage blocks | vertex storage blocks in the other games |
+
+Device by device, as far as it follows from the code (not tried on any of them):
+
+- **Mali-G52 and its like on drivers of 2021 / 2022** (Vulkan 1.1, no dynamic rendering, no vertex storage blocks in
+  OpenGL ES): Sly 2, Sly 3 and the Hackpack ran on OpenGL ES already. Sly 1 now goes to Vulkan. Mali drivers of that
+  age probably report no vertex stage writes; a compute stage then fills Sly 1's cached lighting.
+- **GeForce 600 / 700 (Kepler, Windows driver 47x)**: Vulkan 1.2 without dynamic rendering. Used when the OpenGL
+  driver does not run the game. (Sly 1's Windows version opened a console of its own for a shader error and sent its
+  output there, so a log never showed one; it does now.)
+- **Intel Ivy Bridge on Linux**: Mesa's OpenGL 4.2 (crocus) through the restart below, else Mesa's Vulkan (hasvk).
+  On Windows its driver ends at OpenGL 4.0 and has no Vulkan: not supported.
+- **Adreno 619 and the other Adreno 6xx**: Vulkan 1.1 is enough, whatever extensions the driver has.
+
+## Vulkan without dynamic rendering (2027-01-01)
+
+`platform/vulkan/vk_compat.{h,cpp}` puts a replacement behind the entry point of whatever the driver lacks. The renderer
+records the same calls as ever; on a device that has everything nothing of it is installed.
+
+| Lacking | Replacement |
+|---|---|
+| dynamic rendering | a render pass object and a framebuffer for each instance, made on first use and kept; pipelines made for the compatible render pass. In-place reads, MSAA on the tile, density maps and multiview are off |
+| synchronization2 | `vkCmdPipelineBarrier` with the barriers' stages joined |
+| extended dynamic state | the state noted as it is set; each draw binds the pipeline made for it (implies the render pass objects) |
+| timeline semaphores | a fence a submission |
+| host query reset, timestamps | no GPU timings in the statistics |
+| descriptor indexing (or too little room for the one set of every texture) | each draw has a small set of its own textures, kept for the frame by what is in it; the programs' unbounded arrays get that size in their SPIR-V. A texture that is being drawn into is not put in a set (the black one is) |
+
+**When it is used** (`platform/older_vulkan.h`): where OpenGL runs such a device, it still does. The replacements are for
+
+1. a player who chose Vulkan in the settings, and a build with no OpenGL for the device;
+2. Auto, when OpenGL cannot run the game: no context, limits too low, or a program the driver does not build. The
+   largest program is built first in that case, so this is known before anything is shown. The same start then goes on
+   with Vulkan. `<user folder>/vulkan-older.txt` notes it: the next starts take Vulkan at once, until the game is
+   updated.
+
+The log says which: `Renderer: OpenGL cannot run the game here (why): Vulkan on the older driver instead` and
+`Vulkan: an older driver, used with render pass objects, ...; N storage buffers in a shader, vertex stage writes yes,
+...`. When neither runs the game, the line `graphics: Vulkan: why; OpenGL: why` ends the log and the launcher shows
+"The graphics chip of this device, or its driver, cannot run this game" with both reasons, in its 15 languages.
+
+**Mesa 4.0 - 4.2 (Linux)**, `platform/mesa_gl_version.h`: such a driver can have all that the games use of 4.3 as
+extensions and only lack something they never use (Ivy Bridge: stencil texturing). When no 4.3 window can be made the
+game looks for the four extensions above and starts itself again with `MESA_GL_VERSION_OVERRIDE=4.3`. A game that runs
+through Proton cannot do that for itself: put `MESA_GL_VERSION_OVERRIDE=4.3 MESA_GLSL_VERSION_OVERRIDE=430` before its
+command, or better use the Linux version.
+
+**Not done, and what it would take**
+
+- *OpenGL 4.0 - 4.2 without those extensions, OpenGL 3.3*: a second renderer. All draws go through multi-draw-indirect
+  with storage blocks, in every program of every game.
+- *Sly 1 on OpenGL ES without vertex storage blocks*: eleven of its twelve blocks are only read and could be texture
+  buffers as in Sly 2. The twelfth, the cached lighting, is written in the vertex stage, so it would have to come from
+  a compute stage as on Vulkan (next section).
+
+## Sly 1's cached lighting without writes from the vertex stage (2027-01-01)
+
+The game lights a static object once, where it stands at that time, and keeps the result for each vertex (the PS2's
+relight packets; `glob.trlk` Relight, then Baked). The port's `glob.vert` writes that cache (storage binding 7) in the
+draw that relights and reads it in later ones. On a device without `vertexPipelineStoresAndAtomics`:
+
+- `cmake/vulkan_shaders.py` (`CACHE_FILL`) builds a compute stage from `glob.vert` itself (`CANE_CACHEFILL`): the vertex
+  inputs are fetched from the vertex buffer, the outputs are plain variables, what `main` does not reach is left out.
+  The lighting code exists once.
+- The game calls `FillCache` before each relighting draw: one dispatch over the draw's vertices, with the draw's own
+  buffers, record and uniforms. The layer puts it ahead of the render pass the draw is in, also when that pass is
+  already being recorded (the commands are replayed later, a list stands before the pass). Only when an earlier draw of
+  the same pass has read the same cache, or without the worker thread (`SLY2N_VKTHREAD=0`), the pass is split.
+- The vertex stage only reads the cache (`CANE_CACHEREAD`), in the relighting draw too.
+- Without a working compute stage either: `CANE_NOVTXSTORE`, no cache; each baked draw computes the lighting for where
+  the object is now. An object that has moved since it was lit then looks different (the sliding doors of "Into the
+  Machine": purple insides in place of black), and it costs more GPU time. It is only the last resort.
+
+The start check of phones (`Sly1-Release/safehouse/gpucheck.h`) goes the same way when a driver's vertex stage writes do
+not work: as usual, compute stage, no cache. Log: `Vulkan: glob_cacheread: no storage writes in the vertex stage, a
+compute stage makes them`. Switches: `SLY2N_VKNOFEAT=vstores` (the compute stage), `vstores,computefill` (no cache),
+`SLY2N_VKFAIL=computefill` (its pipeline fails), `SLY1_GPUCHECK=1` with `SLY1_GPUCHECK_FAIL=N` (the check's steps).
+
+Tests (Linux, RX 9070, Mesa 26.2.8, 1170x540). The cache filled by the compute stage against the one the vertex stage
+writes, same draws, levels 103, 106, 201, 302, 401, 505: 1.3 million vertices, largest difference 6e-7. Pictures: equal
+to the normal path's but for single values of the last bit, also with the whole profile of an old phone. GPU time of a
+frame, normal / compute stage / no cache: title 0.19 / 0.19 / 0.38 ms, 103 0.39 / 0.40 / 0.75, 401 0.39 / 0.40 / 0.74.
+Validation with synchronization checks: no message. Not yet seen on a real Mali.
+
+**Switches for a test** (any device plays an older one): `SLY2N_VKNOFEAT=rendering,sync2,dynstate,timeline,hostquery,
+descindex` (each alone or together, beside the names it had: `eds3,dualsrc,provoking,geometry,demote,float16,nonuniform,
+depthbounds,multiview,vstores,computefill`), `SLY2N_VKAPI=1.1` / `1.2`, `SLY2N_VKNOPUSHDESC=1`, `SLY2N_VKPUSHBYTES=128`, `SLY2N_VKTILER=1`;
+an OpenGL that fails: `SLY2N_GLFORCEFAIL=1` (Sly 2, Sly 3), `SLY1_GLFORCEFAIL=1`, `AGL_GLFORCEFAIL=1` (Hackpack); Mesa
+4.2: `MESA_GL_VERSION_OVERRIDE=4.2 SAFEHOUSE_MESA_VERSION=test` (`SAFEHOUSE_MESA_VERSION=0` never starts again).
+
+**Tests (2027-01-01, Linux, RX 9070, Mesa 26.2.8)**. "Older" is `SLY2N_VKAPI=1.1` with all six features off; "phone" also
+without push descriptors, geometry shaders, dual-source and dynamic blend, last-vertex provoking, demote, float16,
+bindless textures and depth bounds, with 128 push-constant bytes and as a tile-based GPU. Each against the same scene
+on the normal path; 6 pictures a scene, Sly 1 40.
+
+| Check | Result |
+|---|---|
+| Normal path, build before vs after: Sly 1 (6 levels), Sly 2 (7 scenes, with MSAA and FSR), Sly 3 (7 scenes), Hackpack (3 games and the menu) | pixel-identical |
+| Older: Sly 1, Sly 3, Hackpack | pixel-identical (Sly 1's Piranha Lake: 8 pixels by 2 levels in 2 of 40) |
+| Older: Sly 2 | identical, or at most 21 pixels by 3 levels (the scaled and shaded dark areas) |
+| Phone, against the same device with dynamic rendering and the rest | Sly 2, Sly 3 pixel-identical; Sly 1 as the normal path |
+| Sly 2, Sly 3: each feature off alone; frames recorded without the worker thread; the hidden window's swapchain on and off; the software renderer (lavapipe) | as above |
+| Khronos validation layer 1.4: Sly 1 (6 levels), Sly 2, Sly 3, Hackpack on the older and the phone path | no message |
+| Which renderer a start takes (all four games): OpenGL good / bad / none, Mesa 4.2, neither, Vulkan chosen | as described above |
+| CPU time of 600 frames, median of 5, before / after / older: Sly 2 disco, Sly 2 Prague, Sly 3 Holland | 6.22 / 6.18 / 6.85 s, 6.03 / 5.87 / 6.64 s, 3.00 / 2.96 / 3.36 s |
+| Sly 1's Windows build under Proton with a driver that refuses GLSL 4.30 | before: the log ends at `OpenGL version`; after: the compiler's message and the reason |
+| ctest; Android arm64 (all targets); Windows x64 (all targets) | pass; build; build |
+
+The pictures of two runs differ in what runs by the voices' clock (subtitles, mouths) and in the radio pictures' noise.
+
+**Only a device can show**: whether a real Mali-G52, Kepler or Ivy Bridge driver keeps to what it reports, and how fast
+it is. The two log lines above say what it has.
+
+---
+
+# The first round: the Galaxy S21+ (2026-12-02)
 
 A public user's Galaxy S21+ (Snapdragon 888, Adreno 660, Android, OpenGL ES 3.2 V@0530.55.1) showed Sly 2 with only the
 HUD and line art: the world and the characters were missing. This note records the causes, the fixes for every game
@@ -42,9 +170,8 @@ Commit "Vulkan: run on Vulkan 1.1 / 1.2 devices through the 1.3 features' extens
 - SPIR-V is built for `vulkan1.1` (SPIR-V 1.3; was `vulkan1.2` / SPIR-V 1.5), which every 1.1 device accepts. The
   programs only use extensions there (nonuniform indexing, demote, float16, multiview).
 - The log line says when the extensions are used: `Vulkan: <GPU> (Vulkan 1.1, used as 1.1 + extensions, ...)`.
-- A device without dynamic rendering, synchronization2 or extended dynamic state is still refused, with the missing
-  piece named. A classic render-pass path for every pass would be needed for that; the renderer already has render
-  pass objects for the in-place read (`classicFetch`), but not for every pass. Such a device falls back to OpenGL / GLES.
+- A device without dynamic rendering, synchronization2 or extended dynamic state was still refused in this round, with
+  the missing piece named, and fell back to OpenGL / GLES. Since 2027-01-01 see above.
 - Test switch: `SLY2N_VKAPI=1.1` / `1.2` uses a newer device as one of that version. This machine's Mesa 26.2 has no
   `MESA_VK_VERSION_OVERRIDE`, so the switch is the way to run the 1.1 / 1.2 paths (feature structures, extension
   names, entry points) on RADV and lavapipe.
@@ -103,8 +230,9 @@ ShadowNet's Android code (`android_app.h` not found) since the trophies merge.
 
 - **Sly 1's OpenGL path** is unchanged. Its `glob.vert` *writes* a storage buffer from the vertex stage (the cached
   lighting, binding 7), which a texture buffer cannot replace. It also reads 11 more blocks there. Its own check in
-  `Sly1-Release/gl.cpp` reports a device below the limits. On Android, Sly 1 is built Vulkan-only
-  (`cmake/android.cmake`), so the Vulkan 1.1 change is what reaches older Adreno / Mali phones. It needs
+  `Sly1-Release/gl.cpp` reports a device below the limits. On Android, Sly 1 was built Vulkan-only
+  then (since: with OpenGL ES 3.1 as the fallback, for drivers with 12 vertex storage blocks), so the Vulkan 1.1 change
+  is what reaches older Adreno / Mali phones. It needs
   `vertexPipelineStoresAndAtomics`, which Adreno 6xx has.
 - **Desktop OpenGL below 4.3** (GL 3.3 / 4.0 / 4.1 / 4.2-only GPUs and drivers: GeForce 8-200, Radeon HD 2000-4000,
   Intel HD 2000-4000 on Windows) cannot run the GL renderers properly. They are built on GL 4.3: multi-draw-indirect,
@@ -149,7 +277,19 @@ Screenshots and logs were kept locally (`build/t/`, `build/qol-shots/android-old
   Quest still keeps the storage blocks (its log line `OpenGL: storage blocks: ...`).
 - **A real Adreno 6xx.** No Adreno 660 is at hand. The next log from the public user shows the driver's limits
   (`OpenGL: storage blocks: N in the vertex stage, ...`) and whether its Vulkan driver has `VK_KHR_dynamic_rendering`,
-  `VK_KHR_synchronization2` and `VK_EXT_extended_dynamic_state`. If it lacks one, Vulkan is refused with that name and
-  OpenGL ES (now fixed) runs. A classic render-pass path would be the next step.
-- **Validation layers.** The Khronos validation layer is not installed on this machine, so the 1.1 / 1.2 runs were
-  checked by their pictures, not by the validation layer.
+  `VK_KHR_synchronization2` and `VK_EXT_extended_dynamic_state`. If it lacks one, OpenGL ES (now fixed) runs, or
+  Vulkan with its replacement (above).
+- **Validation layers.** The Khronos validation layer was not installed on this machine then, so the 1.1 / 1.2 runs were
+  checked by their pictures. It is used in the tests of 2027-01-01 above.
+
+## Intel HD Graphics 620 on Windows: blocks of wrong light (2027-01-01)
+
+Two players with this GPU saw screen-aligned rectangles (32 x 16 pixels at 1080p) in the Hackpack's sky and minigames.
+They are 8 x 4 texels of the quarter-size targets that the god rays, the bloom and the depth of field draw and sample in
+turn; the full-size layers are clean. That is the unit of this generation's lossless colour compression.
+
+- Not reproduced: no such GPU here. Checked without a finding: Khronos validation with synchronisation validation over
+  the title and the three minigames, and new images filled with a loud colour (`SLY2N_VKPOISON=1`: the same pictures).
+- A precaution, not a proven repair: on Intel's Windows driver with a ninth-generation GPU, colour targets of up to
+  960 x 540 are made with the storage usage, which that generation cannot compress. `SLY2N_VKSMALLPLAIN=0` switches it
+  off, `=1` switches it on with any GPU (same pictures on an AMD GPU).

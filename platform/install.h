@@ -449,6 +449,8 @@ inline json makeManifest(
         for (auto& e : fs::recursive_directory_iterator(root / directory))
             if (e.is_regular_file()) files.push_back(e.path());
     files.push_back(root / "extraction_manifest.json");
+    // (a changed USA disc's menu strings, sly1_disc.h)
+    if (fs::is_regular_file(root / "Text" / "English.json")) files.push_back(root / "Text" / "English.json");
     std::sort(files.begin(), files.end());
     json manifest = {{"schema", 1},
                      {"asset_version", assetVersion},

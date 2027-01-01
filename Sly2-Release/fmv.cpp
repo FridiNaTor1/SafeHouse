@@ -941,7 +941,11 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
                 const std::string path = std::string(s_szTap) + "/movie-" + std::to_string(fk.id) + ".txt";
                 if (std::FILE* pf = std::fopen(path.c_str(), stats.cframe == 0 ? "w" : "a"))
                 {
+#ifdef __WIIU__
                     std::fprintf(pf, "%d %016llx %.6f %.4f %.4f\n", stats.cframe, static_cast<unsigned long long>(h), pic.tDuration, pic.tShow, t);
+#else
+                    std::fprintf(pf, "%d %016llx %.6f\n", stats.cframe, static_cast<unsigned long long>(h), pic.tDuration);
+#endif
                     std::fclose(pf);
                 }
             }

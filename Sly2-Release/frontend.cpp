@@ -11,7 +11,9 @@
 #include "frontend.h"
 #include "speedrun.h"
 #include "trophies.h"
+#ifndef __WIIU__
 #include "shadownet/saves.h"
+#endif
 #include <ctime>
 #include "savedata.h"
 #include "cheat.h"
@@ -769,6 +771,7 @@ bool FWriteSaveSlot(int islot)
     std::string err;
     if (!FWriteGameSaveBlock(s.path, gs, err)) { std::printf("save: %s\n", err.c_str()); return false; }
     WriteModSave(s.path);   // (mod packages' custom tasks: the side file, modsave.h; nothing without them)
+#ifndef __WIIU__   // (no launcher there)
     {
         // (ShadowNet, shadownet/saves.h: the launcher's Cross-Saves describe the slot from this side file)
         CRef r = RefProgressOfSave(gs, {"episodeBest"});
@@ -777,6 +780,7 @@ bool FWriteSaveSlot(int islot)
         shadownet::saves::writeSide(cane::path(s.path), "Episode " + std::to_string(iep) + " - " + std::to_string(pct) + "%",
                                     {{"percent", pct}, {"episode", iep}}, static_cast<int64_t>(std::time(nullptr)));
     }
+#endif
     s.save = gs;
     s.fFile = true;
     s.tWrite = std::filesystem::last_write_time(cane::path(s.path), ec).time_since_epoch().count();
@@ -1015,11 +1019,13 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
     const int iep = NRef(RefProgressOfSave(*pgs, {"episodeCurrent"}));
     const WREC* pw = iep >= 0 && iep < 9 ? PwrecEpisodeMain(iep) : nullptr;
     const int pct = iep >= 0 && iep < 9 ? NRef(RefProgressOfSave(*pgs, {"episode", s_aszEpisode[iep], "percent_complete"})) : 100;
+#ifdef __WIIU__
     std::printf("game: the save's episode %d, %d %% done; episodes:", iep, pct);
     for (int i = 0; i < 9; ++i)
         std::printf(" %d (%.0f s, %d %%)", i, GRef(RefProgressOfSave(*pgs, {"episode", s_aszEpisode[i], "dt"})),
                     NRef(RefProgressOfSave(*pgs, {"episode", s_aszEpisode[i], "percent_complete"})));
     std::printf("\n");
+#endif
     bool fMain = pw && pct < 100;
 #ifdef __WIIU__
     // (the episode menu's world is episode 0's too: a save made there with the museum not finished, which only a game begun
@@ -1056,8 +1062,11 @@ void UpdateFrontEnd(SW* psw)
         if (g_islotCur >= 0) StartGameFromSave(psw, &g_aslot[g_islotCur].save);   // (0x1ACC38(1) first)
         else StartNewGameFromTitle(psw);
     };
+#ifdef __WIIU__
     if (g_transition.fWipeReq) {}   // (the game starts already, the wipe over the title: no more input for it)
-    else if (s_fTitle && !FMenuShown() && s_fTitleCardWait)
+    else
+#endif
+    if (s_fTitle && !FMenuShown() && s_fTitleCardWait)
     {
         // (the European title's first Start turned the card on: once its messages are answered, that Start's game)
         if (FCardSettled())

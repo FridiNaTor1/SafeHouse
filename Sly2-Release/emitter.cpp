@@ -2288,6 +2288,16 @@ bool EmitLoParticlesAt(LO* plo, int c, const glm::vec3* apos, const glm::vec3* a
     InsertPsysParticles(pe, c, apos, avel, at0, at1, nullptr, nullptr);
     return true;
 }
+void SetEmitterOption(LO* plo, int eopid, const OPTVAL& v)
+{
+    EMITTERN* pe = PemitterOf(plo);
+    if (!pe) return;
+    const uint32_t va = VA_AEOPID + uint32_t(eopid) * 0x28;
+    if (!(g_disc.U32Elf(va + 4) & 0x80)) return;
+    const FIELDREF r = FieldOfGetter(pe, g_disc.U32Elf(va + 0x24), g_disc.U32Elf(va + 0x18));
+    WriteOptionValue(pe, r, int(g_disc.U32Elf(va)), v);
+}
+
 float GEmitterLo(LO* plo, bool fEmitb, int off)
 {
     EMITTERN* pe = plo ? PemitterOf(plo) : nullptr;

@@ -5,6 +5,7 @@
 #include "eval.h"
 #include "ref.h"
 
+#include "../platform/le_data.h"
 #include "../platform/platform.h"
 #include "../platform/safe_paths.h"
 
@@ -102,8 +103,8 @@ struct RD
         if (n > cb - ib) throw std::runtime_error("past the end of the part");
     }
     uint8_t U8() { Need(1); return pb[ib++]; }
-    uint16_t U16() { Need(2); uint16_t v; std::memcpy(&v, pb + ib, 2); ib += 2; return v; }
-    uint32_t U32() { Need(4); uint32_t v; std::memcpy(&v, pb + ib, 4); ib += 4; return v; }
+    uint16_t U16() { Need(2); uint16_t v; std::memcpy(&v, pb + ib, 2); ib += 2; return cane::endian::FromLe(v); }
+    uint32_t U32() { Need(4); uint32_t v; std::memcpy(&v, pb + ib, 4); ib += 4; return cane::endian::FromLe(v); }
 };
 struct WR
 {
@@ -562,12 +563,12 @@ struct SPLICEWRITER
                 const long v = Integer(tok.s);
                 if (i == 0)
                 {
-                    const int32_t s32 = int32_t(v);
+                    const int32_t s32 = cane::endian::FromLe(int32_t(v));
                     std::memcpy(abDebug, &s32, 4);
                 }
                 else
                 {
-                    const int16_t s = int16_t(v);
+                    const int16_t s = cane::endian::FromLe(int16_t(v));
                     std::memcpy(abDebug + 4 + (i - 1) * 2, &s, 2);
                 }
                 Advance();
@@ -857,6 +858,7 @@ bool FSpliceFromText(const std::string& text, std::vector<uint8_t>& ab, std::str
             w.Expect(TOK::Close, "')' (the module's end)");
             ++c;
         }
+        c = cane::endian::FromLe(c);
         std::memcpy(ab.data() + ibCount, &c, 4);
         return true;
     }
@@ -1165,7 +1167,7 @@ bool FRavelWorldFrom(const nlohmann::json& index, const PFNPARTBYTES& pfnBytes, 
                             abPart.insert(abPart.end(), abFile.begin() + std::ptrdiff_t(r.ib), abFile.begin() + std::ptrdiff_t(r.ib + r.cb));
                             ++c;
                         }
-                    const int16_t c16 = int16_t(c);
+                    const int16_t c16 = cane::endian::FromLe(int16_t(c));
                     std::memcpy(abPart.data(), &c16, 2);
                     pad16(abPart);
                 }
@@ -1252,7 +1254,7 @@ bool FRavelWorldFrom(const nlohmann::json& index, const PFNPARTBYTES& pfnBytes, 
                         abNew.insert(abNew.end(), abPart.begin() + std::ptrdiff_t(r.ib), abPart.begin() + std::ptrdiff_t(r.ib + r.cb));
                         ++c;
                     }
-                const int16_t c16 = int16_t(c);
+                const int16_t c16 = cane::endian::FromLe(int16_t(c));
                 std::memcpy(abNew.data(), &c16, 2);
                 while ((ab.size() + abNew.size()) % 16) abNew.push_back(0);
                 abPart = std::move(abNew);

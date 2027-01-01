@@ -11,6 +11,9 @@
 #include "../platform/mod_package.h"
 #include "../platform/platform.h"
 #include "../platform/safe_paths.h"
+#ifdef __WIIU__
+#include "../platform/wiiu/wiiu_runtime.h"
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -591,7 +594,10 @@ bool CDisc::FRecognize(const std::string& szBoot, std::vector<uint8_t>&& elf, co
         const uint32_t va = VaRegion(pdisc->apatch[i].vaUsa);
         for (const SEG& seg : m_aseg)
             if (va >= seg.va && va + 4 <= seg.va + seg.cb)
-                std::memcpy(m_abElf.data() + seg.offset + (va - seg.va), &pdisc->apatch[i].u, 4);
+            {
+                const uint32_t u = cane::endian::FromLe(pdisc->apatch[i].u);   // (the executable is little-endian)
+                std::memcpy(m_abElf.data() + seg.offset + (va - seg.va), &u, 4);
+            }
     }
     if (m_region != DISCREGION::Usa) std::printf("disc: %s\n", m_szDisc);
     return true;
@@ -828,7 +834,11 @@ void CDisc::ReportModScriptWarnings(const std::vector<std::string>& arelScripts,
     std::fflush(stdout);
     std::fprintf(stderr, "%s\n", msg.c_str());
     std::fflush(stderr);
+#ifdef __WIIU__
+    CaneWiiU::QuitToMenu();   // (_Exit does not end a title there)
+#else
     std::_Exit(3);
+#endif
 }
 
 std::vector<uint8_t> CDisc::ReadWorldParts(const FK& fk, bool fReduced) const

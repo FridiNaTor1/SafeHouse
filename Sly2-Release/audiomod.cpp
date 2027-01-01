@@ -24,6 +24,7 @@
 #include "audio.h"
 #include "wavfile.h"
 
+#include "../platform/le_data.h"
 #include "../platform/platform.h"
 
 #include <algorithm>
@@ -122,6 +123,7 @@ bool FReadWav(const std::string& path, WAV& wav, std::string& error)
             {
                 float f;
                 std::memcpy(&f, p, 4);
+                f = cane::endian::FromLe(f);
                 v = int(std::lround(std::clamp(f, -1.0f, 1.0f) * 32767.0f));
             }
             else if (bits == 16) v = int16_t(Le16(p));

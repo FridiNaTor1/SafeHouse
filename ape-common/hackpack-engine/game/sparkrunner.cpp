@@ -3683,7 +3683,14 @@ void Update(GameApp& app, float dt, uint32_t pressed, uint32_t held) {
             g.ballPos = {g.goalPos[0], g.goalPos[1] + 3.0f, g.goalPos[2]}, g.ballVel = {0, 0, 0};
             ape::TraceCall("SR_AutoplayAssist", "to the goal (%.1f %.1f %.1f) after %d falls @%d", g.goalPos[0], g.goalPos[1], g.goalPos[2], g.missionDeaths, ape::Frame());
         }
-        updatePlay(dt, pressed);
+        // The rails take the ball by its place after each step (railCatch: the first half of the next rail, within 10 m),
+        // at 68 m/s: a long step carries it past the next rail's first half (or over the board behind the rail), and it
+        // falls at the end of the rail. So longer frames are played in steps of at most the original's update (59.94 Hz):
+        // every rail's end then goes as at 60 frames per second.
+        {
+            const int steps = std::max(1, int(std::ceil(dt * 59.94f - 0.05f)));
+            for (int i = 0; i < steps && g.mode == Mode::Play; ++i) updatePlay(dt / float(steps), i == 0 ? pressed : 0);
+        }
         trailStep(dt, g.mode == Mode::Play);
         placeBall();
         cameraPlace(false, dt);

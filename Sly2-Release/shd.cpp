@@ -412,7 +412,7 @@ SAA* PsaaLoadFromBrx(bool fOwned, CBinaryInputStream* pbis)
     pbis->ReadBytes(psaa->ab, sizeof(psaa->ab));
     // orig: 0x001ED8E0 (SAA base init from the description)
     cane::endian::LoadLe(&psaa->oid, psaa->ab + 0, 4);
-    cane::endian::LoadLe(&psaa->grf, psaa->ab + 4, 4);
+    cane::endian::LoadLe(&psaa->id, psaa->ab + 4, 4);
     uint16_t u;
     cane::endian::LoadLe(&u, psaa->ab + 8, 2); psaa->n20 = u;
     cane::endian::LoadLe(&u, psaa->ab + 0xA, 2); psaa->cframe = u;
@@ -512,8 +512,8 @@ bool FDecodeTexture(const BMP* pbmp, const CLUT* pclut, std::vector<uint8_t>& rg
         if (fT8) index = (index & 0xE7) | ((index & 8) << 1) | ((index & 16) >> 1);
         const uint32_t color = index < pal.size() ? pal[index] : 0;
         // (the colour's value as RGBA bytes, R first: the same bytes as a little-endian copy)
-        uint8_t* pb = rgba.data() + i * 4;
-        pb[0] = uint8_t(color); pb[1] = uint8_t(color >> 8); pb[2] = uint8_t(color >> 16); pb[3] = uint8_t(color >> 24);
+        const uint32_t le = cane::endian::FromLe(color);
+        std::memcpy(rgba.data() + i * 4, &le, 4);
     }
     return true;
 }

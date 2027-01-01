@@ -25,6 +25,8 @@
 
 #include "brx.h"
 #include "disc.h"
+#include "emitter.h"
+#include "jt.h"
 #include "lo.h"
 #include "sidebag.h"
 #include "smrun.h"
@@ -35,6 +37,7 @@
 #include "hudwidget.h"
 #include "ai.h"
 #include "aijobs.h"
+#include "aipursuit.h"
 
 #include <algorithm>
 #include <set>
@@ -942,6 +945,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         return ref;
     }
     if (SMA* psma = dynamic_cast<SMA*>(pbasic)) return RefSmaOption(bifk, psma, optid, pref);
+    if (SAA* psaa = dynamic_cast<SAA*>(pbasic)) return RefSaaOption(bifk, psaa, optid, pref);
     if (PADCTL* ppc = dynamic_cast<PADCTL*>(pbasic))
     {
         // the controller state (class 0x89): 900..907 its sticks (EOPIDs 987..994, fields +0x10..+0x2C), 908 / 909
@@ -1183,11 +1187,28 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     popt->aval.assign(1, OptvalFromRef(*pref));
     // a field EOPID (grf 0x90): the value lands in the object's field at +0x18's offset, as the loader stores it
     // (brx.cpp; e.g. Bentley's dart kind 774 at +0x16D8, which his 0x1357C0 reads)
-    if (bifk == 110 && (grf & 0x90) && !(grf & 0x2000))
+    // or in the jump target description's (grf 0x2000 with its getter, jt.cpp), e.g. a lit TNT barrel's height (EOPID
+    // 832), -5000 until the next one drops: nobody jumps into it (#100)
+    const uint32_t pfnPart = (grf & 0x2000) ? g_disc.U32Elf(vaEopid + 0x24) : 0;
+    // the other parts a script writes at run time (the getters give them, made when missing): a target point (a child),
+    // the guard's first attack (a child, the same options of its own), an emitter's record, a camera zone's entry
+    LO* ploPart = nullptr;
+    if (bifk == 110 && (grf & 0x2000))
+        switch (pfnPart)
+        {
+        case 0x1F7B98: if (FIsLoDerivedFrom(plo, 0x30)) ploPart = PloEnsureChild391(static_cast<ALO*>(plo)); break;
+        case 0x20A9C0: if (LO* ploAction = PloEnsureGuardAction(plo)) RefOptionImpl(110, ploAction, optid, pref); break;
+        case 0x221958: SetZoneEntryField(plo, eopid, popt->aval[0]); break;
+        default: SetEmitterOption(plo, eopid, popt->aval[0]); break;   // (nothing for the others)
+        }
+    if (bifk == 110 && (grf & 0x90) && (!(grf & 0x2000) || ploPart || FJtDescGetter(pfnPart)))
     {
         OPTVAL& v = popt->aval[0];
         const int k = static_cast<int>(g_disc.U32Elf(vaEopid));
-        const uint32_t ib = g_disc.U32Elf(vaEopid + 0x18);
+        // (the script's own offset +0x10: a field the load never sets (grf 0x12) has no +0x18)
+        const uint32_t ib = g_disc.U32Elf(vaEopid + ((grf & 0x10) ? 0x10 : 0x18));
+        LO* ploField = ploPart ? ploPart : plo;
+        const uint32_t pfnField = ploPart ? 0 : pfnPart;
         // the value converted to the field's type (0x201110: a float field takes RefCoerceF32 0x129DA8 of a
         // non-float, an int field RefCoerceS32 0x129D58 (a truncation) of a non-int), e.g. Elephant Rampage's crawl
         // trigger setting the rats' radii 886 / 887 to 1500 / 1000: integers into float fields, whose float word
@@ -1204,12 +1225,15 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             {
                 uint32_t u;
                 std::memcpy(&u, &v.ag[i], 4);
-                plo->SetField(0, ib + 4 * i, u);
+                ploField->SetField(pfnField, ib + 4 * i, u);
             }
-        else plo->SetField(0, ib, static_cast<uint32_t>(v.n));
+        else ploField->SetField(pfnField, ib, static_cast<uint32_t>(v.n));
         // (a guard's health +0x33C is GUARD::n33C natively)
         if (eopid == 255)
             if (GUARD* pg = PguardFromLo(plo)) pg->n33C = v.n;
+        // (its +0x4A0, GUARD::f4A0, read by 0x20D020: whether nothing below it makes it fall, e.g. off for the surprise cobras)
+        if (eopid == 291)
+            if (GUARD* pg = PguardFromLo(plo)) pg->f4A0 = v.n;
     }
     if (bifk == 110 && SLY2N_ENV("SLY2N_OPTPRINT"))
     {

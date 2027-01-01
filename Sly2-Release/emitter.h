@@ -54,6 +54,10 @@ void SetParticleCamera(const glm::vec3& pos, const glm::vec3& dirView, const glm
 struct LO;
 bool EmitLoParticlesAt(LO* plo, int c, const glm::vec3* apos, const glm::vec3* avel, const float* at0, const float* at1);
 float GEmitterLo(LO* plo, bool fEmitb, int off);
+// A field of an emitter's / explosion's record (EOPID with a getter, grf 0x2000) a script sets at run time; nothing for
+// another object.
+struct OPTVAL;
+void SetEmitterOption(LO* plo, int eopid, const OPTVAL& v);
 // Prints the emitters (oid, position, kinds, shader) for finding them.
 void DumpEmitters();
 

@@ -86,7 +86,8 @@ submodule), Sly 2 and Sly 3.
 ## Wii U
 
 Sly 2 only, with [devkitPro](https://devkitpro.org) (devkitPPC, wut and the Wii U portlibs) and Python 3. It has its own
-makefile, `wiiu/Makefile`; CMake is not used. The movies need FFmpeg 7.1's MPEG-2 decoder, built once from its sources:
+makefile, `wiiu/Makefile`; CMake only writes two headers. The movies need FFmpeg 7.1's MPEG-2 decoder, built once from
+its sources (7.1 or 7.1.1); devkitPro's image `docker.io/devkitpro/devkitppc` has everything else:
 
 ```sh
 export DEVKITPRO=/path/to/devkitPro
@@ -94,9 +95,14 @@ wiiu/ffmpeg.sh /path/to/ffmpeg-7.1 /path/to/ffmpeg-wiiu
 wiiu/build.sh FFMPEG=/path/to/ffmpeg-wiiu/prefix
 ```
 
-`wiiu/out/sly2.wuhb` starts from the Homebrew Launcher in Aroma, with the disc's files on the SD card. `wiiu/builder` is a
-Windows program that makes an installable title from the player's own disc image. The Wii U's code is in
+`wiiu/out/sly2.wuhb` starts from the Homebrew Launcher in Aroma, with the game's files (the folder SafeHouse installs, or
+the disc's own files) in `wiiu/sly2/data` on the SD card. `wiiu/builder` is a
+Windows program that makes an installable title from the player's own disc image. The picture needs CafeGLSL's
+`glslcompiler.rpl` (from its releases) in the SD card's `wiiu/libs` folder (`GFX=stub` builds the game without a picture, to test its logic). The Wii U's code is in
 `platform/wiiu`; in the shared files it is inside `#ifdef __WIIU__`.
+
+The Wii U version was tried with the European 2.01 disc on one console. It has no ShadowNet, trophies, speedrunner mode
+or local co-op.
 
 ## Options
 

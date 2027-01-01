@@ -64,6 +64,7 @@ public:
 
     // fVisible false: an invisible window (headless screenshots).
     bool FInit(int width, int height, bool fVisible, const char* title, std::string& error);
+    bool FStart(int width, int height, bool fVisible, const char* title, std::string& error);   // (FInit: one try)
     void CreateFramebuffers(int w, int h);
     // The scene target to draw into this frame.
     GLuint FboScene() const { return fboMsaa ? fboMsaa : fbo; }

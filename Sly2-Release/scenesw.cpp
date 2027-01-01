@@ -62,8 +62,8 @@ PLACEDELTA PlaceGlobsetPrepare(ALO* palo, SCENEGLOBSET& sgs)
         for (size_t i = 0; i < gs.aglob.size(); ++i)
             sgs.apxfOwner[i] = gs.aglob[i].oidOwner >= 0 ? PxfFindAlo(palo, gs.aglob[i].oidOwner) : nullptr;
         sgs.fOwners = true;
-        sgs.averPlaced.assign(gs.aglob.size(), 0);
 #ifdef __WIIU__
+        sgs.averPlaced.assign(gs.aglob.size(), 0);
         sgs.aplace.resize(gs.aglob.size());
         sgs.fAnySkin = false;
         for (size_t i = 0; i < gs.aglob.size(); ++i)

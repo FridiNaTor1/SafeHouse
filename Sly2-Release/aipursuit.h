@@ -60,6 +60,8 @@ struct ACTIONOBJ
     KINDE kinde;                  // +0xC0 what it plays (364 {oid, grf})
 };
 ACTIONOBJ* PactionOf(LO* plo, GUARD* pg);
+// orig: 0x0020A9C0 (a guard's first attack action (+0xEDC), made (class 0x78, oid 0x2CC) when it has none)
+LO* PloEnsureGuardAction(LO* plo);
 void PostLoadGuardAction(LO* plo); // orig: 0x0020AE18
 // orig: 0x001758A0
 ACTIONOBJ* PactionSelect(GUARD* pg, LO* ptarget, TARGETREC* pgate);

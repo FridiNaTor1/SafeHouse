@@ -715,6 +715,14 @@ void LayoutDevice(const FONTBRX* pfont, const FONTBRX* pfontIcons)
         const float h = DuIcon(*play, b) * dev.sy;
         aobs.push_back({glm::vec2(p.x * kSq, p.y), 0.5f * h + 3.0f, 0.44f * h, (int(b) <= int(Button::North) || b == Button::Back || b == Button::Start ? 0.56f : 0.44f) * h});
     }
+    // (the picture's own Home / Guide button, which has no icon here: no line runs over it)
+    if (!fVr)
+    {
+        const float* pu = play->aPos[int(Button::Guide)];
+        const glm::vec2 p = pos(pu[0], pu[1]);
+        const float h = DuIcon(*play, Button::Guide) * dev.sy;
+        aobs.push_back({glm::vec2(p.x * kSq, p.y), 0.5f * h + 3.0f, 0.44f * h, 0.0f});
+    }
     dev.fValid = true;
     if (fVr)
     {
@@ -750,6 +758,7 @@ void LayoutDevice(const FONTBRX* pfont, const FONTBRX* pfontIcons)
     }
     // (every order is some 20 ms on the Wii U, and the page asks again each picture: the answers kept by all they are
     // made from, bit for bit)
+#ifdef __WIIU__
     struct KEPTSLOTS { std::string key; std::vector<glm::vec4> abox; std::vector<int> atarget; };
     static std::vector<KEPTSLOTS> s_akeptslots;
     std::string keySlots;
@@ -768,10 +777,14 @@ void LayoutDevice(const FONTBRX* pfont, const FONTBRX* pfontIcons)
     const KEPTSLOTS* pkept = nullptr;
     for (const KEPTSLOTS& kept : s_akeptslots)
         if (kept.key == keySlots) pkept = &kept;
+#endif
     // (the box of slot s's label drawn in slot t)
     std::vector<glm::vec4> abox(cslot * cslot);
+#ifdef __WIIU__
     if (pkept) abox = pkept->abox;
-    else for (size_t i = 0; i < cslot; ++i)
+    else
+#endif
+    for (size_t i = 0; i < cslot; ++i)
         for (size_t t = 0; t < cslot; ++t) abox[i * cslot + t] = BoxOfLabelIn(s_page.aslot[t], s_page.aslot[i].text, pfont, pfontIcons);
     const glm::vec4 boxDevice(pos(pdev->ux0, pdev->uy0).x, pos(pdev->ux0, pdev->uy0).y, pos(pdev->ux0 + dev.uw, 0).x,
                               pos(0, pdev->uy0 + dev.uh).y);
@@ -806,8 +819,11 @@ void LayoutDevice(const FONTBRX* pfont, const FONTBRX* pfontIcons)
         for (size_t i = 0; i < aroute.size(); ++i) cost += CostOfRoute(aroute[i], i, aroute, aiobs, aobs);
         return cost;
     };
+#ifdef __WIIU__
     if (pkept) atarget = pkept->atarget;
-    else if (!FEnvOff("SLY2N_CTLRELAY") && aislotPerm.size() >= 2 && aislotPerm.size() <= 7)
+    else
+#endif
+    if (!FEnvOff("SLY2N_CTLRELAY") && aislotPerm.size() >= 2 && aislotPerm.size() <= 7)
     {
         std::vector<int> aperm = aislotPerm;   // (sorted: the identity first)
         std::vector<int> at = atarget;
@@ -819,11 +835,13 @@ void LayoutDevice(const FONTBRX* pfont, const FONTBRX* pfontIcons)
             if (cost < costBest - 1.0f) { costBest = cost; atarget = at; }
         } while (std::next_permutation(aperm.begin(), aperm.end()));
     }
+#ifdef __WIIU__
     if (!pkept)
     {
         if (s_akeptslots.size() >= 64) s_akeptslots.clear();
         s_akeptslots.push_back({std::move(keySlots), abox, atarget});
     }
+#endif
     s_page.aislotTarget = atarget;
 
     // the routes, from the label ends of the slots the labels are drawn in

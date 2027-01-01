@@ -34,6 +34,9 @@ RTGT* PrtgtGet(int irtgt);
 int IrtgtAcquire(const void* powner);
 // orig: 0x001BED18 (the target side: given back)
 void ReleaseRtgt(const void* powner);
+// orig: 0x0020E890 (the targets are part of the SW it clears): free in every new world. The owners are not called, they
+// go with the old world. (A talk cut short by a world change kept both targets: empty windows in every later talk.)
+void ResetRtgts();
 int IrtgtOfOwner(const void* powner);
 // The owner's camera this frame: its position and the object's MATRIX3 rows b0, b1, b2 (as 0x1A6318 returns them).
 void SetRtgtCamera(int irtgt, const glm::vec3& pos, const glm::vec3& b0, const glm::vec3& b1, const glm::vec3& b2,

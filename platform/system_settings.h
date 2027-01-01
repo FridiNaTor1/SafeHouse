@@ -107,7 +107,12 @@ enum PromptStyleValue : int { Prompt_Auto = 0, Prompt_PlayStation = 1, Prompt_Xb
                               // (VR controllers: controller_family.h isVrFamily)
                               Prompt_MetaQuest = 13, Prompt_ValveIndex = 14, Prompt_SteamFrame = 15, Prompt_ViveWand = 16,
                               Prompt_Pico = 17,
-                              Prompt_WiiUGamePad = 18, Prompt_Last = Prompt_WiiUGamePad };
+                              Prompt_WiiUGamePad = 18,   // (the Wii U only: the other platforms' lists end before it)
+#ifdef __WIIU__
+                              Prompt_Last = Prompt_WiiUGamePad };
+#else
+                              Prompt_Last = Prompt_Pico };
+#endif
 inline constexpr int kInternalResolutions[] = { 0, 360, 480, 720, 1080, 1440, 2160 };
 // v11 video options (ThiefRush's layout; Sly2-Release does not read them yet).
 enum UpscalerValue : int { Upscale_Bilinear = 0, Upscale_Fsr1 = 1 };

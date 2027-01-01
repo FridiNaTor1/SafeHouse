@@ -475,7 +475,6 @@ bool FListHierarchyXfs(ALO* palo, uint64_t& gen, std::vector<XF*>& apxf)
         if (FCidDerivedFrom(pc->Cid(), 0x30) && !FListHierarchyXfs(static_cast<ALO*>(pc), gen, apxf)) return false;
     return true;
 }
-#endif
 // (UpdateAloHierarchyWorlds with the passes' numbers from a block taken at once: NextGenXfWorld's 64-bit atomic takes a
 // lock shared by all cores on the Wii U, for each object)
 void WalkHierarchyWorlds(ALO* palo, uint64_t& gen)
@@ -488,6 +487,7 @@ void WalkHierarchyWorlds(ALO* palo, uint64_t& gen)
     for (LO* pc : palo->aploChild)
         if (FCidDerivedFrom(pc->Cid(), 0x30)) WalkHierarchyWorlds(static_cast<ALO*>(pc), gen);
 }
+#endif
 void UpdateAloRootsWorldsParallel(const std::vector<ALO*>& apaloRoot)
 {
 #ifdef __WIIU__
@@ -843,7 +843,8 @@ void CloneAloData(const ALO* paloSrc, ALO* paloDst)
             if (e.pxf) e.pxf->pvA8 = &e;
         }
     paloDst->uMeta = paloSrc->uMeta;
-    paloDst->pglobset = paloSrc->pglobset;
+    // (orig 0x16EA80: the meshes are shared; an animation marked as the object's own is copied, e.g. the ballroom's guests)
+    paloDst->pglobset = FGlobsetOwnSaas(paloSrc->pglobset.get()) ? PglobsetCloneOwnSaas(paloSrc->pglobset.get(), paloDst) : paloSrc->pglobset;
     // (drawable as the loaded one: +0x40 bit 8 with its glob set, LoadAloFromBrx's; a copy's flags start from InitLo)
     if (paloDst->pglobset && !paloDst->pglobset->aglob.empty()) paloDst->grfUpd |= 8;
     paloDst->asoe = paloSrc->asoe;

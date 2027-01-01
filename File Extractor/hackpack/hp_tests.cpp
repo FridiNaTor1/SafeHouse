@@ -517,6 +517,24 @@ void testPkgEdat() {
     sfo.insert(sfo.end(), val.begin(), val.end());
     sfo.resize(45 + 16, 0);
     CHECK(hp::parseSfo(sfo)["TITLE_ID"] == "NPUA80882");
+
+    // ---- the European release is named in the message, from RPCS3's folder and from its game folder
+    const fs::path hdd = fs::temp_directory_path() / ("hp-european-test-" + std::to_string(std::random_device{}()));
+    const fs::path game = hdd / "game" / hp::kEuropeanTitleId;
+    fs::create_directories(game / "USRDIR");
+    std::memcpy(sfo.data() + 45, hp::kEuropeanTitleId, 9);
+    for (const fs::path& f : {game / "USRDIR" / "EBOOT.BIN", game / hp::kDataEdat, game / "PARAM.SFO"})
+        std::ofstream(f, std::ios::binary).write(reinterpret_cast<const char*>(sfo.data()), std::streamsize(sfo.size()));
+    for (const fs::path& chosen : {hdd, game}) {
+        std::string message;
+        try {
+            hp::openSource(chosen, keys);
+        } catch (const std::exception& e) {
+            message = e.what();
+        }
+        CHECK(message == hp::kEuropeanGame);
+    }
+    fs::remove_all(hdd);
 }
 
 void testFormats() {

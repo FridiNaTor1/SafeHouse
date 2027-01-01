@@ -2328,8 +2328,13 @@ void UpdateMenu(SW* psw)
     case 7:
     {
         // (the Japanese build: Circle selects, Cross goes back, Square erases: region.h)
+#ifdef __WIIU__
+        constexpr uint32_t grfCloud = 0;   // (no network: platform/wiiu/net_stub.cpp)
+#else
+        const uint32_t grfCloud = 0x100 | cloudsave::BtnUpload();
+#endif
         const uint32_t grf = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | BtnMenuErase() |
-                                               (FDataAccess() ? 0xC | 0x100 | cloudsave::BtnUpload() : 0));
+                                               (FDataAccess() ? 0xC | grfCloud : 0));
         // (lang) the Language... page left with a new language waiting: restart now or from the next area (FAskLanguageReload)
         if ((grf & (0x800 | BtnMenuBack())) && pe->fCanCancel && FLanguagePage(*pe) && FAskLanguageReload((grf & 0x800) != 0)) return;
         if (grf & 0x800) { if (pe->fCanCancel) CloseMenu(); return; }
@@ -2354,7 +2359,7 @@ void UpdateMenu(SW* psw)
             ShowCardMessage(0x20);
             return;
         }
-        if (FDataAccess() && (grf & (cloudsave::BtnUpload() | 0x100)))
+        if (FDataAccess() && (grf & grfCloud))
         {
             // (ShadowNet, cloudsave.h) Select: Cross-Saves (the cloud save into an empty slot, or the selected slot's game
             // to the cloud); Square: straight to Upload to Cloud
@@ -2472,7 +2477,11 @@ std::string StrMenuScript(int id)
         const float g = DtSlot(IslotOfRow(pe->isel));
         // (ShadowNet, cloudsave.h) Cross-Saves on the help's second line, as the save page's Erase (which keeps the
         // line when the slot has a game: the button works there too)
+#ifdef __WIIU__
+        const std::string strHint;   // (no Cross-Saves)
+#else
         const std::string strHint = "\n" + cloudsave::StrHint();
+#endif
         switch (KindDataAccess())
         {
         case 0x1E: return StrLocalized(s_psw, IdText(g != 0.0f ? 0x25 : 0x26)) + strHint;
