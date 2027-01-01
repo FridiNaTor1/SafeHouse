@@ -870,7 +870,7 @@ SCENARIOS = {
     "heist-entry": ("32:4146", 480, dict(SLY2N_EXITPRINT="1"), HEIST_ENTRY),
     "island": ("32:4012", 8530, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), ISLAND),
     "rowboat-hit": ("31:4062", 1750, dict(SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1", SLY2N_BRKDEBUG="2"), ROWBOAT_HIT),
-    "squid": ("32:4092", 9100, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1", SLY2N_OPTWATCH="2115"), SQUID),
+    "squid": ("32:4092", 10600, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1", SLY2N_OPTWATCH="2115"), SQUID),
     "rowboat": ("31:4062", 2670, dict(SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1"), ROWBOAT),
     "duel": ("31:4186", 9560, dict(SLY3_COMBODBG="1", SLY2N_HITDEBUG="1", SLY3_TRIGPRINT="1"), DUEL),
     "battle": ("32:4121", 8600, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), BATTLE),
@@ -948,4 +948,5 @@ def verify(lines, expected, *, usa=False):
 
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"},
-                  usa_scenarios={"dive", "shark-bites", "escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "sea-chart", "rc-marker", "rc-sentry"})
+                  usa_scenarios={"dive", "shark-bites", "escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "sea-chart", "rc-marker", "rc-sentry",
+                                 "squid-intro", "squid-tar-high", "squid-clear", "squid-redux-high", "squid", "squid-ending"})
