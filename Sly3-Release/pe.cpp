@@ -975,7 +975,7 @@ void TriggerPeFromAnimation(LO* ppe)
 
 // orig3: 0x1FE840 (a kind-0 effect's instance for the frame object, made when there is none) + its start: the effect
 // plays once at the frame object (null: the effect object's own place). The scripts / damage code call it.
-void TriggerPe(LO* ppe, const LO* ploFrame, bool fOwnRandom)
+static void TriggerPeImpl(LO* ppe, const LO* ploFrame, bool fOwnRandom, bool singlePass)
 {
     s_fPeOwnRandom = fOwnRandom;
     GAMERANDKEEP keep(fOwnRandom);
@@ -1035,9 +1035,21 @@ void TriggerPe(LO* ppe, const LO* ploFrame, bool fOwnRandom)
             std::printf("\n");
         }
     }
+    if (singlePass) for (STREAM& st : os.inst.astream) st.cLoop = 1;
     os.fOwnRandom = fOwnRandom;
     s_fPeOwnRandom = false;
     s_aoneshot.push_back(std::move(os));
+}
+
+void TriggerPe(LO* ppe, const LO* ploFrame, bool fOwnRandom)
+{
+    TriggerPeImpl(ppe, ploFrame, fOwnRandom, false);
+}
+
+// A short impact can reuse a looping emitter without changing the authored streams.
+void TriggerPeBurst3(LO* ppe)
+{
+    TriggerPeImpl(ppe, ppe, true, true);
 }
 
 void StopTriggeredPe(const LO* ppe, const LO* ploFrame)

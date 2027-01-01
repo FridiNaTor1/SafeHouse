@@ -99,7 +99,7 @@ bool FBakeLightsUnchangedForAll(uint32_t v, const LIGHTSET& lights);
 #include <vector>
 // palSel: the four SelectLights(lights, posCenter) chose, when the caller has them (else chosen here).
 void ForwardGlobLighting(GLOB& glob, const glm::mat4& matWorld, const glm::vec3& posCenter, const LIGHTSET& lights,
-                         const std::vector<glm::mat4>* pamatBone = nullptr, const LIGHTREC* palSel = nullptr);
+                         const std::vector<glm::mat4>* pamatBone = nullptr, const LIGHTREC* palSel = nullptr, bool fCoin = false);
 
 // The four lights 0x1A4478 / 0x1A3F78 would choose at a point (strongest contribution first). sRadius: the light
 // context's radius (Sly 3, orig3 0x1C5E98: a light's strength is taken at max(distance - radius, 0); the context's

@@ -1,6 +1,7 @@
 #pragma once
 // Shared by the level editor and the debug menu's native patrol copies.
 #include "alo.h"
+#include "sw.h"
 #include "pcloader.h"
 #include "glob.h"
 #include "bone.h"
@@ -36,6 +37,51 @@ inline bool ownSkeleton(SW* world, ALO* actor, ALO* model, void (*beforeStart)(L
         }
     }
     SetAloBoneBindings(actor, bindings);
+    return true;
+}
+
+// Match every skinned part by source identity. Cross-world models keep their
+// bindings outside the active animation tables. Resolve even removed children
+// when a skin uses them as bones, without binding to a different guard by OID.
+inline bool bindCopy(SW* world, size_t first, ALO* actor, ALO* model, void (*prepare)(LO*))
+{
+    std::map<const ALO*, ALO*> copies{{model, actor}};
+    auto collect = [&](size_t start) {
+        for (size_t i = start; i < world->aploAll.size(); ++i) {
+            auto* p = dynamic_cast<ALO*>(world->aploAll[i].get());
+            if (p && p->ploCloneOf)
+                copies.emplace(dynamic_cast<const ALO*>(p->ploCloneOf),p);
+        }
+    };
+    collect(first);
+    for (size_t i = first; i < world->aploAll.size(); ++i) {
+        auto* p = dynamic_cast<ALO*>(world->aploAll[i].get());
+        if (!p || !p->ploCloneOf) continue;
+        const auto* source = dynamic_cast<const ALO*>(p->ploCloneOf);
+        if (!source) continue;
+        const auto* orig = PaabindKept(source);
+        if (!orig) orig = PaabindOfAlo(source);
+        if (!orig) continue;
+        auto bind = *orig;
+        for (auto& group : bind) for (auto& bone : group) {
+            auto* owner = bone.pxfBone ? bone.pxfBone->palo : nullptr;
+            if (!owner) continue;
+            if (!copies.count(owner)) {
+                auto parent = copies.find(owner->paloParent);
+                if (parent == copies.end() || copies.size() >= 512) return false;
+                const auto n = world->aploAll.size();
+                if (!PloPcCloneIntoWorld(world,owner,true,parent->second,prepare)) return false;
+                collect(n);
+            }
+            auto match = copies.find(owner);
+            auto it = std::find_if(owner->axf.begin(),owner->axf.end(),
+                [&](const auto& xf) { return xf.get() == bone.pxfBone; });
+            if (match == copies.end() || it == owner->axf.end() ||
+                match->second->axf.size() != owner->axf.size()) return false;
+            bone.pxfBone = match->second->axf[size_t(it-owner->axf.begin())].get();
+        }
+        SetAloBoneBindings(p,bind);
+    }
     return true;
 }
 

@@ -4,6 +4,7 @@
 #include "mod_vehicle_driver.h"
 #include "game/sly3.h"
 #include "debugphys.h"
+#include "debug_ride.h"
 #include "simdmat.h"
 #include "passhelpers.h"
 #include "drawdist.h"
@@ -346,6 +347,7 @@ constexpr uint32_t CGLOB_PLACE = 64;
 // The parallel 1x prepass must honour the same override as placement and drawing.
 int CharacterDrawOverride(const ALO* actor)
 {
+    if (sly3::debugprops::drawsCrew(actor)) return 1;
     const int driver = sly3::NModVehicleDriverDrawOverride(actor);
     return driver >= 0 ? driver : NPcCharDrawOverride(actor);
 }
@@ -552,7 +554,8 @@ int CBuildSceneFromSw(SW* psw, SCENE& scene, std::vector<ALO*>* papalo, const st
         for (LO* plo : *(cid < kCidAloEnd3 ? &psw->mpcidaplo[cid] : &aploPc))
         {
             ALO* palo = static_cast<ALO*>(plo);
-            if (sandbox && !palo->fInWorld && sly3::NModVehicleDriverDrawOverride(palo) < 0) continue;
+            if (sandbox && !palo->fInWorld && sly3::NModVehicleDriverDrawOverride(palo) < 0 &&
+                !sly3::debugprops::drawsCrew(palo)) continue;
             try
             {
                 PostLoadTrail(palo);  // runtime clones own their output mesh before scene construction
@@ -567,6 +570,7 @@ int CBuildSceneFromSw(SW* psw, SCENE& scene, std::vector<ALO*>* papalo, const st
             if (!palo->pglobset || palo->pglobset->aglob.empty()) continue;
             if (psetHave && psetHave->count(palo)) continue;
             SCENEGLOBSET sgs;
+            sgs.fCoin = palo->Cid() == S3CID(0x5B);
             sgs.fGuardMrd = palo->Cid() == S3CID(0x38);   // Sly 3 STEPGUARD, ordinary guards only
             // A glob set shared by clones is shared by their placements too, unless the lighting bakes into its
             // vertices per placement (lit or unbaked groups): then each placement gets its own copy.

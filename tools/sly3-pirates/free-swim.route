@@ -1,0 +1,9 @@
+after-warp 0
+# Let the briefing finish, with no controller input.
+waittask 4107 2 1100 -
+wait 100
+# One continuous hold, not a series of artificial taps.
+input 180 TRIANGLE@0+170
+wait 40
+input 75 RX=255@0+22,R1@55+2
+wait 90

@@ -7,6 +7,7 @@
 #include "game/guru3.h"
 #include "gang.h"
 #include "guard.h"
+#include "guard_models.h"
 #include "physworld.h"
 #include "splitscreen3.h"
 #include <array>
@@ -37,6 +38,7 @@ Session& session(SW* world)
     static Session s;
     if (s.world != world || (world && s.serial != world->serial))
     {
+        importedPanda = nullptr;
         s = Session{};
         s.world = world;
         if (world) s.serial = world->serial;
@@ -89,12 +91,14 @@ LO* donor(int record, const Role& r)
 
 int recordFor(const Role& r)
 {
-    const int first = r.cid == diver ? swimmerWorld : sly3::WORLD_PROLOGUE;
+    // m_ext contains torso-only entries for several characters. c_ext has
+    // all seven complete land actors, including the Panda King's ammunition.
+    const int first = r.cid == diver ? swimmerWorld : 23;
     // An earlier tool may already hold a filtered read of the same file.
     // The alternate source is only needed if that read lacks this role.
     const auto status = PckwsKeptWorld(first);
     if (status == PCKWS_Failed || (status == PCKWS_Ready && !donor(first, r)))
-        return r.cid == diver ? 33 : 23;
+        return r.cid == diver ? 33 : (r.cid == sly3::CID_CARMELITA ? 29 : 25);
     return first;
 }
 
@@ -119,7 +123,8 @@ LO* importActor(Session& s, int index, LO* source)
     SW* const world = s.world;
     const auto first = world->aploAll.size();
     LO* root = PloPcCloneIntoWorld(world, source, false, nullptr, prepare);
-    if (!root) return nullptr;
+    if (!root || !guard_models::bindCopy(world, first, static_cast<ALO*>(root),
+            static_cast<ALO*>(source), prepare)) return nullptr;
     // The normal batch between StartLoadedLo and StartSw binds the actors
     // and their named clips. Rebind the copied hierarchy by identity, not
     // global OID, which can resolve to a different character's children.
@@ -167,6 +172,11 @@ LO* importActor(Session& s, int index, LO* source)
     }
     if (FIsLoDerivedFrom(root, sly3::CID_PLAYER))
         ShowAloGlobs(static_cast<ALO*>(root), 0x306, (g_grfGame3 & 2) != 0);
+    if (root->Cid() == sly3::CID_PANDA_KING)
+    {
+        importedPanda = root;
+        pandaSerial = world->serial;
+    }
     s.copies[index] = root;
     RequestPcSceneRebuild();
     return root;

@@ -41,6 +41,7 @@ struct JOBPASSWORD3 : AIJOB
     void SetFace(int n);                // orig3 0x18BF48
     void AddAnswer(int btn);            // orig3 0x18C5A8
 private:
+    LO* mouthOwner = nullptr;
     void StopLine();
     void PlayLine(int id, LO* ploSpeaker);
     void PlayGuardLine(int i);

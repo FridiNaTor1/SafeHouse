@@ -270,8 +270,12 @@ void SetSafeHouseState(SW* psw, LO* plo, int n)
     }
     sh.nState = n;
     if (n != 1) return;
-    // a job running (and not +0x74) ends
-    if (JOB* pjob = psw->tasks.pjobCur; pjob && !pjob->f74) EndJob(psw, pjob);  // 0x162E38
+    // orig3 0x2134A8: jobs can explicitly allow safe house access (e.g. to change character).
+    if (FScripts3Active())
+    {
+        if (JOB3* job = g_tasks3.pjobCur; job && !job->keepAtSafeHouse) AbandonJob3(psw, job);
+    }
+    else if (JOB* pjob = psw->tasks.pjobCur; pjob && !pjob->f74) EndJob(psw, pjob);
     // the players (0x15E9C8(G, 5, 0x34, 0, 3): the first three of class 0x34): a carried booty put back (0x1433C8:
     // the save's slot, the booty out, the HUD timer stopped), their health / power refilled (0x1440D0(p, 1))
     {

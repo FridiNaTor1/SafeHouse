@@ -105,7 +105,7 @@ struct PAGE
 struct ITEM
 {
     LO* preview = nullptr;
-    int castKey = -1, propKey = -1;
+    int castKey = -1, propKey = -1, guardKey = -1;
     std::string hint;
     std::string label;
     std::string value;          // shown after the label (a toggle's state, "(current)")
@@ -756,6 +756,10 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
             row->preview = entry.preview;
             row->propKey = id;
             row->hint = vehicles ? (entry.active ? "Return to player" : "Spawn and control") : "Place in front";
+            if (vehicles && !entry.active) {
+                if (id == sly3::debugprops::detail::Helicopter) row->hint = "Cross bomb / Circle hook";
+                if (id == sly3::debugprops::detail::Plane || id == sly3::debugprops::detail::Car) row->hint = "R1 fire";
+            }
         }
         if (!vehicles) {
             const int count = sly3::debugprops::count(psw);
@@ -785,15 +789,18 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
             debug_encounters::pause(!debug_encounters::paused());
         }, debug_encounters::paused() ? "Paused" : "Active")->hint = "Ambient patrols";
         item("Spawn guard", [] { Push(PK_SpawnGuard); });
+        item("Bosses", [] { Push(PK_SpawnGuard, 1); });
         break;
     }
     case PK_SpawnGuard:
     {
-        *pstrTitle = "Spawn guard";
+        *pstrTitle = page.arg ? "Bosses" : "Spawn guard";
         for (const auto& entry : debug_encounters::guards(psw)) {
+            if (entry.boss != (page.arg != 0)) continue;
             auto* row = item(entry.name, [key=entry.key] {
-                Defer([key](SW* p) { Status(debug_encounters::spawn(p,key) ? "Spawned" : "Not available"); });
-            });
+                Defer([key](SW* p) { Status(debug_encounters::request(p,key)); });
+            }, StrWorldName(entry.world));
+            row->guardKey = entry.key;
             row->preview = entry.preview;
             row->hint = "Place in front";
         }
@@ -1419,6 +1426,7 @@ void UpdateDebugMenu(SW* psw)
     }
     if (s_previewTicks < 12) ++s_previewTicks;
     if (s_previewTicks == 12 && !focus.preview) {
+        if (focus.guardKey >= 0) debug_encounters::preview(psw,focus.guardKey);
         if (focus.castKey >= 0) debugcast::requestPreview(psw, focus.castKey);
         if (focus.propKey >= 0) {
             if (!FPcKeptWorldsLoading()) sly3::debugprops::requestPreview(psw, focus.propKey);
@@ -1469,6 +1477,7 @@ void UpdateDebugTools(SW* psw)
         s_apfnDeferred.clear();
         sly3::debugprops::step(psw,false);
         debugcast::step(psw,false);
+        debug_encounters::step(psw,false);
         OnPcWorldStep(psw, false);   // (the guest characters / outfits / guards turned off: pcloader.h)
         return;
     }
@@ -1509,6 +1518,7 @@ void UpdateDebugTools(SW* psw)
     if (s_fNoclipWant && !s_ploNoclip && !g_transition.fPending) BeginNoclip(psw);
     if (s_ploNoclip) StepNoclip(psw);
     OnPcWorldStep(psw, true);   // (PC addition: kept worlds loaded, the guests placed on the player: pcloader.h)
+    if (const char* msg = debug_encounters::step(psw,!g_transition.fPending)) Status(msg);
     if (const char* msg = sly3::debugprops::step(psw,true)) Status(msg);
     // A temporary vehicle owns the controller until the pilot steps out.
     if (!sly3::debugprops::driving(psw))

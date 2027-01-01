@@ -2,6 +2,9 @@
 // the camera keys, the device tracker) and mouseinput.cpp (capture, motion, bindings, menu buttons).
 
 #include "pcinput.h"
+#ifdef __ANDROID__
+#include "binoc_touch.h"
+#endif
 #include "splitscreen3.h"
 #include "skipcut.h"
 #if defined(__ANDROID__) || defined(CANE_IOS)
@@ -735,6 +738,15 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
         }
     }
     else s_jidPad = -1;
+#ifdef __ANDROID__
+    // The basic touch profile has no action bindings. R1 remains the
+    // shutter/dart and dragging the camera still zooms between button taps.
+    static sly3::BinocTouchZoom touchZoom;
+    const bool basicTouch = FTouchPadActive() && !sly2actions::profile.enabled;
+    const bool touchRecon = basicTouch && !fMenu && !FDebugMenuOpen() && (grf & (BTN_R2 | BTN_L2)) &&
+                            sly2actions::ForPromptButton(PCA_R2) == sly2actions::Action::ZoomIn;
+    touchZoom.update(basicTouch, touchRecon, grf, yr);
+#endif
     SetRumblePad(s_jidPad, true);   // (rumble.h: the pad the motors are driven on; -1 none)
     {
         std::array<bool, cane::sly2input::kActionCount> keys{}, pad{};

@@ -261,6 +261,7 @@ inline bool leave(SW* world)
         CutCm(&g_cm);
     }
     if (vehicle == state.copies[Plane][0]) endFlight(vehicle);
+    if (vehicle == state.copies[Boat][0]) endRowing(vehicle);
     if (!vehicle->fRemoved) RemoveLo(world, vehicle);
     ride = {};
     return true;

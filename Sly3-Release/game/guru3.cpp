@@ -42,6 +42,8 @@
 #include "game/scptgame3.h"
 #include "cm.h"
 #include "splitscreen3.h"
+#include "../debug_ordnance.h"
+#include "../debug_cast.h"
 
 #include <algorithm>
 #include <cmath>
@@ -554,6 +556,16 @@ bool FPkFwCanFire(GURU* p)
 void SetPkFwState(GURU* p, int n)
 {
     if (p->stateFw == n) return;
+    // The donor's launch script refers to mission proxies. Only supply the
+    // missing shot on a menu import, after the actual charge animation.
+    if (g_psw && debugcast::detail::pandaSerial == g_psw->serial &&
+        debugcast::detail::importedPanda == p->palo && n == 2 &&
+        (p->stateFw == 0 || p->stateFw == 1) && p->cCharge > 0) {
+        auto aim = glm::vec3(g_cm.mat[0]);
+        if (p->ctarget && p->atarget[0].ploOwner && p->atarget[0].ploOwner->fInWorld)
+            aim = PosLoWorld(p->atarget[0].ploOwner) - PosLoWorld(p->palo);
+        debug_encounters::fire(p->palo, debug_encounters::Weapon::Firework, aim, p->cCharge);
+    }
     switch (p->stateFw)
     {
     case -1:

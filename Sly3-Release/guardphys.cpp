@@ -7,6 +7,7 @@
 #include "airide3.h"
 #include "guard.h"
 #include "pocket.h"
+#include "pe.h"
 #include "gang.h"
 #include "projectile.h"
 #include "regionids.h"
@@ -344,6 +345,26 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     if (fThrown || kind == 0x40000)
         PlayMurrayBlast(fThrown ? held->ploHolder : pctm->ploSender, fThrown, PosLoWorld(palo));
     pg->n33C = std::clamp(pg->n33C - amount, 0, std::max(pg->n338, 0));
+    // The full burn plays in the knockout clip (e.g. 56253 / 25215).
+    // For a surviving regular guard show just its own fire emitter once
+    // on contact, without replaying clip events, changing health or AI.
+    if (kind == 0x1000 && pg->n33C > 0 && (grf & (2 | 8)) && !(grf & 0x10) && amount > 0 &&
+        palo->Cid() == S3CID(0x38) && pg->aakinde[2][12].k >= 0 && NPoEnabled(palo) != 1)
+    {
+        const bool first = g_clock.t - pg->tFireContact3 > 0.25f || g_clock.t < pg->tFireContact3;
+        pg->tFireContact3 = g_clock.t;
+        if (first && g_psw && palo->fInWorld)
+            for (int id : {8724, 24847})  // swarmer body, ordinary guard
+            {
+                LO* effect = PloFindSwNearest(palo, sly3::OidFromUsa(id));
+                if (!effect || effect->Cid() != sly3::CID_PE) continue;
+                const LO* owner = effect->paloParent;
+                while (owner && owner != palo) owner = owner->paloParent;
+                if (!owner) continue;
+                TriggerPeBurst3(effect);
+                break;
+            }
+    }
     if (pg->n33C <= 0) grf |= 0x10;
     // (Sly 3: 0x255D78(p, source, mask 0x2A) makes it a stagger; not in the decomp, natively read as the surprise test,
     // and only for a hit that already is one (8): a flinch-only hit (4: an NPC's, e.g. Ep2 job 2843's Murray on guard

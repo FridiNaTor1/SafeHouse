@@ -234,6 +234,20 @@ bool FScriptedBatteryRun3(ACTOR* pa)
 
 namespace
 {
+// Canal Chase, SCPT 2332 [35..41]. Bentley keeps the player controller
+// while Sly runs in from the other end of the quay. Give Sly a script pad
+// just for the authored path job, as on Battery's rooftop.
+bool FCanalArrival(ACTOR* pa)
+{
+    if (!g_psw || g_psw->filter != 3 || !dynamic_cast<SLY*>(pa) || !pa->palo || pa->palo->oid != 24 || pa->jump.pactor != pa) return false;
+    const LO* current = PloPoCurrent(g_psw);
+    if (!current || current->oid != 25) return false;
+    const TASK3* intro = PtaskFind3(2331);
+    if (!intro || intro->nState != 1) return false;
+    if (NPoEnabled(pa->palo) < 0) EnablePo(g_psw, pa->palo, 0);
+    return NPoEnabled(pa->palo) == 0;
+}
+
 bool FSlyNotPlayed(ACTOR* pa)
 {
     if (std::getenv("SLY3_NOTPLAYEDWALK")) return false;   // (debug: the jobs pushed as before)
@@ -284,7 +298,8 @@ void ActorPathStep3(LO* ploActor, LO* ploPath, int b1, int b2, float g3, int f10
     // (Sly while another character is played: natively only the current player's states run, so his walk never
     // moved (ep1_heist_end's SCPT 2489 [81]: the boss intro waited at [85] until the task was forced): placed at the
     // path's end, as SCPT 0x36 / 0x30 place an actor the native code cannot move; no job left, the run's wait is over)
-    if (FSlyNotPlayed(pa))
+    const bool canal = !pcrv->fClosed && FCanalArrival(pa);
+    if (!canal && FSlyNotPlayed(pa))
     {
         glm::vec3 pos(0.0f);
         EvalCrvS(pcrv, b1 != 0 ? SLengthCrv(pcrv) : (pcrv->as.empty() ? 0.0f : pcrv->as.front()), &pos, nullptr);
@@ -297,6 +312,9 @@ void ActorPathStep3(LO* ploActor, LO* ploPath, int b1, int b2, float g3, int f10
     pstep->fNoAvoid = f104;
     pstep->fWalk = b2;
     pstep->uSpeed = g3;
+    // The camera thread rejoins after ~4.1 s. If collision blocks the
+    // actor, still let [40] place him for boarding before the cut.
+    if (canal) pstep->tCanalCut = g_clock.t + 4.0f;
     pstep->Enter();
 }
 
@@ -330,7 +348,7 @@ bool FActorJobDone3(LO* ploActor, int kind)
     if (kind == 0xF3 && PjobFind(pa, CID_JOBPATHSTEP3))
     {
         const auto* pstep = static_cast<const JOBPATHSTEP3*>(PjobFind(pa, CID_JOBPATHSTEP3));
-        fDone = pstep->FDone();
+        fDone = pstep->FDone() || (pstep->tCanalCut >= 0.0f && g_clock.t >= pstep->tCanalCut);
         if (static const bool s_f = std::getenv("SLY3_PATHPRINT") != nullptr; s_f && (fDone || std::getenv("SLY3_PATHPRINTALL")))
         {
             const glm::vec3 pos = PosLoWorld(ploActor);
@@ -765,6 +783,10 @@ bool FDriveActorWalk30(ACTOR* pa, PADCTL* pc)
 {
     auto it = MpWalk30().find(pa);
     if (it == MpWalk30().end() || it->second.frame < g_iframeMain - 1 || !pc) return false;
+    // A cached target remains fresh for one frame across the script/actor
+    // update boundary. A completed or interrupted walk must not turn the
+    // actor back toward it at the minimum 25% stick deflection.
+    if (IdActorRunCmd3(pa) != 0x30) return false;
     const glm::vec3 q = PosAloCenter(pa->palo);
     WALK30& walk = it->second;
     while (!walk.turns.empty() && glm::distance(walk.turns.back(), glm::vec2(q)) < 65.0f)

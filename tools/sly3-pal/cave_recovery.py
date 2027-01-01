@@ -25,8 +25,8 @@ def check(exe, data, scenario, hz=59.94):
             # initial grab. After Cross the engine must bring Sly back unaided.
             route = root / "hook.route"
             route.write_text("after-warp 0\nwait 310\nonlo 9607 0 11\n"
-                             "input 680 CIRCLE@8+6,CROSS@84+5\n", encoding="ascii")
-            env["SLY2N_ROUTE"] = f"{route}@0"
+                             "input 680 CIRCLE@8+6,L1@60+3,CROSS@84+5\n", encoding="ascii")
+            env.update(SLY2N_ROUTE=f"{route}@0", SLY3_GADGETSLOTS="25", SLY2N_GADGETPRINT="1")
             frames = 820
         else:
             # Enter the hazard while a script pauses damage, or miss the sensor entirely.
@@ -42,6 +42,10 @@ def check(exe, data, scenario, hz=59.94):
             raise ValueError(f"{scenario} at {hz} Hz, {len(rows)} samples and "
                              f"{log.count('SAFEPLACE event=choose ')} recoveries, expected one recovery")
         if scenario == "hook":
+            # Sly 3's item 25 maps to action 23. Press it while hanging from a blue hook.
+            if (rows[370]["state"] != "4" or "gadget: sly can't use 23 now" not in log
+                    or "gadget: sly starts 23 " in log):
+                raise ValueError("Smoke Bomb was not rejected while hanging from the hook")
             if log.count("JUMP_ATTACH hero=24 owner=5929 state=14 ") != 2:
                 raise ValueError("Expected an initial grip and automatic reattachment to the moving hook")
             if not any(r["state"] == "5" for r in rows[395:]) or any(r["state"] != "4" for r in rows[-120:]):

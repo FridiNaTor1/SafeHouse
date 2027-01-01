@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/sly3.h"
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -45,5 +46,7 @@ inline constexpr Role roles[] = {
 };
 inline thread_local const SW* sourceBeingRead = nullptr;
 inline thread_local const LO* startingPlayer = nullptr;
+inline thread_local const LO* importedPanda = nullptr;
+inline thread_local uint32_t pandaSerial = 0;
 }
 }

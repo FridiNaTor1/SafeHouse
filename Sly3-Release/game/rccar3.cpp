@@ -30,6 +30,7 @@
 #include "pe.h"
 #include "po.h"
 #include "projectile.h"
+#include "../debug_ordnance.h"
 #include "routetele.h"
 #include "so.h"
 #include "spliceglue.h"
@@ -151,7 +152,15 @@ bool FFindTarget(VEHICLE& v, glm::vec3* ppos)
 void Shoot(VEHICLE& v)
 {
     VEHICLERC3& rc = v.rc;
-    if (rc.resource && rc.launcher && !rc.muzzles.empty())
+    if (sly3::debugprops::owns(v.owner))
+    {
+        const auto m = MatWorld(v.owner);
+        glm::vec3 target;
+        auto dir = glm::vec3(m[0]);
+        if (FFindTarget(v,&target)) dir = target - PosAloCenter(v.owner);
+        debug_encounters::fire(v.owner,debug_encounters::Weapon::Car,dir);
+    }
+    else if (rc.resource && rc.launcher && !rc.muzzles.empty())
     {
         LO* pmuzzle = rc.muzzles[rc.cursor % rc.muzzles.size()];
         // PAL 0x2058CC: 0x1FC290 with a1 = 0 takes a free row (minimum score 2). The race proxy has eight.
@@ -187,7 +196,7 @@ void Shoot(VEHICLE& v)
 void UpdateGun(VEHICLE& v)
 {
     VEHICLERC3& rc = v.rc;
-    if (!rc.resource) return;
+    if (!rc.resource && !sly3::debugprops::owns(v.owner)) return;
     static const cmm::SMP s_smpUp{0.25f, 0.1f, 1.0f}, s_smpDown{0.083f, 0.02f, 0.1f};   // D_00325760 / D_00325770
     float target = 0.0f;
     const cmm::SMP* psmp = &s_smpDown;

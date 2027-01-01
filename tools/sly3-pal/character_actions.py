@@ -94,7 +94,7 @@ def main():
     print("Passed Bentley gadget menu and pickpocket", flush=True)
 
     buttons = ("input 305 L1@30+5,CROSS@36+2,SQUARE@90+8,TRIANGLE@120+8,"
-               "CROSS@150+6,SQUARE@156+5,L1@220+5,CROSS@229+2,SQUARE@275+5")
+               "CROSS@150+6,SQUARE@156+5,L1@167+3,L1@220+5,CROSS@229+2,SQUARE@275+5")
     log, rows, _ = run(args, 24, 310, buttons, SLY3_GADGETSLOTS="38", SLY3_OUTFITPRINT="1", SLY2N_ASEGEVOWNER="24")
     # The change jump affects which side Sly's cane is on when Square is pressed.
     require(re.search(r"wears 1881 \(player 24\).*?clip 7939 owner 24 .*?wears -1 \(player 24\)", log, re.S),
@@ -113,7 +113,12 @@ def main():
         require(0.20 < elapsed < 0.30 and 125 < height < 160 and swap["state"] == "3" and arc[-1]["state"] == "0",
                 f"Bad costume change at frame {start} (height {height:.1f}, event {event})")
     require(rows[167]["state"] == "3" and rows[205]["state"] == "0", "Disguise jump failed to land")
-    print("Passed both costume changes, disguised jump, landing and attack after removal", flush=True)
+    # A tap halfway into a normal jump cannot equip a disguise or queue one for landing.
+    log, rows, _ = run(args, 24, 115, "input 110 CROSS@30+6,L1@47+3", SLY3_GADGETSLOTS="38", SLY3_OUTFITPRINT="1")
+    require(rows[47]["state"] == "3" and rows[100]["state"] == "0", "Missing jump or landing")
+    require("wears 1881 (player 24)" not in log and "the change's event 0x757" not in log,
+            "Mid-air costume request was accepted")
+    print("Passed ground costume changes, blocked airborne changes and attack after removal", flush=True)
 
     if args.venice_save:
         route = ("wait 90\ninput 273 CROSS@2,CROSS@65,CROSS@142,CROSS@228\nwait 240\n"

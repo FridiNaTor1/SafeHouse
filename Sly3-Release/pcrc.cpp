@@ -2,6 +2,7 @@
 // PC addition, not in the original game: the debug menu's playable RC chopper (pcrc.h). Nothing here runs unless the
 // debug menu (Debug keys) asks for it.
 #include "pcrc.h"
+#include "debug_ordnance.h"
 #include "game/sly3.h"
 #include "pcloader.h"
 #include "pccharacter.h"
@@ -68,6 +69,7 @@ struct RC
     bool fActive = false;
     uint32_t serial = 0;            // the world flown in
     ALO* pchopper = nullptr;
+    ALO* hook = nullptr;
     LO* ploPlayer = nullptr;        // the player that gave the pad
     glm::vec3 dvGravitySaved{0.0f};
     glm::vec3 v{0.0f};              // its velocity (kept here: the contacts' impulses are not fed back)
@@ -367,6 +369,7 @@ bool FEnsureCopies(SW* psw)
     {
         s_serialCopies = psw->serial;
         s_pchopperCopy = nullptr;
+        s_rc.hook = nullptr;
         s_rc.apaloShot.clear();
         s_rc.apaloBomb.clear();
         s_fFailed = false;
@@ -399,7 +402,18 @@ bool FEnsureCopies(SW* psw)
         if (part->fRemoved) AddLo(psw, part);
         SetLoVisible(psw, part, true);
     }
-    if (LO* hook = PloChild(pc, sly3::OidFromUsa(88859))) RemoveLo(psw, hook);
+    // The hook can be a removed child (omitted by CloneLo). Keep a private
+    // fixed projectile for the winch, never the active mission's proxy.
+    const int hookId = sly3::OidFromUsa(88859);
+    LO* hook = PloChild(pc, hookId);
+    if (!hook)
+        if (LO* donor = PloKeptFind(c_iwrecChopper,hookId,S3CID(0x4F)))
+            hook = PloPcCloneIntoWorld(psw,donor,false,nullptr,DetachScripts);
+    if (hook && FIsLoDerivedFrom(hook,S3CID(0x4F))) {
+        s_rc.hook = static_cast<ALO*>(hook);
+        if (hook->fInWorld) RemoveLo(psw,hook);
+        SetAloParent(s_rc.hook,nullptr,nullptr,3);
+    }
     s_pchopperCopy = pc;
     s_fFailed = false;
     for (int i = 0; i < c_cShot + c_cBomb; ++i)
@@ -479,6 +493,7 @@ void End(SW* psw, bool fWorldGone, bool fGivePad = true)
             return; // the current cutscene owns the pad, retry after its transition
         if (ALO* pc = s_rc.pchopper)
         {
+            if (s_rc.hook && s_rc.hook->fInWorld) RemoveLo(psw,s_rc.hook);
             if (SOST* ps = Psost(pc)) ps->dvGravity = s_rc.dvGravitySaved;
             SetAloVelocityTo(pc, glm::vec3(0.0f));
             if (!pc->fRemoved) RemoveLo(psw, pc);
@@ -564,6 +579,25 @@ void Step(SW* psw)
     s_rc.radPitch += (pitchGoal - s_rc.radPitch) * std::min(1.0f, dt * 4.0f);
     s_rc.radRoll += (rollGoal - s_rc.radRoll) * std::min(1.0f, dt * 4.0f);
     SetAloRotation(pc, MatHeading(s_rc.rad, s_rc.radPitch, s_rc.radRoll));
+    // Circle lowers the hook, a second press releases it. Use the same
+    // attachment and collision callbacks as the job's hook.
+    if (s_rc.hook && (j.grfbtnPressed & GrfbtnPs2FromLibpad(BTN_Circle))) {
+        ALO* hook = s_rc.hook;
+        if (hook->fInWorld) RemoveLo(psw,hook);
+        else {
+            if (auto* fn = PvNativeVt(hook,26)) reinterpret_cast<void(*)(LO*,LO*)>(fn)(hook,nullptr);
+            SetAloParent(hook,nullptr,nullptr,3);
+            AddLo(psw,hook);
+            SetLoVisible(psw,hook,true);
+            SetAloCnstrLin(hook,0);
+            SetAloCnstrAng(hook,0);
+            SetAloPos(hook,PosAloCenter(pc)-glm::vec3(0,0,85));
+            SetAloVelocityTo(hook,v-glm::vec3(0,0,800));
+            SetProjectileLauncher(hook,pc);
+            ExpireProjectileIn(hook,4.f);
+            CheckLoRootNow(psw,hook);
+        }
+    }
     // Square: the gun (held: repeats); Cross: a bomb
     const float t = g_clock.t;
     if (held(BTN_Square) && t >= s_rc.tShotNext)
@@ -585,6 +619,26 @@ void Step(SW* psw)
     }
 }
 }  // namespace
+
+glm::vec3 debug_encounters::clipFlight(glm::vec3 pos,glm::vec3 v,float dt)
+{
+    if (!g_psw || dt <= 0.f) return v;
+    // Sweep the fuselage and both wings, even on maps without dogfight bounds.
+    glm::vec3 side(-v.y,v.x,0.f);
+    if (glm::length(side) > .001f) side = glm::normalize(side) * 145.f;
+    v = VClipLevel(g_psw,pos,v,dt);
+    for (float sign : {-1.f,1.f}) {
+        auto clipped = VClipLevel(g_psw,pos+side*sign,v,dt);
+        if (glm::dot(clipped,v) < glm::dot(v,v)) v = clipped;
+    }
+    return v;
+}
+
+bool FPcRcBomb(const ALO* shot)
+{
+    return shot && g_psw && g_psw->serial == s_serialCopies &&
+        std::find(s_rc.apaloBomb.begin(),s_rc.apaloBomb.end(),shot) != s_rc.apaloBomb.end();
+}
 
 bool FPcRcActive() { return s_rc.fActive || s_rc.fWant; }
 bool FPcRcPending() { return s_rc.fWant && !s_rc.fActive; }

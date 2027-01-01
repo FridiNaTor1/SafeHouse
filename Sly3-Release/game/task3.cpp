@@ -10,6 +10,7 @@
 #include "suck3.h"
 #include "scptgame3.h"
 #include "../challenge3.h"
+#include "../epmenu3.h"
 
 #include "cond3.h"
 #include "trigger3.h"
@@ -281,7 +282,10 @@ void ActivateJob3(JOB3* p)
 // orig3: 0x186610 DeactivateJob: the broadcast 0x26, the message 0x17
 void DeactivateJob3(JOB3* p)
 {
-    // (0x18AA48(0), the checkpoint task cleared when it is this job's: below as before)
+    // 0x186634..0x186660. A completed job must not keep selecting its old
+    // checkpoint's option block instead of the hub's new progress conditions.
+    SetJobCur3(nullptr);
+    if (TASK3* checkpoint = g_tasks3.ptaskCur; checkpoint && checkpoint->pjob == p) SetTaskCur3(nullptr);
     // in the hubs (worlds 3, 8, 15, 23, 31, 32: 0x25E150) the death's restart point (GAME +0x4428) is the default again
     switch (g_nFilterCur3)
     {
@@ -301,7 +305,6 @@ void DeactivateJob3(JOB3* p)
         static const bool s_fNoMsg = std::getenv("SLY3_NOJOBMSG17") != nullptr;   // (debug: not sent, as before)
         if (p->plo && g_taskhost3.pfnMessageLo && !s_fNoMsg) g_taskhost3.pfnMessageLo(p->plo, 0x17);
     }
-    SetJobCur3(nullptr);
 }
 // orig3: 0x186248 JobSwitch
 void JobSwitch3(JOB3* p)
@@ -353,17 +356,28 @@ namespace
 // raises the suck value by dt / the range's width (0x171D98): e.g. Ep3's dogfight 1807 (900..1800 s). +0x68 has no
 // writer but its option: it starts at 0 with the task's object at a world load and keeps counting across the in-place
 // retries (transition.cpp ResetSwInPlace3). SLY3_NOCHKSUCK=1: not counted.
-// (MISSION EOPID 1360, +0x68, settable: the checkpoint task's suck timer kept on the native task)
+// Field 1360 (+0x68) is a timer on tasks and the safe house exception on jobs.
 struct INITTASKTIMER3
 {
     INITTASKTIMER3()
     {
         RegisterObjectSetter3(1360, [](LO* plo, const CRef& r) {
+            if (JOB3* job = plo ? PjobFind3(plo->oid) : nullptr)
+            {
+                if (r.m_tagk == TAGK_S32) job->keepAtSafeHouse = r.m_n != 0;
+                else if (r.m_tagk == TAGK_Bool) job->keepAtSafeHouse = r.m_bool;
+                return;
+            }
             if (TASK3* pt = plo ? PtaskFind3(plo->oid) : nullptr)
                 pt->g68 = r.m_tagk == TAGK_F32 ? r.m_g : r.m_tagk == TAGK_S32 ? std::bit_cast<float>(r.m_n) : pt->g68;
         });
         RegisterObjectGetter3(1360, [](LO* plo) {
             CRef r;
+            if (const JOB3* job = plo ? PjobFind3(plo->oid) : nullptr)
+            {
+                r.SetS32(job->keepAtSafeHouse);
+                return r;
+            }
             const TASK3* pt = plo ? PtaskFind3(plo->oid) : nullptr;
             r.SetS32(pt ? std::bit_cast<int32_t>(pt->g68) : 0);
             return r;
@@ -900,6 +914,7 @@ void InitTasks3(SW* psw)
         auto pj = std::make_unique<JOB3>();
         pj->plo = plo;
         pj->oid = plo->oid;
+        pj->keepAtSafeHouse = NOpt(plo, 1360, 0) != 0;
         pj->f6c = NOpt(plo, 1361, 0);
         pj->f70 = NOpt(plo, 1362, 0);
         {
@@ -1289,8 +1304,51 @@ void ActivateTasksAtStartCore3(const std::vector<TASK3*>& a)
     }
 }
 
+// orig3 0x187040. Keep an explicit quit separate from a death/retry, which can
+// also use end state 8 but must retain its checkpoint and activation counts.
+void AbandonJob3(SW* psw, JOB3* job)
+{
+    if (!psw || !job || NJobEndState3(job) != 0 || g_tasks3.pjobAbandoned) return;
+    if (FChallengeRunning3())
+    {
+        if (!g_transition.fPending) EndChallenge3(psw);
+        return;
+    }
+    g_tasks3.pjobAbandoned = job;
+    if (!g_transition.fPending && !g_transition.fWipeReq && !psw->ploExitPending)
+    {
+        if (job->n40 == 2) RequestWorldWarp(psw, 0, sly3::POINT_DEFAULT, -1);
+        else StartEpisode3(psw, IepisodeCur());
+    }
+    JobEndQuit3(job);
+}
+
+// orig3 0x187118. Reset the authored task graph while the outgoing world's
+// tasks and handlers still exist, before either load path restores progress.
+void FinishAbandonedJob3()
+{
+    JOB3* job = g_tasks3.pjobAbandoned;
+    if (!job) return;
+    g_tasks3.pjobAbandoned = nullptr;
+    for (const auto& task : g_tasks3.atask)
+        if (task->pjob == job)
+        {
+            task->cActivated = 0;
+            SaveTask3(task.get());
+        }
+    job->f7c = 0;
+    SaveJobVars3(job);
+    if (job->ptaskFirst) ChangeTaskState3(job->ptaskFirst, job->n40 == 2 ? 0 : 1);
+    if (TASK3* active = g_tasks3.ptaskActive; active && active->pjob == job) DeactivateTask3(active);
+    Broadcast3(0x23, job->plo);
+    if (FIsJobCurrent(job)) DeactivateJob3(job);
+    TakeOffOutfits3();
+    g_n3dChoice3 = -1;
+}
+
 void ResetTasksInPlace3()
 {
+    FinishAbandonedJob3();
     const OID oidJob = g_gametasks3.oidJob, oidTask = g_gametasks3.oidTask, oidChk = g_gametasks3.oidChk;
     if (TASK3* p = g_tasks3.ptaskActive)
     {

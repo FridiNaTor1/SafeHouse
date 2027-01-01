@@ -1472,6 +1472,7 @@ void EndWorldTasks(SW* psw)
 {
     s_psw = psw;
     BroadcastTaskEvent(psw, 1, nullptr);
+    if (FScripts3Active()) FinishAbandonedJob3();
     if (JOB* p = psw->tasks.pjobEnded)
     {
         RestartJob(p);

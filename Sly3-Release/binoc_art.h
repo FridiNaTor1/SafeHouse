@@ -15,6 +15,14 @@ struct Layout {
     float inner;
     float outer;
 
+    static constexpr Layout panel(float extra, float ink, bool tray, bool bentley)
+    {
+        // Bentley's waveform and screw heads occupy both standard cuts.
+        // His plain rails meet just inside the outer indicator lamps.
+        if (bentley) return {extra, ink, 230.f, 246.f};
+        return {extra, ink, tray ? 186.f : 104.f, tray ? 212.f : 204.f};
+    }
+
     template<class V> V place(V v) const
     {
         const float x = v.pos.x - 320.0f;

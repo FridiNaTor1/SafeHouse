@@ -19,6 +19,7 @@
 #include "gauge3.h"
 #include "game/cond3.h"
 #include "game/task3.h"
+#include "game/scptgame3.h"
 #include "remappage.h"
 #include "audio.h"
 #include "../platform/sly3_settings.h"
@@ -301,13 +302,22 @@ void ShowCard(int msg, int nAfter = -1)
 // ------------------------------------------------------------ the menu's states
 void SetMenuState(int st);
 
+// m3 already uses Sly 3 broadcast numbers. Translating again turns e.g.
+// Job Help (0x3D) into an interaction event (0x4E).
+void BroadcastMenuEvent(int code)
+{
+    if (!s_psw) return;
+    if (FScripts3Active()) Broadcast3(code, nullptr);
+    else BroadcastTaskEvent(s_psw, code, nullptr);
+}
+
 // orig3 0x001D2D90 / 0x001D2DF8: in the HUD's list with the game paused, out
 void ShowMenuWidget()
 {
     if (s_menu.fShown) return;
     s_menu.fShown = true;
     SetClockFactor(&g_clock, 0, 0.0f);   // (not in the two-player world)
-    if (s_psw) BroadcastTaskEvent(s_psw, m3::EV_SHOWN, nullptr);
+    BroadcastMenuEvent(m3::EV_SHOWN);
 }
 void HideMenuWidget()
 {
@@ -315,7 +325,7 @@ void HideMenuWidget()
     s_menu.fShown = false;
     s_menu.depth = 0;
     SetClockFactor(&g_clock, 0, 1.0f);
-    if (s_psw) BroadcastTaskEvent(s_psw, m3::EV_HIDDEN, nullptr);
+    BroadcastMenuEvent(m3::EV_HIDDEN);
 }
 
 // orig3 0x001D2E70: the pause page's episode part (0x345F00[episode])
@@ -1277,7 +1287,8 @@ void ExitToGameMenu()
 {
     SetEpMenuReturn3(IepisodeCur());   // (back on this episode's page: epmenu3.h)
     RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
-    if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
+    if (FScripts3Active()) AbandonJob3(s_psw, g_tasks3.pjobCur);
+    else if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
 }
 LO* PloMenuPlayer() { return s_psw ? PloPoCurrent(s_psw) : nullptr; }   // (orig3 the menu +0x18: the pad's player)
 
@@ -1288,7 +1299,7 @@ std::vector<MENUENT> AentPause()
     std::vector<MENUENT> a;
     const int iep = IepisodeCur();
     const int wid = WidCur3();
-    const bool fJob = s_psw && s_psw->tasks.pjobCur;   // (0x4794C4)
+    const bool fJob = s_psw && (FScripts3Active() ? g_tasks3.pjobCur != nullptr : s_psw->tasks.pjobCur != nullptr);   // (0x4794C4)
     for (const MENUENT& e : AentFromElf(m3::VA_PAUSE, 11))
     {
         bool f = true;
@@ -2062,12 +2073,12 @@ void SelectEntry(MENUENT& e)
         e.grf |= 2;
         break;
     case m3::FN_CTRLHELP:                                                // Control Help (0x1D5058): the page of the player's buttons
-        if (s_psw) BroadcastTaskEvent(s_psw, m3::EV_CTRLHELP, nullptr);
+        BroadcastMenuEvent(m3::EV_CTRLHELP);
         PushPage({}, 0, nullptr, m3::VA_ANIM_CTRLHELP);   // (no entries: any button goes back; the lines are 917..929)
         e.grf |= 2;
         break;
     case m3::FN_JOBHELP:                                                 // Job Help (0x1D5228): the job help widget 0x46FAA0
-        if (s_psw) BroadcastTaskEvent(s_psw, m3::EV_JOBHELP, nullptr);
+        BroadcastMenuEvent(m3::EV_JOBHELP);
         CloseMenu();
         OpenJobHelp3();
         break;
@@ -2078,8 +2089,8 @@ void SelectEntry(MENUENT& e)
     case m3::FN_YES_QUIT:                                                // orig3 0x001D5398
         if (s_psw)
         {
-            BroadcastTaskEvent(s_psw, m3::EV_QUIT1, nullptr);
-            BroadcastTaskEvent(s_psw, m3::EV_QUIT2, nullptr);
+            BroadcastMenuEvent(m3::EV_QUIT1);
+            BroadcastMenuEvent(m3::EV_QUIT2);
         }
         if (g_islotChosen >= 0)
         {
@@ -2096,8 +2107,9 @@ void SelectEntry(MENUENT& e)
     case m3::FN_YES_ABANDON:                                             // orig3 0x001D5540
         if (s_psw)
         {
-            BroadcastTaskEvent(s_psw, m3::EV_ABANDON, nullptr);
-            if (s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
+            BroadcastMenuEvent(m3::EV_ABANDON);
+            if (FScripts3Active()) AbandonJob3(s_psw, g_tasks3.pjobCur);
+            else if (s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
         }
         break;
     case m3::FN_RESET3D:                                                 // orig3 0x001D54A0 (n: 1 Reset in 3-D, 0 in 2-D)

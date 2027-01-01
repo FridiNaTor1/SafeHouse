@@ -486,16 +486,19 @@ bool g_fJtOtherPlayer3 = false;
 void ResetJtTrack() { g_jttrack = JTTRACK{}; }
 LO* PloNewJtAura(LO* pproxy, const JTENT& e);
 
-// orig: 0x00195608 (orig3: 0x1B6E58, the same C in the Sly 3 decomp)
+// 0x1B700C resolves this proxy at world start. 0x1B6704 checks the same ID for the warning prompt.
+constexpr OID kAbandonProxy3 = 0x6F8;
+
+// orig3: 0x1B6E58
 void ShowJtAura(SW* psw, LO* plo)
 {
     if (!plo || !psw) return;
-    static LO* s_pproxy = nullptr;  // SW +0x4744 (0x1957C0 at the world start: the object 0x624 found globally)
+    static LO* s_pproxy = nullptr;  // SW +0x4F44
     static uint32_t s_serial = 0;
     if (s_serial != psw->serial)
     {
         s_serial = psw->serial;
-        s_pproxy = PloFindSwObjectByOid(psw, 0x624);
+        s_pproxy = PloFindSwObjectByOid(psw, kAbandonProxy3);
     }
     if (std::getenv("SLY2N_AURAPRINT"))
     {
@@ -1046,8 +1049,7 @@ void UpdateJtCandidates(ACTOR* pa, uint32_t grf)
     SprayJtSparkles(pa, n, aent);  // 0x195368
     TrackJt(pa, n, aent);
     // the prompt of the nearest within 250 (D_002BF660), left alone while another's prompt shows (0x1DA5B0); an
-    // abandon icon on it (the 0x624 proxy's instance, 0x195608: a job's exit) found after 1 s (D_002BF70C) gives
-    // 0x125 ("Warning! Using this passageway will abandon ...")
+    // abandon icon on it for one second gives the passageway warning.
     if (g_fJtOtherPlayer3) return;   // (another player's: the HUD prompt is the current player's)
     const int idOld = IdHudPrompt();
     if (idOld != -1 && idOld != g_jttrack.idShown) return;
@@ -1058,7 +1060,7 @@ void UpdateJtCandidates(ACTOR* pa, uint32_t grf)
         if (!(250.0f < 0.0f + std::sqrt((d.x * d.x + d.y * d.y) + d.z * d.z)))
         {
             LO* pproxy = g_jttrack.ae[0].ploAura ? PproxyOfInstance(g_jttrack.ae[0].ploAura) : nullptr;  // 0x1CB658
-            if (pproxy && pproxy->oid == 0x6F8 && 1.0f < g_jttrack.ae[0].t) id = IdText(0x1E6);   // (orig3 0x1B61A0: proxy 0x6F8, string 0x1E6; Sly 2's 0x624 / 0x125)
+            if (pproxy && pproxy->oid == kAbandonProxy3 && 1.0f < g_jttrack.ae[0].t) id = IdText(0x1E6);   // (orig3 0x1B61A0: proxy 0x6F8, string 0x1E6; Sly 2's 0x624 / 0x125)
             else id = JtDescOf(g_jttrack.ae[0].plo, g_jttrack.ae[0].jtl).id;
         }
     }

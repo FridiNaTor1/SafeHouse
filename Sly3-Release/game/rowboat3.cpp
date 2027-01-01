@@ -18,6 +18,8 @@
 
 #include "rowboat3.h"
 #include "../debug_ride.h"
+#include "../pccharacter.h"
+#include "../pcloader.h"
 #include "../disc.h"
 
 #include "../activate.h"
@@ -76,6 +78,7 @@ struct ROWBOAT3
 {
     ALO* palo = nullptr;
     SW* psw = nullptr;
+    uint32_t serial = 0;
     BOATWATER3 water;                   // +0x190..+0x1B8
     float restart = 1.0f;               // +0x1BC: the time after a hit before the next counts (and the flash's)
     float amount = 6000.0f;             // +0x1C0: a stroke's impulse
@@ -204,11 +207,12 @@ ROWBOAT3* Pboat(LO* plo)
 {
     if (!plo || !g_psw || !FRowboat3(plo)) return nullptr;
     auto it = s_mpboat.find(plo);
-    if (it != s_mpboat.end() && it->second.psw == g_psw) return &it->second;
+    if (it != s_mpboat.end() && it->second.psw == g_psw && it->second.serial == g_psw->serial) return &it->second;
     ROWBOAT3& b = s_mpboat[plo];
     b = ROWBOAT3{};
     b.palo = static_cast<ALO*>(plo);
     b.psw = g_psw;
+    b.serial = g_psw->serial;
     InitBoat(b);
     return &b;
 }
@@ -292,7 +296,7 @@ void UpdateOars(ROWBOAT3& b, PADCTL* ppad)
     const float desired = YawOf(palo);
     float value = desired;
     if (ppad && ppad->uJoy > 0.5f) value = ppad->radJoy;
-    if (b.rowMode) b.heading = value;
+    if (b.rowMode || (ppad && ppad->uJoy > 0.5f)) b.heading = value;
     if (!b.active) return;
     const float turn = cmm::RadNormalize(value - desired);
     const int side = turn > 0.15f ? 1 : turn < -0.15f ? 2 : 0;
@@ -376,6 +380,136 @@ void SeatRower(ROWBOAT3& b)
     SetAloAngVelocityTo(pa, glm::vec3(0.0f));
 }
 
+// The menu uses a spare hull. Its passengers are off-world visual copies, never
+// the campaign actors (which may be in dialogue, on a job or the return pilot).
+// Sample their own skeletal clips with events muted and leave physics, PO slots,
+// player counters and the camera to the hull's existing controller.
+struct Passenger
+{
+    ALO* model = nullptr;
+    ASEG* clips[9]{};
+    ASEGA* playing = nullptr;
+    std::vector<ALO*> parts;
+};
+
+struct RowCrew
+{
+    uint32_t serial = 0;
+    Passenger murray, sly;
+    std::unordered_set<const ALO*> drawn;
+    bool oars = false;
+};
+RowCrew s_crew;
+
+struct MuteRowEvents
+{
+    const bool saved = g_fAsegaEventsMuted;
+    MuteRowEvents() { g_fAsegaEventsMuted = true; }
+    ~MuteRowEvents() { g_fAsegaEventsMuted = saved; }
+};
+
+bool IsCrewClip(ALO* model, ASEG* clip)
+{
+    const auto& data = *PasegdOf(clip);
+    if (!std::isfinite(data.tMax) || data.tMax <= 0.f || !data.achg.empty()) return false;
+    int joints = 0;
+    for (const auto& channel : data.achn)
+    {
+        if (channel.fDisabled) continue;
+        ALO* part = nullptr;
+        XF* joint = nullptr;
+        GetAsegChannelTarget(clip, model, channel, &part, &joint);
+        if (part && !FLoInParentChain(part, model)) return false;
+        if (joint) ++joints;
+    }
+    return joints >= 8;
+}
+
+void CopyPassenger(SW* source, Passenger& actor, int cid, int oid)
+{
+    if (!source || actor.model) return;
+    LO* donor = nullptr;
+    for (LO* part : source->mpcidaplo[cid])
+        if (part && part->oid == oid && !part->paloParent && !part->ploCloneOf && !part->iclone)
+        {
+            donor = part;
+            break;
+        }
+    if (!donor) return;
+    const auto first = g_psw->aploAll.size();
+    actor.model = dynamic_cast<ALO*>(PloPcCloneIntoWorld(g_psw, donor, false, nullptr, [](LO* part) {
+        part->pframe.reset();
+        part->psidebag.reset();
+        part->iframe = -1;
+    }));
+    if (!actor.model || !PxfObj(actor.model)) return;
+    const bool rowing = cid == sly3::CID_MURRAY;
+    unsigned oars = 0;
+    for (size_t i = first; i < g_psw->aploAll.size(); ++i)
+    {
+        LO* part = g_psw->aploAll[i].get();
+        if (!FLoInParentChain(part, actor.model)) continue;
+        if (auto* clip = dynamic_cast<ASEG*>(part))
+        {
+            // Sly's hideout seat (SM 452), Murray's idle and eight stroke clips
+            // from the same table as SetMurrayRowClip3. No map-wide OID lookup.
+            const int index = rowing ? int(part->oid) - 574 : part->oid == 6486 ? 0 : -1;
+            if (index >= 0 && index < 9 && IsCrewClip(actor.model, clip)) actor.clips[index] = clip;
+        }
+        if (auto* model = dynamic_cast<ALO*>(part))
+        {
+            actor.parts.push_back(model);
+            const bool oar = rowing && (part->oid == 1913 || part->oid == 1914);
+            if (oar) oars |= part->oid == 1913 ? 1u : 2u;
+            if (model->pglobset && (model == actor.model || oar || (!part->fRemoveAtStart && !part->fRemoved)))
+                s_crew.drawn.insert(model);
+        }
+    }
+    if (rowing) s_crew.oars = oars == 3 && actor.clips[0];
+    RequestPcSceneRebuild();
+}
+
+void PlacePassenger(Passenger& actor, glm::mat4 seat, int mode, float elapsed)
+{
+    if (!actor.model || !PxfObj(actor.model)) return;
+    if (mode < 0 || mode >= 9 || !actor.clips[mode]) mode = 0;
+    ASEG* clip = actor.clips[mode];
+    if (clip)
+    {
+        const MuteRowEvents muted;
+        if (!actor.playing || actor.playing->paseg != clip || FAsegaRetracted(actor.playing))
+        {
+            ApplyAsegCur(clip, actor.model, 0.f, 0.f, 0x24, &actor.playing);
+            SetAsegaPriority(actor.playing, 1000);
+        }
+        const float duration = PasegdOf(clip)->tMax;
+        const float t = mode ? duration * std::clamp(elapsed / kStrokeClip, 0.f, .999f)
+                             : std::fmod(g_clock.t, duration);
+        SetAsegaTime(actor.playing, 0, t, 0.f);
+        SnapAsegaXfs(actor.playing, true);
+    }
+    if (STEP* step = PstepFromLo(actor.model))
+        seat[3] = seat * glm::vec4(-glm::vec3(step->vecBase), 1.f);
+    const auto root = MatWorld(actor.model);
+    if (!(std::abs(glm::determinant(glm::mat3(root))) > 1e-6f)) return;
+    const auto placement = seat * glm::inverse(root);
+    for (auto* part : actor.parts)
+        for (auto& joint : part->axf) joint->matWorld = placement * joint->matWorld;
+}
+
+void UpdateRowCrew(ROWBOAT3& b)
+{
+    const glm::mat4 hull = MatWorld(b.palo);
+    const XF* seat = PxfPartAt(b.palo, FN3_TAG | 0x1ECu);
+    glm::mat4 row = seat ? seat->matWorld : hull;
+    if (!seat) row[3] = hull * glm::vec4(0.f, 0.f, 72.f, 1.f);
+    const auto elapsed = g_clock.t - b.tRow;
+    PlacePassenger(s_crew.murray, row, elapsed < kStrokeClip ? b.rowMode : 0, elapsed);
+    glm::mat4 front = hull;
+    front[3] = hull * glm::vec4(111.f, 0.f, 52.f, 1.f);
+    PlacePassenger(s_crew.sly, front, 0, 0.f);
+}
+
 // orig3 0x20EE58 (vt slot 18)
 void UpdateBoat(LO* plo)
 {
@@ -400,6 +534,7 @@ void UpdateBoat(LO* plo)
     if (ppad && ppad->nControl != 1) ppad = nullptr;
     if (ppad && GrfPadctlTakePressed(ppad, 0x200, 0.15f)) PsndStartSound(0x2A, 1.0f, 0, plo);   // the horn (0x2459F8 / 0x244F08)
     UpdateOars(b, ppad);
+    if (sly3::debugprops::owns(plo)) UpdateRowCrew(b);
     if (b.cooldown > 0.0f) b.cooldown = std::max(0.0f, b.cooldown - g_clock.dt);   // 0x20FA10 (the flash's colour not drawn)
     if (FPrint())
     {
@@ -516,6 +651,7 @@ void OnBoatMessage(LO* plo, int msgk, void* pv)
 struct JOLLY3
 {
     SW* psw = nullptr;
+    uint32_t serial = 0;
     int state = -2;                 // +0x210 (0x20FEF0's -1; -2: not set yet)
     LO* mark = nullptr;             // +0x218 (EOPID 1793): the aim mark
     LO* muzzle = nullptr;           // +0x21C (1794)
@@ -568,10 +704,11 @@ JOLLY3* Pjolly(LO* plo)
 {
     if (!plo || !g_psw || !plo->pcls || !FIsLoDerivedFrom(plo, CID_JOLLY)) return nullptr;
     auto it = s_mpjolly.find(plo);
-    if (it != s_mpjolly.end() && it->second.psw == g_psw) return &it->second;
+    if (it != s_mpjolly.end() && it->second.psw == g_psw && it->second.serial == g_psw->serial) return &it->second;
     JOLLY3& j = s_mpjolly[plo];
     j = JOLLY3{};
     j.psw = g_psw;
+    j.serial = g_psw->serial;
     for (const OPT& o : plo->aopt)
     {
         if (o.aval.empty() || o.eopid < 1793 || o.eopid > 1806) continue;
@@ -1022,6 +1159,36 @@ void sly3::debugprops::beginRowing(LO* plo)
         b->fForward = b->fBack = b->rowMode = 0;
         b->active = 1;
         ResetBoat(plo, nullptr);
+        if (s_crew.serial != g_psw->serial)
+        {
+            s_crew = {};
+            s_crew.serial = g_psw->serial;
+        }
+        // World 15 already supplies this debug hull, both characters and the oars.
+        SW* source = PswKeptWorld(15);
+        CopyPassenger(source, s_crew.murray, sly3::CID_MURRAY, 26);
+        CopyPassenger(source, s_crew.sly, sly3::CID_JT, 24);
+        if (s_crew.oars)
+        {
+            ShowAloGlobs(b->palo, 0x779, false);
+            ShowAloGlobs(b->palo, 0x77A, false);
+        }
+        ride.crew = &s_crew.drawn;
+        UpdateRowCrew(*b);
+    }
+}
+
+void sly3::debugprops::endRowing(LO* plo)
+{
+    if (!owns(plo) || s_crew.serial != g_psw->serial) return;
+    ride.crew = nullptr;
+    const MuteRowEvents muted;
+    RetractAsegaPp(&s_crew.murray.playing);
+    RetractAsegaPp(&s_crew.sly.playing);
+    if (s_crew.oars)
+    {
+        ShowAloGlobs(static_cast<ALO*>(plo), 0x779, true);
+        ShowAloGlobs(static_cast<ALO*>(plo), 0x77A, true);
     }
 }
 

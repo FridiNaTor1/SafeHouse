@@ -20,6 +20,7 @@
 #include "clock.h"
 #include "crv.h"
 #include "jt.h"
+#include "outfit3.h"
 #include "lo.h"
 #include "sly.h"
 #include "so.h"
@@ -614,8 +615,10 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
     // the pipes (0x3E13C0): the nearest point; not more than +0x198 below the actor, within 1000; the best distance
     // on the pipe (0x19ABF0 over [50, length - 50] from it in steps of 100); the score under 2500 (+1250); the jump's
     // time to that point (0x19ABB8: [0.25, 3] from 0.5 in steps of 0.25), its path clear (0x19AE00)
+    const bool blockPipes = !ploPrev && dynamic_cast<SLY*>(pa) && FDisguiseBlocksPipe3(pa->palo);
     for (LO* ppipe : AploJtList(psw, JTL_Pipe))
     {
+        if (blockPipes) break;
         const JTDESC d = JtDescOf(ppipe, JTL_Pipe);
         if (!(d.mask & grfMask)) continue;
         const CRV* pcrv = PcrvJtPipe(ppipe);

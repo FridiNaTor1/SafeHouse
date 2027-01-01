@@ -284,6 +284,11 @@ void JOBRIDE3::GiveRiderPad()
     palo->SetField3(0, 0x130, ploRider->U32Field3(0, 0x130, 0));
     if (PloPoCurrent(g_psw) == ploRider) SetPoCurrent(g_psw, palo);
     if (NPoEnabled(palo) != 1) EnablePo(g_psw, palo, 1);
+    // SetPoCurrent above bypasses EnablePo's usual old-pad handoff. Clear
+    // the Guru's input only after the mount has successfully taken it.
+    if (sly3::FIsGuru3(ploRider) && PloPoCurrent(g_psw) == palo &&
+        NPoEnabled(palo) == 1 && NPoEnabled(ploRider) == 1)
+        EnablePo(g_psw, ploRider, 0);
     ++pguard->watchA.cOff3;
     pguard->watchA.fOn = 0;
     if (NMode(pguard) == 3) SetStepMotionKind3(palo, 1);
@@ -458,7 +463,7 @@ void JOBRIDE3::Update()
         default: break;
         }
     } while (st != old && ++cguard < 8);
-    // 0x257D78: the rider sets the walking heading and deflection here. SteerRide3 applies the swim branch.
+    // 0x257D78: ground steering sets the heading only. SteerRide3 applies the swim branch.
     fSteer = fHeading = false;
     if (st == 3)
     {
@@ -487,7 +492,6 @@ void JOBRIDE3::Update()
         fHeading = true;
         radHeading = rad;
         fSteer = true;
-        uStick = 1.0f;
         vecJumpFeet = -(glm::transpose(St(pg).matHeading) * w);
     }
     else if (ploRider && ppc && (st == 2 || st == 5 || st == 6))
@@ -498,7 +502,9 @@ void JOBRIDE3::Update()
             radHeading = ppc->radJoy;
         }
         fSteer = st == 2;
-        uStick = ppc->uJoy;
+        // PAL 0x1F6508 / 0x2584A0: even a neutral stick keeps the
+        // walk moving. Mode 2 can idle via state 1, handled above.
+        if (fSteer) St(pg).uTurn = 1.0f;
     }
     else if (st == 2 && !ploRider)
     {
@@ -642,9 +648,7 @@ void SteerRide3(GUARD* pg)
     }
     if (p->fSteer)
     {
-        // the walk's root velocity scaled by the stick (none: a walk of 400 a second at full deflection)
-        glm::vec3 v = St(pg).vecVel;
-        if (glm::length(v) < 1.0f) v = VecForward() * -400.0f;
-        St(pg).vecVel = v * p->uStick;
+        // Keep the walk's authored speed. Only missing root motion needs a fallback.
+        if (glm::length(St(pg).vecVel) < 1.0f) St(pg).vecVel = VecForward() * -400.0f;
     }
 }

@@ -50,6 +50,7 @@
 #include "../cplcy.h"
 #include "../lo.h"
 #include "../objmethod.h"
+#include "../pcinput.h"
 #include "../po.h"
 #include "../projectile.h"
 #include "../rumble.h"
@@ -289,6 +290,11 @@ void SetDiverState(DIVER3& d, int st)
     {
     case 0:
     case 2:
+        // Never carry a partial stroke or its turbo through a checkpoint, a
+        // change of controller or the stay at the surface.
+        d.stroke = 0.0f;
+        d.fTurbo = 0;
+        d.vPan = d.vTilt = 0.0f;
         SetAloVelocityTo(palo, glm::vec3(0.0f));   // vt slots 40 / 41
         SetAloAngVelocityTo(palo, glm::vec3(0.0f));
         if (st == 2)
@@ -374,7 +380,9 @@ void UpdateDiverInput(DIVER3& d, PADCTL* ppad)
     const bool tunnel = task && task->pjob == g_tasks3.pjobCur && task->nState == 1;
     const bool ready = d.stroke <= 0.0001f;
     const uint32_t face = GrfPadctlPressedWithin(ppad, 0xF0, 0.0f);
-    const uint32_t repeat = tunnel && ready && !face ? ppad->grfbtn & 0xF0 : 0;
+    // A held action button starts the next stroke when the last one ends.
+    // Keep individual taps responsive and leave the boss on single dodges.
+    const uint32_t repeat = (d.mode == 0 || tunnel) && ready && !face ? ppad->grfbtn & 0xF0 : 0;
     auto pressed = [&](uint32_t grf) { return ((face | repeat) & grf) != 0; };
     // A held face button takes precedence. The pad is already dead-zoned.
     // A stick stroke uses the same impulse, tilt limits and L1 cost as a tap.
@@ -448,7 +456,10 @@ void UpdateDiverLook(DIVER3& d, PADCTL* ppad)
     {
     case 0:
     {
-        const float lx = ppad ? ppad->x : 0.0f, ly = ppad ? ppad->y : 0.0f;
+        // Keep left-stick aim primary. Allow the camera stick when it is idle.
+        const bool right = ppad && ppad->uJoy < 0.2f && ppad->uJoy2 >= 0.2f;
+        const float lx = ppad ? (right ? ppad->x2 : ppad->x) : 0.0f;
+        const float ly = ppad ? (right ? ppad->y2 : ppad->y) : 0.0f;
         float g = std::fabs(lx) - d.deadPan;
         if (g > 0.0f) d.ratePan += g / (1.0f - d.deadPan) * (d.lmRatePan.gMax - d.lmRatePan.gMin) / d.dtRampPan * dt;
         d.ratePan = std::clamp(d.ratePan, d.lmRatePan.gMin, std::max(d.lmRatePan.gMin, d.lmRatePan.gMin + (d.lmRatePan.gMax - d.lmRatePan.gMin) * std::fabs(lx)));
@@ -464,8 +475,10 @@ void UpdateDiverLook(DIVER3& d, PADCTL* ppad)
         if (len > 0.0001f) { vx *= ax / len; vy *= ay / len; }
         vx = d.vPan + cmm::GLimitAbs(vx - d.vPan, dt * 12.0f);
         vy = d.vTilt + cmm::GLimitAbs(vy - d.vTilt, dt * 12.0f);
-        d.pan = cmm::RadNormalize(d.pan + vx * dt);
-        d.tilt = cmm::GLimitLm(&d.lmTilt, d.tilt + vy * dt);
+        float dxRight = 0.0f, dyUp = 0.0f;
+        if (ppad) MouseAimDelta(MOUSEAIM_Binocucom, &dxRight, &dyUp);
+        d.pan = cmm::RadNormalize(d.pan + vx * dt - dxRight);
+        d.tilt = cmm::GLimitLm(&d.lmTilt, d.tilt + vy * dt + dyUp);
         d.vPan = vx;
         d.vTilt = vy;
         break;
@@ -658,8 +671,13 @@ void UpdateDiver(LO* plo)
 // orig3 0x26C420 (vt slot 74)
 void DiverForces(ALO* palo)
 {
-    ApplyAloGravity(palo);   // 0x243738
     DIVER3* pd = Pdiver(palo);
+    // In p_dive the surface is a contact trigger, not a buoyant hull.
+    // Generic ALO gravity alone pulls the swimmer down at 1750 units/s^2,
+    // overpowering a normal upward stroke. In free swim the strokes and
+    // drag below control depth. Keep the scripted rail and surface forces.
+    if (!pd || pd->mode != 0 || !pd->surface || (pd->state != 1 && pd->state != 4))
+        ApplyAloGravity(palo);   // 0x243738
     if (!pd) return;
     DIVER3& d = *pd;
     const float dt = std::max(g_clock.dt, 0.0001f);

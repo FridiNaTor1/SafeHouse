@@ -28,6 +28,7 @@ struct SCENEGLOBSET
     glm::vec3 posBounds{0.0f};
     float sBoundsRadius = 0.0f, sMRD = 1e10f;
     bool fMrdOriginal = false;              // (QoL draw distance above 1x: a character's tree, its whole fade the original's)
+    bool fCoin = false;                     // Gold pickup, including the moving 3D collection model.
     bool fGuardMrd = false;                 // The guard's groups share the camera distance of its model bounds.
     uint32_t vaGlob = 0;                    // where the reference keeps this glob (ALO+0x80)
     std::vector<glm::mat4> amatGlob;        // per GLOB: its world matrix

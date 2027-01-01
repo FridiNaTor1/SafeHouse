@@ -5,6 +5,8 @@
 // build/hand_wip/func_0013B860.cpp).
 
 #include "projectile.h"
+#include "pcrc.h"
+#include "debug_ordnance.h"
 #include "regionids.h"
 #include "game/scptgame3.h"
 #include "game/sly3.h"
@@ -291,6 +293,7 @@ void EndProjectile(ALO* palo)
     }
     RecordHit(palo, PosAloCenter(palo), AXIS_Z);
     PROJ& p = Proj(palo);
+    if (FPcRcBomb(palo)) debug_encounters::blast(palo,p.posHit,260.f);
     if (!UField(palo, 0x164, 0))
     {
         const auto victims = AploVictims(palo, p.posHit);

@@ -1,10 +1,14 @@
 #include "actioninput.h"
 #include "activate.h"
+#include "render.h"
+#include "scenesw.h"
 #include "damage.h"
 #include "update.h"
 #include "aihit.h"
 #include "airide3.h"
 #include "binoc.h"
+#include "binoc_art.h"
+#include "binoc_touch.h"
 #include "carry.h"
 #include "pocket.h"
 #include "binoc3.h"
@@ -371,7 +375,9 @@ int sly2actions::SelfTest() {
         const int cid = S3CID(0x38);
         g_acls[cid].cid = cid;
         g_acls[cid].cidLast = cid + 1;
-        for (int bit : {11, 12}) {
+        for (int scenario : {11, 12, 0}) {
+            const bool firstFire = scenario == 0;
+            const int bit = firstFire ? 12 : scenario;
             ALO object, source;
             object.pcls = source.pcls = &g_acls[cid];
             object.fInWorld = false;  // no active world to queue on lock/unlock
@@ -389,11 +395,22 @@ int sly2actions::SelfTest() {
                 contact.nState = 10;
                 return takeHit(&object, &contact);
             };
-            check(hit(2, 0x10) && FGuardState(guard, 7), "ordinary knockout started");
-            check(hit(1u << bit, 0x10), "hazard reaches the guard during knockback");
+            if (firstFire) {
+                guard->f29C = 1;
+                hit(0x1000, 2);
+                check(guard->n33C == 30 && guard->tFireContact3 < 0 && !FGuardState(guard, 7), "fire respects guard immunity");
+                guard->f29C = 0;
+                hit(0x1000, 2);
+                check(guard->n33C == 20 && guard->tFireContact3 == g_clock.t && !FGuardState(guard, 7),
+                      "first fire contact signals a burn without increasing damage");
+                hit(0x1000, 0x10);  // the authored knockout still selects its own animation
+            } else {
+                check(hit(2, 0x10) && FGuardState(guard, 7), "ordinary knockout started");
+                check(hit(1u << bit, 0x10), "hazard reaches the guard during knockback");
+            }
             auto* reaction = dynamic_cast<JOBHIT3*>(PjobFind(guard, 0xA3));
             check(reaction && reaction->pkinde == &guard->aakinde[2][bit],
-                  "fire or laser immediately replaces the ordinary knockout");
+                  "fire or laser immediately selects its dedicated knockout");
             const int hp = guard->n33C;
             hit(2, 0x10);
             hit(bit == 11 ? 0x1000u : 0x800u, 0x10);
@@ -713,6 +730,42 @@ int sly2actions::SelfTest() {
             check(!script.fRunning, "camera lookup after the parent has retired is safe");
             SetScptHost3(prior);
         }
+        {
+            struct WalkHost : SCPTHOST3 {
+                float distance = 25.0f;
+                int moves = 0, after = 0;
+                bool bound = false;
+                bool FDerivedFrom(void* p, int cid) override { return p != this && cid == 0x33; }
+                void* PloFind(int, int oid, void*) override { return oid == 42 ? this : nullptr; }
+                bool GetLoXf(void* p, float mat[9], float pos[3]) override {
+                    SCPTHOST3::GetLoXf(p, mat, pos);
+                    if (p == this) pos[0] = distance;
+                    return true;
+                }
+                void SetActorRun(void*, RUN3* run) override { bound = run != nullptr; }
+                void SetActorWatchTarget(void*, const float[3], float, bool) override { ++moves; }
+                void ScriptEvent(SCPT3*, int) override { ++after; }
+            } walk;
+            auto* prior = &ScptHost3();
+            SetScptHost3(&walk);
+            SCPT3 script;
+            // Walk at 1.0 to within 10 units of a fixed interaction, then signal arrival.
+            script.acmd = {{0, -1, false, 1, 0, {}},
+                           {0x30, -1, true, 0, 2, {42, 0x3F800000, 0x41200000, -1, 0}},
+                           {0x15, -1, false, 0, 0, {1}}};
+            StartScpt3(&script, &bentleyObject);
+            const int approaches = walk.moves;
+            check(script.fRunning && walk.bound && approaches > 0 && !walk.after, "approach drives toward a fixed target");
+            walk.distance = 6.0f;
+            UpdateScpt3(&script, 0.016f);
+            check(!script.fRunning && !walk.bound && walk.after == 1 && walk.moves == approaches,
+                  "arrival releases the actor without an extra step or placement");
+            walk.distance = 0.0f;
+            StartScpt3(&script, &bentleyObject);
+            check(!script.fRunning && !walk.bound && walk.after == 2 && walk.moves == approaches,
+                  "using a button already underfoot does not inject stick input");
+            SetScptHost3(prior);
+        }
         // Feed a real wait command to the script runner, with a controllable clock.
         struct CameraHost : SCPTHOST3 {
             float now = 5.0f;
@@ -827,6 +880,52 @@ int sly2actions::SelfTest() {
         BeginRecon(&pad);
         check(pad.grfbtn == 0 && !Within(&pad, Action::Jump, 0x40, 0.25f),
               "opening the camera immediately clears pending gameplay input");
+        {
+            sly3::BinocTouchZoom zoom;
+            float axis = 0;
+            uint16_t buttons = BTN_R2 | BTN_R1 | BTN_L1;
+            zoom.update(true, ForButton(&bentleyObject, PCA_R2) == Action::ZoomIn, buttons, axis);
+            check(axis == 1 && buttons == (BTN_R1 | BTN_L1),
+                  "touch R2 zooms without opening the shutter or suppressing R1 and L1");
+            buttons = BTN_L2 | BTN_R3;
+            zoom.update(true, true, buttons, axis);
+            check(axis == -1 && buttons == BTN_R3, "touch L2 zooms out and R3 still closes the view");
+            buttons = BTN_L2;
+            axis = 0;
+            zoom.update(true, false, buttons, axis);
+            check(!buttons && !axis, "held touch zoom cannot fire a gadget after closing");
+            zoom.update(true, false, buttons, axis);
+            buttons = BTN_L2;
+            zoom.update(true, false, buttons, axis);
+            check(buttons == BTN_L2, "fresh L2 works again outside recon");
+            buttons = BTN_L2 | BTN_R2;
+            axis = .5f;
+            zoom.update(false, true, buttons, axis);
+            check(axis == .5f && buttons == (BTN_L2 | BTN_R2), "physical and advanced controls are unchanged");
+            zoom.update(true, true, buttons, axis);
+            check(!buttons && !axis, "opposite touch zoom buttons cancel");
+            axis = .75f;
+            zoom.update(true, true, buttons, axis);
+            check(axis == .75f, "a camera swipe still zooms");
+        }
+        {
+            struct Point { glm::vec2 pos; glm::vec4 rgba; };
+            for (float extra : {0.f, 106.67f, 240.f, 533.33f}) {
+                for (bool lower : {false, true}) {
+                    const auto rail = sly3::binocart::Layout::panel(extra, 0, lower, true);
+                    auto x = [&](float offset) {
+                        return rail.place(Point{{320 + offset, lower ? 415.f : 18.f}, {}}).pos.x;
+                    };
+                    check(x(0) == 320 && x(170)-x(95) == 75 && x(-210)-x(-224) == 14,
+                          "Bentley reticle, waveform and fastener widths are fixed");
+                    check(std::abs(x(320)-(640 + extra)) < .001f && std::abs(x(-320)+extra) < .001f,
+                          "both ends of Bentley's frame cover the viewport");
+                    const auto sly = sly3::binocart::Layout::panel(extra, 0, lower, false);
+                    check(sly.inner == (lower ? 186 : 104) && sly.outer == (lower ? 212 : 204),
+                          "Sly keeps his original rail layout");
+                }
+            }
+        }
         check(!Within(&pad, Action::ReconClose, 0x400, 0.25f),
               "the C press that opened the Binocucom does not close it");
         check(ForButton(&bentleyObject, PCA_R1) == Action::BentleyDart && Binding(PCA_R1, false) == 71,
@@ -1043,6 +1142,37 @@ int sly2actions::SelfTest() {
     check(input::load(dir).readOnly && !input::load(dir).enabled,
           "damaged profiles safely fall back without overwriting the file");
     std::filesystem::remove_all(dir);
+    {
+        auto scene = std::make_unique<SCENE>();
+        ALO glow;
+        const auto oldClass = g_acls[0x80];
+        g_acls[0x80].cid = 0x80;
+        glow.pcls = &g_acls[0x80];
+        auto& root = *glow.axf.emplace_back(std::make_unique<XF>());
+        root.matWorld = glm::mat4(1.0f);
+        root.matWorld[3] = {23, 45, 67, 1};
+        auto& entry = scene->aglobset.emplace_back();
+        entry.pglobset = std::make_shared<GLOBSET>();
+        entry.pglobset->aglob.emplace_back();
+        entry.amatGlob.resize(1);
+        entry.apxfOwner.push_back(&root);
+        CAMERA cam;
+        cam.fMat = true;
+        cam.pos = {100, 50, 20};
+        PlaceSkiesAtCamera(*scene, {&glow}, cam);
+        const glm::mat4 first = entry.amatGlob[0];
+        check(glm::distance(glm::vec3(first[3]), glm::vec3(850, 50, 20)) < 0.01f && first[1].y < 0 &&
+              first[2].z > 0 && !entry.fBounds, "Guru glow faces the camera independently of the model");
+        cam.mat[0] = {0, 1, 0};
+        cam.mat[1] = {-1, 0, 0};
+        cam.fovY = 75;
+        MoveSkies(*scene, {&glow}, glm::vec3(0), cam);
+        const glm::mat4 second = entry.amatGlob[0];
+        check(glm::distance(glm::vec3(second[3]), glm::vec3(100, 800, 20)) < 0.01f &&
+              second[1].x > -first[1].y && root.matWorld[3].x == 23,
+              "second viewport rebuilds glow orientation and FOV without moving the actor");
+        g_acls[0x80] = oldClass;
+    }
     // The China handoff keeps the entire team in the scene. Exercise SCPT
     // 0x13 through its real controller table, including a repeated selection.
     {
@@ -1068,6 +1198,22 @@ int sly2actions::SelfTest() {
         check(old && old->nControl == 0 && old->uJoy == 0 && old->grfbtn == 0 &&
               NPoEnabled(&slyObject) == 0 && NPoEnabled(&guru) == 1 && PloPoCurrent(world.get()) == &guru,
               "only the Guru retains input after the script hands over control");
+        ALO mount;
+        mount.pcls = &g_acls[S3CID(0x38)];
+        GUARD* guard = PguardNew(&mount);
+        JOBRIDE3 ride;
+        ride.pguard = guard;
+        ride.ploRider = &guru;
+        g_psw = world.get();
+        PADCTL* riderPad = PpadctlOfSo3(&guru);
+        if (riderPad) riderPad->uJoy = 1.0f;
+        ride.GiveRiderPad();
+        check(riderPad && riderPad->uJoy == 0 && NPoEnabled(&guru) == 0 && NPoEnabled(&mount) == 1 &&
+              PloPoCurrent(world.get()) == &mount, "mount takes exclusive input and clears the rider's motion");
+        ride.Release();
+        check(NPoEnabled(&guru) == 1 && NPoEnabled(&mount) == 0 && PloPoCurrent(world.get()) == &guru,
+              "dismount restores the Guru's input");
+        ResetGuards();
         SetPlayer0Character3(world.get(), &slyObject);
         check(NPoEnabled(&slyObject) == 1 && NPoEnabled(&guru) == 0 && NPoEnabled(&bentleyObject) == 0,
               "handing control back to Sly leaves both companions scriptable");

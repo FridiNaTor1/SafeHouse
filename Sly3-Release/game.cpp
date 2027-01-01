@@ -1287,9 +1287,9 @@ int RunGame(const GAMEOPTS& go)
         CBuildSceneFromSw(psw.get(), scene, &apalo);
         // the world's lights natively (lightsw.h: the lights' records from their options and transforms)
         if (UpdateWorldLightsFromSw(psw.get()) > 0) ApplyLighting(scene, WorldLights());
+        else ApproximateBakeLighting(scene);
         // (debug: SLY3_LIGHTCHECK=ram: the world's light records against a reference RAM dump's, lightsw.h)
         if (const char* sz = std::getenv("SLY3_LIGHTCHECK"); sz) CheckLightsAgainstRam(psw.get(), sz, std::getenv("SLY3_LIGHTCHECKV") != nullptr);
-        else ApproximateBakeLighting(scene);
         // (test aid: SLY2N_HIDDENWINDOW=1: a windowed run (input, pacing, VR) with its window never shown)
         static const bool s_fHidden = std::getenv("SLY2N_HIDDENWINDOW") != nullptr;
 #if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
@@ -2993,8 +2993,7 @@ int RunGame(const GAMEOPTS& go)
             // the editor camera, while light origins stay on the authored lenses.
             const sly3::ModVehicleHeadlightDrawScope drawVehicleHeadlights(scene, psw.get(), cam.pos);
             {
-                void PlaceSkiesAtCamera(SCENE& scene, const std::vector<ALO*>& apalo, const glm::vec3& posCam);   // sky.cpp
-                PlaceSkiesAtCamera(scene, apalo, cam.pos);
+                PlaceSkiesAtCamera(scene, apalo, cam);
                 SetPeCameraOf(cam);   // (pe.cpp: the drawn camera)
             }
             // (debug: SLY3_DRAWMATPRINT=oid,oid...: each drawn frame's first glob matrix of those ALOs (the drawn pose;
@@ -3108,8 +3107,7 @@ int RunGame(const GAMEOPTS& go)
                         g_display.renderWidth = rs.dx, g_display.renderHeight = rs.dy;
                         g_display.rAspectPicture = float(rs.dx) / float(rs.dy);
                         {
-                            void MoveSkies(SCENE& scene, const std::vector<ALO*>& apalo, const glm::vec3& d);   // sky.cpp
-                            MoveSkies(scene, apalo, camView.pos - posSkyCam);   // (s3-plane: from the last view's camera)
+                            MoveSkies(scene, apalo, camView.pos - posSkyCam, camView);   // (s3-plane: from the last view's camera)
                             posSkyCam = camView.pos;
                         }
                         g_iviewScene3 = iv;   // (hudwidget.h: the view's sky fades)
@@ -3201,8 +3199,7 @@ int RunGame(const GAMEOPTS& go)
                     }
                     SetPeCameraOf(cam);
                     {
-                        void MoveSkies(SCENE& scene, const std::vector<ALO*>& apalo, const glm::vec3& d);   // sky.cpp
-                        MoveSkies(scene, apalo, cam.pos - posSkyCam);   // (back at the world camera)
+                        MoveSkies(scene, apalo, cam.pos - posSkyCam, cam);   // (back at the world camera)
                     }
                     if (!fHudViews) DrawHud(psw.get(), g_gl.renderWidth, g_gl.renderHeight);
                     split3::DrawOverlay(g_gl.renderWidth, g_gl.renderHeight);

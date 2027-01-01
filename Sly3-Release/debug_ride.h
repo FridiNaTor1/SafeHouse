@@ -5,6 +5,7 @@
 // and local damage feedback. The world serial guards against address reuse.
 #include "sw.h"
 #include <string_view>
+#include <unordered_set>
 
 namespace sly3::debugprops
 {
@@ -13,12 +14,14 @@ namespace sly3::debugprops
 inline bool needsGroup(int world, std::string_view group)
 {
     if (world == 15)
-        return group == "FK$Xh_raft" || group == "FK$Xh_biplane_hero_multi"
+        return group == "FK$Xh_bullet_enemy" || group == "FK$Xh_raft" || group == "FK$Xh_biplane_hero_multi"
             || group == "FK$Xrc_chopper_static_geom" || group == "FK$Xrc_chopper"
             || group == "FK$Xrock_throw_ammo" || group == "FK$Xtank_ammo"
             || group == "FK$Xh_tool_chest" || group == "FK$Xh_mug"
             || group == "FK$Xh_lamp_post" || group == "FK$Xcrate_small";
-    return world == 23 && (group == "FK$Xc_rccar" || group == "FK$Xthrow_rock"
+    return world == 23 && (group == "FK$Xc_rccar" || group == "FK$Xc_rccar_bullet"
+        || group.starts_with("FK$Xpanda_king_ammo_") || group == "FK$Xpanda_king_target"
+        || group == "FK$Xthrow_rock"
         || group == "FK$Xc_fb_vase" || group == "FK$Xc_lamp_post" || group == "FK$Xc_banner"
         || group == "FK$Xc_powder_keg_cart" || group == "FK$Xc_boat");
 }
@@ -27,6 +30,7 @@ struct Ride {
     uint32_t serial = 0;
     LO* vehicle = nullptr;
     LO* pilot = nullptr;
+    const std::unordered_set<const ALO*>* crew = nullptr;
 };
 inline Ride ride;
 inline bool owns(const LO* object)
@@ -38,5 +42,10 @@ inline bool owns(const LO* object)
 void beginFlight(LO*);
 void endFlight(LO*);
 void beginRowing(LO*);
+void endRowing(LO*);
+inline bool drawsCrew(const ALO* part)
+{
+    return ride.crew && owns(ride.vehicle) && ride.vehicle->fInWorld && ride.crew->contains(part);
+}
 void beginDriving(LO*);
 }

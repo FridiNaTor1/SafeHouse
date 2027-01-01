@@ -876,10 +876,10 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
         case SELEMK_Sprite:
             if (pso && pso->oid == sly3ui::OID_MARKER_PING)
             {
-                HUDSTATE orange = st;
-                orange.scale = glm::vec4(0.0f, 0.0f, 0.0f, st.scale.a);
-                orange.offset = glm::vec4(255.0f, 150.0f, 36.0f, st.offset.a);
-                g_hud.DrawSprite(el, orange);
+                HUDSTATE ping = st;
+                ping.scale = glm::vec4(0.0f, 0.0f, 0.0f, st.scale.a);
+                ping.offset = glm::vec4(48.0f, 165.0f, 255.0f, st.offset.a);
+                g_hud.DrawSprite(el, ping);
             }
             else g_hud.DrawSprite(el, st, g_hud.fWideEdgesObj && y.mask == 0);
             break;
@@ -895,7 +895,11 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             else g_hud.DrawQuad(el, st);
             break;
         case SELEMK_Image:
-            if (y.prtgtOwner) g_hud.DrawRtgtQuad(el, st, GlTextureOfRtgt(IrtgtOfOwner(y.prtgtOwner)));
+            // RenderRenderTargets sized and drew the portrait at scene resolution.
+            // BeginNativeUi may have switched resolutions since then. Resizing here
+            // would replace the finished face with an empty texture every frame.
+            if (const RTGT* target = PrtgtGet(IrtgtOfOwner(y.prtgtOwner)))
+                g_hud.DrawRtgtQuad(el, st, target->tex);
             break;
         case SELEMK_Sound:   // a text box (0x216BC8): a localized string (+0x14 0) or a script value (1)
         {

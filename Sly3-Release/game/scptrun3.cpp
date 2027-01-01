@@ -1480,8 +1480,14 @@ bool FCmdDone(RUN3* p, int icmd)
             s_phost->GetLoXf(pa, mat, t);
             const float dx = t[0] - pos[0], dy = t[1] - pos[1];
             fDone = std::sqrt(dx * dx + dy * dy) < F(A(c, 2));
-            s_phost->SetActorWatchTarget(pa, pos, std::fabs(F(A(c, 1))), A(c, 4) != 0);   // (0x22A7F8 case 48: the speed |+4|, R1 (+0x18 | 8) with +0x14)
-            s_phost->WatchActorTarget(pa, pos);   // (0x229438 case 48: 0x1572A0(actor +0x10A0, the point))
+            // The done test can run twice in one tick. Once inside the arrival
+            // radius, do not issue another walk (or fallback placement) over
+            // the next command's interaction pose.
+            if (!fDone)
+            {
+                s_phost->SetActorWatchTarget(pa, pos, std::fabs(F(A(c, 1))), A(c, 4) != 0);
+                s_phost->WatchActorTarget(pa, pos);
+            }
         }
         if (fDone)
         {

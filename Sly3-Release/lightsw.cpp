@@ -186,7 +186,10 @@ int UpdateWorldLightsFromSw(const SW* psw)
     // a new world: a new set (the same world: the records updated in place, unchanged ones keep the version)
     static const SW* s_psw = nullptr;
     static size_t s_clight = 0;
+    static uint32_t s_serial = 0;
     const size_t clight = psw ? AploLights(psw).size() : 0;
+    const uint32_t serial = psw ? psw->serial : 0;
+    const bool reset = serial != s_serial || psw != s_psw || clight != s_clight;
 #if SLY2_FASTPATHS
     // (the Switch: each light's parameters kept while its options are the same (they only grow, by a proxy's binds,
     // activate.cpp: the light, its option count and their storage tell), its record and selection data computed again
@@ -207,10 +210,11 @@ int UpdateWorldLightsFromSw(const SW* psw)
         LIGHTSEL sel;
     };
     static std::vector<LIGHTKEPT> s_akept;
-    if (psw != s_psw || clight != s_clight) s_akept.clear();
+    if (reset) s_akept.clear();
     size_t ilight = 0;
 #endif
-    if (psw != s_psw || clight != s_clight) ResetWorldLights();
+    if (reset) ResetWorldLights();
+    s_serial = serial;
     s_psw = psw;
     s_clight = clight;
     if (!psw) return 0;
@@ -319,6 +323,12 @@ int UpdateWorldLightsFromSw(const SW* psw)
         ComputeLight(lp, m, rec, sel);
         SetWorldLight(&s_lightDefault, rec, sel, true, true);
         ++c;
+    }
+    else
+    {
+        // Light slots persist across frames. Retire the startup light when
+        // scripted level lights enter the world, even if the count is constant.
+        SetWorldLight(&s_lightDefault, LIGHTREC{}, LIGHTSEL{}, false, false);
     }
     // orig3: 0x169398 the world shader colour: the static camera's (+0x78 rgb, +0x84 w; its HSV / scale / ambient from
     // the world's option block, game/cond3.h), uploaded by DrawRpl 0x175268 at VU 0xB (Sly 2: SW +0x3E10 options, 0x20F1C8)

@@ -205,6 +205,7 @@ struct GUARD
     float radHome = 0.0f;         // +0x310
     float g314 = 800.0f, g318 = 1200.0f, g31C = 300.0f, g320 = 450.0f, g324 = 300.0f, g328 = 600.0f;
     int f32C = 0;                 // +0x32C (busy: 0x207598)
+    float tFireContact3 = -1.0f;   // debounce the first visual flame on a nonlethal contact
     int f330 = 0;                 // +0x330 the one-time knockout notification (0x179898)
     int n334 = 0, n338 = 0, n33C = 0, n340 = 0, n344 = 0;  // +0x334.. (options 332 / 254; +0x338 the hits' depth)
     struct ASEG* paseg348 = nullptr;  // +0x348 the block's clip (a field option; Rajan's 13177)

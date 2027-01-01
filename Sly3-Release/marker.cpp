@@ -512,7 +512,8 @@ void RevealWorldMarkers(LO* rider)
         if (player && screen)
         {
             const glm::vec3 pos = PosWorld(player);
-            float nearest = 1e10f;
+            int bestRank = 3;
+            float nearest = 0.0f;
             for (auto& [plo, marker] : s_mpmarker)
             {
                 LO* candidate = const_cast<LO*>(plo);
@@ -525,11 +526,19 @@ void RevealWorldMarkers(LO* rider)
                 float alpha, label;
                 MarkerAlphas(candidate, marker, &alpha, &label);
                 if (alpha <= 0.0f) continue;
+                // An eligible mission takes precedence over nearby hub utilities.
+                // Some objective markers are scripted without a task binding.
+                const TASK3* task = PtaskMarker3(candidate);
+                const JOB3* job = g_tasks3.pjobCur;
+                if (task && task->pjob && (task->nState != 1 || (job && task->pjob != job))) continue;
+                const bool mission = task && task->pjob;
+                const int rank = mission ? 0 : marker.kind == (job ? 1 : 0) ? 1 : 2;
                 const glm::vec3 delta = PosWorld(marker.ploAnchor ? marker.ploAnchor : candidate) - pos;
                 const float distance = glm::dot(delta, delta);
-                if (distance < nearest)
+                if (rank < bestRank || (rank == bestRank && distance < nearest))
                 {
                     s_ploPingMarker = candidate;
+                    bestRank = rank;
                     nearest = distance;
                 }
             }
@@ -558,7 +567,7 @@ void UpdateMarkerPing(SW* psw)
     LO* screen = PloScreen3(psw, sly3ui::OID_MARKER_PING);
     const float elapsed = g_clock.t - s_tL3;
     auto it = s_mpmarker.find(s_ploPingMarker);
-    if (!screen || it == s_mpmarker.end() || s_ploPingMarker->fRemoved || elapsed >= kMarkerPingDuration)
+    if (!screen || it == s_mpmarker.end() || !s_ploPingMarker->fInWorld || s_ploPingMarker->fRemoved || elapsed >= kMarkerPingDuration)
     {
         if (screen) HideScreenObj(screen);
         s_ploPingMarker = nullptr;

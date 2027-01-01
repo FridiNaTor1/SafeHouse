@@ -38,7 +38,7 @@ int IrtgtOfOwner(const void* powner);
 // The owner's camera this frame: its position and the object's MATRIX3 rows b0, b1, b2 (as 0x1A6318 returns them).
 void SetRtgtCamera(int irtgt, const glm::vec3& pos, const glm::vec3& b0, const glm::vec3& b1, const glm::vec3& b2,
                    float radFovY = 1.0f, float sNear = 4.0f);
-// The target's colour texture (GL name; created on first use).
+// Prepare for rendering. May resize and discard contents. HUD readers use PrtgtGet()->tex.
 unsigned GlTextureOfRtgt(int irtgt);
 // orig: 0x001BEED8 (a kind-6 quad's id -> the object whose target it shows); set by the game, null: no object.
 extern const void* (*g_pfnRtgtOwnerOfId)(int id);

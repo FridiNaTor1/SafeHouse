@@ -61,6 +61,7 @@ struct JOBPATHSTEP3 : AIJOB
     int fNoAvoid = 0;            // +0x58 (the run's +0x104)
     int fWalk = 0;               // +0x5C (w[2])
     float uSpeed = 1.0f;         // +0x60 (w[3])
+    float tCanalCut = -1.0f;     // only for SCPT 2332's timed parallel arrival
     void Init() override;
     void Enter() override;
     void Update() override;

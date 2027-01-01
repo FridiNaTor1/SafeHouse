@@ -81,6 +81,7 @@ struct JOB3
     TASK3* ptaskTarget = nullptr; // +0x5C (1366): its checkpoint-force task (0x186338 / 0x187270: SW +0x407C / +0x4080)
     int n40 = 0;                 // +0x40 (1367): 2, the rewards reset its first task to 0 instead of closing its last
     int idReward = -1;           // +0xF8 (1385): the power-up its rewards grant (0x21F5D0), -1 none
+    bool keepAtSafeHouse = false;  // +0x68 (1360): 0x2134B4
     int f6c = 0;                 // +0x6C (1361)
     int f70 = 0;                 // +0x70 (1362: the job survives the player's death, JobOnEvent 0x186730)
     int f7c = 0;                 // +0x7C
@@ -112,6 +113,7 @@ struct TASKS3
     TASK3* ptaskActive = nullptr;// SW +0x4048 (+0x149C): FIsTaskCurrent 0x188A20
     TASK3* ptaskCur = nullptr;   // SW +0x404C (+0x14A0)
     std::vector<TASK3*> aptaskAvailable;  // 0x4794B8: the tasks in state 1
+    JOB3* pjobAbandoned = nullptr; // SW +0x4050, consumed on world exit or reset
     bool fBusy = false;          // 0x36C6E0 (0x189B08)
     struct REQ { int kind = 0; TASK3* ptask = nullptr; int n = 0; int nMode = 0; void* ploContext = nullptr; };
     std::vector<REQ> areq;       // 0x36C6E8 (+0x08 the list, +0x14 the cursor)
@@ -219,6 +221,8 @@ void TaskForceStateMethod3(TASK3* p, int n);
 void TaskActivateMethod3(TASK3* p);
 // orig3: 0x189640: the current job from the progress (first task done, last not)
 void JobFromProgress3();
+void AbandonJob3(SW* psw, JOB3* job);
+void FinishAbandonedJob3();
 // orig3: 0x188A38 FTaskDoneJh (EOPID 1395) / 0x187CD0 the job's last task done (1374)
 bool FTaskDone3(const TASK3* p);
 bool FJobDone3(const JOB3* p);

@@ -1,12 +1,19 @@
 // Native patrol controls. Use the world's own templates and real AI jobs. No changes
 // to the proxy pools, global AI pause flag or campaign entries are persisted.
 #include "debug_encounters.h"
+#include "debug_ordnance.h"
+#include "regionids.h"
+#include "projectile.h"
+#include "debug_ride.h"
+#include "clock.h"
+#include "damage.h"
 #include "activate.h"
 #include "ai.h"
 #include "aijobs.h"
 #include "airide3.h"
 #include "alo.h"
 #include "brx.h"
+#include "bsp.h"
 #include "cls.h"
 #include "cm.h"
 #include "detect.h"
@@ -15,6 +22,7 @@
 #include "guard_models.h"
 #include "navlink.h"
 #include "pccharacter.h"
+#include "physworld.h"
 #include "po.h"
 #include "pocket.h"
 #include "so.h"
@@ -35,39 +43,64 @@ const std::vector<SOE*>& ApsoeOccluders();  // spawner.cpp
 namespace debug_encounters {
 namespace {
 // The generic guard class also contains bosses, quest actors and civilians.
-// The group names survive PAL / USA renumbering. Only patrols belong here.
+// The group names survive PAL / USA renumbering. Bosses are opt-in copies.
 struct Patrol {
     const char* group;
     const char* label;
+    int world;
     int cid = sly3::CID_GUARD;
 };
 constexpr Patrol catalog[] = {
-    {"FK$Xdoberman_guard", "Doberman"},
-    {"FK$Xecto_swarmer", "Light patrol"},
-    {"FK$Xendo_swarmer", "Heavy patrol"},
-    {"FK$Xnpc_ape", "Ape"},
-    {"FK$Xnpc_kangaroo", "Kangaroo"},
-    {"FK$Xnpc_dingo", "Dingo"},
-    {"FK$Xnpc_bunny_swarmer", "Rabbit"},
-    {"FK$Xnpc_pig_swarmer", "Pig"},
-    {"FK$Xnpc_ram_guard", "Ram"},
-    {"FK$Xnpc_tiger_guard", "Tiger"},
-    {"FK$Xnpc_monkey_swarmer", "Monkey"},
-    {"FK$Xsquat_swarmer", "Patrol guard"},
-    {"FK$Xnpc_hound_guard", "Hound"},
-    {"FK$Xnpc_elephant_guard", "Elephant"},
-    {"FK$Xnpc_gator_crab", "Crab"},
-    {"FK$Xnpc_wolf", "Wolf", 0x3D},
-    {"FK$Xnpc_hopping_vampire", "Vampire", 0x3D}
+    {"FK$Xdoberman_guard", "Doberman", 3},
+    {"FK$Xecto_swarmer", "Light patrol", 3},
+    {"FK$Xendo_swarmer", "Heavy patrol", 3},
+    {"FK$Xnpc_ape", "Ape", 9},
+    {"FK$Xnpc_kangaroo", "Kangaroo", 8},
+    {"FK$Xnpc_dingo", "Dingo", 8},
+    {"FK$Xnpc_bunny_swarmer", "Rabbit", 15},
+    {"FK$Xnpc_pig_swarmer", "Pig", 15},
+    {"FK$Xnpc_ram_guard", "Ram", 15},
+    {"FK$Xnpc_tiger_guard", "Tiger", 23},
+    {"FK$Xnpc_monkey_swarmer", "Monkey", 23},
+    {"FK$Xsquat_swarmer", "Patrol guard", 23},
+    {"FK$Xnpc_hound_guard", "Hound", 31},
+    {"FK$Xnpc_elephant_guard", "Elephant", 37},
+    {"FK$Xnpc_gator_crab", "Crab", 37},
+    {"FK$Xnpc_wolf", "Wolf", 15, 0x3D},
+    {"FK$Xnpc_hopping_vampire", "Vampire", 23, 0x3D},
+    {"FK$Xnpc_croc", "Crocodile", 34},
+    {"FK$Xnpc_small_dragon", "Dragon", 23},
+    {"FK$Xnpc_belgium", "Belgium", 16},
+    {"FK$Xnpc_iceland", "Iceland", 16},
+    {"FK$Xv_lion_boss", "Octavio", 3, 0x3E},
+    {"FK$Xnpc_baron", "Black Baron", 15, 0x3F},
+    {"FK$Xmuggshot", "Muggshot", 16, 0x40},
+    {"FK$Xnpc_prince", "General Tsao", 23, 0x41},
+    {"FK$Xnpc_le_fwee", "Captain LeFwee", 31, 0x42},
+    {"FK$Xnpc_doctor_m", "Dr. M", 37, 0x43}
 };
 
 struct Copy {
     LO* actor = nullptr;
     int key = -1;
 };
+struct Shot {
+    ALO* model = nullptr;
+    Weapon kind = Weapon::Plane;
+};
+struct Order {
+    ALO* owner = nullptr;
+    Weapon kind = Weapon::Plane;
+    glm::vec3 direction{};
+    int count = 0;
+};
 struct Session {
+    Order order;
+    std::array<Shot, 32> shots{};
     uint32_t serial = 0;
     bool stopped = false;
+    int pending = -1;
+    LO* requester = nullptr;
     // The scene owns the objects until the next level. Reuse inactive actors
     // of the same kind and bound total allocations even if a model fails.
     std::array<Copy, 16> copies{};
@@ -101,10 +134,26 @@ int patrol(const WE& group)
 // or rider. The level editor uses the first model of each streaming group too.
 LO* model(const WE& group, int key)
 {
-    if (!group.x60 || group.cloLoaded != 1 || group.aplo.empty()) return nullptr;
+    if (group.cloLoaded < 1 || group.aplo.empty()) return nullptr;
     LO* actor = group.aplo.front();
-    return actor && actor->Cid() == catalog[key].cid && !actor->paloParent && PguardFromLo(actor)
+    return actor && actor->Cid() == catalog[key].cid && !actor->paloParent && FLoGuard(actor)
         ? actor : nullptr;
+}
+
+LO* findSource(SW* world, int key)
+{
+    // Kept worlds have no active GUARD table. Inspect the class of the
+    // unplaced model instead. A running level may only donate a proxy.
+    for (auto* sw : {world, PswKeptWorld(catalog[key].world)}) {
+        if (!sw) continue;
+        for (const auto& group : sw->awe) {
+            if (sw == world && !group.x60) continue;
+            if (group.cloLoaded > 0 && std::string_view(group.achName,
+                    strnlen(group.achName, sizeof group.achName)) == catalog[key].group)
+                if (auto* p = model(group, key); p && !p->fInWorld) return p;
+        }
+    }
+    return nullptr;
 }
 
 void isolate(LO* part)
@@ -158,9 +207,15 @@ uint32_t contact(SW* world, LO* player, GUARD* guard, float radius)
 {
     ALO* actor = guard ? guard->palo : nullptr;
     if (!actor || actor == player || actor->paloParent || actor->fRemoved || !actor->fInWorld ||
-        !FLoActive(actor) || guard->f330 || guard->n33C <= 0 || !actor->nAdd ||
-        actor->ichannel < 0 || size_t(actor->ichannel) >= world->awe.size()) return 0;
-    const int key = patrol(world->awe[size_t(actor->ichannel)]);
+        !FLoActive(actor) || guard->f330 || guard->n33C <= 0 || !actor->nAdd) return 0;
+    int key = -1;
+    for (const auto& copy : current(world).copies)
+        if (copy.actor == actor) { key = copy.key; break; }
+    if (key < 0 && actor->ichannel >= 0 && size_t(actor->ichannel) < world->awe.size()) {
+        key = patrol(world->awe[size_t(actor->ichannel)]);
+        // Do not treat authored boss encounters as ambient patrols.
+        if (key >= 0 && catalog[key].cid >= 0x3E) return 0;
+    }
     if (key < 0 || actor->Cid() != catalog[key].cid ||
         !(glm::length(PosAi(actor) - PosLoWorld(player)) <= radius) ||
         PloGuardRider3(guard) || KGuardRelation3(guard, player) < 2) return 0;
@@ -210,15 +265,148 @@ std::vector<Guard> guards(SW* world)
 {
     std::vector<Guard> result;
     if (!active(world)) return result;
-    for (const auto& group : world->awe) {
-        if (!group.x60) continue;
-        const int key = patrol(group);
-        if (key < 0) continue;
-        if (LO* actor = model(group, key))
-            result.push_back({key, catalog[key].label, actor, actor->Cid()});
+    for (int i = 0; i < int(std::size(catalog)); ++i) {
+        const auto& c = catalog[i];
+        result.push_back({i,c.label,findSource(world,i),c.cid,c.world,c.cid >= 0x3E});
     }
-    std::sort(result.begin(), result.end(), [](const Guard& a, const Guard& b) { return a.key < b.key; });
     return result;
+}
+
+bool needsGroup(int record, const std::string& name)
+{
+    for (const auto& row : catalog)
+        if (record == row.world && name == row.group) return true;
+    return false;
+}
+
+void preview(SW* world, int key)
+{
+    if (!active(world) || size_t(key) >= std::size(catalog) || findSource(world,key)) return;
+    const int record = catalog[key].world;
+    if (!FPcKeptWorldsLoading() && PckwsKeptWorld(record) == PCKWS_None) RequestPcCastWorld(record);
+    if (FPcKeptWorldsLoading()) PumpPcKeptWorlds(world);
+}
+
+const char* request(SW* world, int key)
+{
+    if (!active(world) || size_t(key) >= std::size(catalog)) return "Not available";
+    auto& state = current(world);
+    state.pending = -1;
+    if (findSource(world,key)) return spawn(world,key) ? "Spawned" : "Not available";
+    const auto status = PckwsKeptWorld(catalog[key].world);
+    if (status == PCKWS_Ready || status == PCKWS_Failed) return "Not available";
+    state.pending = key;
+    state.requester = PloPoCurrent(world);
+    if (!FPcKeptWorldsLoading()) RequestPcCastWorld(catalog[key].world);
+    return "Loading";
+}
+
+void fire(ALO* owner, Weapon weapon, glm::vec3 direction, int count)
+{
+    if (!g_psw || !owner || PloPoCurrent(g_psw) != owner || !(glm::length(direction) > .01f)) return;
+    current(g_psw).order = {owner, weapon, glm::normalize(direction), std::clamp(count,1,4)};
+}
+
+void blast(ALO* source, glm::vec3 center, float radius)
+{
+    if (!source || !g_psw || !(radius > 0)) return;
+    auto* world = g_psw;
+    const auto serial = world->serial;
+    const auto guards = ApguardActive();
+    for (auto* g : guards) {
+        if (g_psw != world || world->serial != serial) return;
+        auto* body = g ? g->palo : nullptr;
+        if (!body || body == source || body == PloPoCurrent(world) || !body->fInWorld || !FLoActive(body) ||
+            g->n33C <= 0 || PloGuardRider3(g) || body->Cid() != sly3::CID_GUARD) continue;
+        const bool spawned = std::any_of(session.copies.begin(),session.copies.end(),
+            [body](const Copy& copy) { return copy.actor == body; });
+        if (!spawned && (body->ichannel < 0 || size_t(body->ichannel) >= world->awe.size() ||
+            patrol(world->awe[body->ichannel]) < 0)) continue;
+        const auto point = PosAi(body);
+        if (glm::length(point-center) > radius) continue;
+        LSG hit;
+        if (PsoeHitTestLineObjects(0,center,point,ApsoeOccluders(),&hit)) continue;
+        for (auto kind : {0x40000u,0x20000u,0x200u}) {
+            if (!(GrfAloXpBytes(body,kind) & 0x3A)) continue;
+            CTMSG msg{};
+            msg.ploSender = source;
+            msg.ploReceiver = body;
+            msg.grfFilter = kind;
+            msg.nKill3 = 1;
+            msg.nState = 50;
+            msg.pos = point;
+            msg.vec = point-center;
+            PaloAcceptContact(&msg);
+            break;
+        }
+    }
+}
+
+static void launch(SW* world, Session& state, Order order)
+{
+    auto* owner = order.owner;
+    if (!owner || PloPoCurrent(world) != owner || !owner->fInWorld) return;
+    const bool plane = order.kind == Weapon::Plane;
+    const bool rocket = order.kind == Weapon::Firework;
+    const int id = sly3::OidFromUsa(plane ? 37428 : rocket ? 35210 : 38587);
+    auto* tmpl = PloKeptFind(plane ? 15 : 23,id,S3CID(0x4F));
+    if (!tmpl) return;
+    bool created = false;
+    for (int i=0; i<order.count; ++i) {
+        Shot* slot = nullptr;
+        for (auto& s : state.shots) {
+            if (!s.model && !slot) slot = &s;
+            if (s.model && s.kind == order.kind && !s.model->fInWorld) { slot = &s; break; }
+        }
+        if (!slot) break;
+        if (!slot->model) {
+            slot->model = dynamic_cast<ALO*>(PloPcCloneIntoWorld(world,tmpl,false,nullptr,isolate));
+            if (!slot->model) break;
+            slot->kind = order.kind;
+            created = true;
+        }
+        auto* shot = slot->model;
+        auto dir = order.direction;
+        auto left = glm::cross(glm::vec3(0,0,1),dir);
+        if (glm::length(left) < .001f) left = glm::vec3(0,1,0);
+        else left = glm::normalize(left);
+        const auto up = glm::cross(dir,left);
+        const float spread = (float(i)-.5f*(order.count-1));
+        const auto origin = PosAloCenter(owner);
+        const auto start = origin + dir*(plane ? 235.f : rocket ? 92.f : 65.f)
+                         + up*(rocket ? 55.f : plane ? 0.f : 15.f) + left*(spread*16.f);
+        LSG hit;
+        if (PsoeHitTestLineObjects(0,origin,start,ApsoeOccluders(),&hit)) break;
+        if (auto* fn = PvNativeVt(shot,26)) reinterpret_cast<void(*)(LO*,LO*)>(fn)(shot,nullptr);
+        AddLo(world,shot);
+        SetAloCnstrLin(shot,0);
+        SetAloCnstrAng(shot,0);
+        SetAloPos(shot,start);
+        SetAloRotation(shot,glm::mat3(dir,left,up));
+        SetAloVelocityTo(shot,dir*(plane ? 30000.f : rocket ? 2600.f : 5000.f));
+        SetAloAngVelocityTo(shot,glm::vec3(0));
+        SetProjectileLauncher(shot,owner);
+        SetProjectileFilter(shot,0x40000u);
+        ExpireProjectileIn(shot,rocket ? 3.f : 1.4f);
+        CheckLoRootNow(world,shot);
+    }
+    if (created) RequestPcSceneRebuild();
+}
+
+const char* step(SW* world, bool enabled)
+{
+    if (!active(world)) return nullptr;
+    auto& state = current(world);
+    const auto order = state.order;
+    state.order = {};
+    if (enabled && order.owner) launch(world,state,order);
+    if (state.pending < 0) return nullptr;
+    if (!enabled || PloPoCurrent(world) != state.requester) {
+        state.pending = -1;
+        return nullptr;
+    }
+    if (FPcKeptWorldsLoading()) return nullptr;
+    return request(world, state.pending);
 }
 
 bool spawn(SW* world, int key)
@@ -226,9 +414,7 @@ bool spawn(SW* world, int key)
     if (!active(world) || key < 0 || size_t(key) >= std::size(catalog)) return false;
     LO* player = PloPoCurrent(world);
     if (!player || !player->fInWorld) return false;
-    LO* source = nullptr;
-    for (const auto& group : world->awe)
-        if (patrol(group) == key && (source = model(group, key))) break;
+    LO* source = findSource(world,key);
     if (!source) return false;
     glm::vec3 point;
     glm::mat3 facing;
@@ -243,12 +429,14 @@ bool spawn(SW* world, int key)
         }
     if (!slot) {
         if (state.count >= state.copies.size()) return false;
+        const auto first = world->aploAll.size();
         slot = &state.copies[state.count++];
         auto* actor = PloPcCloneIntoWorld(world, source, false, nullptr, isolate);
         auto* guard = actor ? PguardFromLo(actor) : nullptr;
         if (!guard || !guard->pdet || !PstepFromLo(actor)) return false;
-        if (std::string_view(catalog[key].group) == "FK$Xecto_swarmer" &&
-            !guard_models::ownSkeleton(world, guard->palo, static_cast<ALO*>(source), isolate)) return false;
+        if (!guard_models::bindCopy(world, first, guard->palo, static_cast<ALO*>(source), isolate)) return false;
+        for (size_t i = first; i < world->aploAll.size(); ++i)
+            PostLoadDebugClonePhys(world->aploAll[i].get());
         *slot = {actor, key};
         RequestPcSceneRebuild();
     } else {
@@ -283,7 +471,7 @@ bool spawn(SW* world, int key)
     guard->n1000 = 1;
     ClearGuardRegions(actor);
     ResetGuard(actor, nullptr);
-    if (!PjobFind(guard, 0x9C) || guard->n33C <= 0 || !guard->palo->pglobset ||
+    if ((!PjobFind(guard, 0x9C) && catalog[key].cid < 0x3E) || guard->n33C <= 0 || !guard->palo->pglobset ||
         (std::string_view(catalog[key].group).find("_swarmer") != std::string_view::npos &&
          !guard_models::showBody(guard->palo))) {
         RemoveLo(world, actor);
@@ -306,6 +494,10 @@ void onRetry(SW* world)
 {
     if (!active(world) || session.serial != world->serial) return;
     session.stopped = false;
+    session.pending = -1;
+    session.order = {};
+    for (auto& s : session.shots)
+        if (s.model && s.model->fInWorld) RemoveLo(world,s.model);
     // The world retains these allocations through a checkpoint restart.
     // Retire only our actors and leave the private slots available for reuse.
     for (const Copy& copy : session.copies)

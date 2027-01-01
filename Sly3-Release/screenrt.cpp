@@ -1094,6 +1094,7 @@ void DrawScreenObjs(SW* psw)
         // (the binocucom's full-screen pieces: screen3.h FWideEdgesScreen3)
         g_hud.fWideEdgesObj = FWideEdgesScreen3(plo);
         g_hud.reflowBinoc = g_hud.fWideEdgesObj && owner && !guru && !lens.texture;
+        g_hud.bentleyBinoc = g_hud.reflowBinoc && owner->Cid() == sly3::CID_BENTLEY;
         g_hud.cloudBinoc = cloud && plo->oid == 1038;
         g_hud.binocInk = g_hud.reflowBinoc ? lens.ink : 0;
         g_hud.oidObj = plo->oid;
@@ -1125,7 +1126,7 @@ void DrawScreenObjs(SW* psw)
                 g_hud.DrawOptics(cloud ? 0u : lens.texture, owner->oid, talk, cloud,
                                  (g_zScreenBase + 261900.0f) / 16777216.0f);
         }
-        g_hud.reflowBinoc = g_hud.cloudBinoc = false;
+        g_hud.reflowBinoc = g_hud.cloudBinoc = g_hud.bentleyBinoc = false;
         g_hud.binocInk = 0;
         if (fFourThree) g_hud.Pillarbox(glm::vec4(0, 0, 0, 128), (g_zScreenBase + 262000.0f) / 16777216.0f);   // (over the world, under higher priorities)
         g_hud.fWideRectsOnlyObj = false;
@@ -1146,6 +1147,20 @@ void DrawScreenObjs(SW* psw)
         g_zScreenBase = 0.0f;
         g_pfnScriptString = pfnOld;
         return;
+    }
+    if (!g_hud.band2p.f && !split3::FActive() && !FMenuShown() && !FSkipCutFastForward() &&
+        FActiveCplcy(&g_cmpolicies.cprecon))
+    {
+        LO* player = PloPoCurrent(psw);
+        if (player && player->Cid() == sly3::CID_PENELOPE &&
+            std::none_of(adraw.begin(), adraw.end(), [](const auto& entry) {
+                const int oid = entry.first->oid;
+                return oid == 1038 || oid == 1039 || oid == 1042;
+            }))
+        {
+            if (ACTOR* actor = PactorFromLo(player); actor && actor->nF20 == 0 && actor->nF04 == 1)
+                g_hud.DrawPenelopeScope(g_cmpolicies.cprecon.uZoom, g_zScreenBase / 16777216.0f);
+        }
     }
     if (hangarDirections) DrawHangarDirections3(picons);
     DrawGadgetIcons(pfont, picons);   // (the gadget widget's draw, 0x1DAC58)

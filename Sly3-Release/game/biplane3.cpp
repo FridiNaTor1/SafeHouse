@@ -46,6 +46,7 @@
 #include "../frame.h"
 #include "../sidebag.h"
 #include "../projectile.h"
+#include "../debug_ordnance.h"
 #include "../ref.h"
 #include "../routetele.h"
 #include "../screenrt.h"
@@ -1008,6 +1009,12 @@ float g_dfT = 0.0f;
 void Shoot(PLANE3& p)   // 0x144E40
 {
     if (!FCanFire(p)) return;
+    if (sly3::debugprops::owns(p.palo))
+    {
+        debug_encounters::fire(p.palo, debug_encounters::Weapon::Plane, FwdOf(p.palo));
+        p.tShot = g_clock.t + 1.f / (p.rate > .1f ? p.rate : 10.f);
+        return;
+    }
     if (p.gunResource && p.launcher && !p.aguns.empty())
     {
         PLANEGUN& g = p.aguns[std::min<size_t>(p.igun, p.aguns.size() - 1)];
@@ -1895,6 +1902,16 @@ void UpdatePlane(LO* plo)
     p.eul = cmm::DecomposeEulerMatrix(glm::mat3(MatObj(p.palo)));
     UpdatePlaneState(p);
     if (p.state != 5) UpdateContacts(p);
+    if (p.state != 5 && sly3::debugprops::owns(p.palo) && g_clock.dt > 0.f)
+    {
+        const auto v = VelAloPos(p.palo);
+        const auto swept = debug_encounters::clipFlight(PosOf(p.palo), v, g_clock.dt);
+        if (glm::length(swept-v) > 1.f)
+        {
+            SetVelWorld(p,swept);
+            if (g_clock.t - p.tHit > .25f) { TriggerJoyRumbleRumk(1,.2f); p.tHit = g_clock.t; }
+        }
+    }
     UpdateLooks(p);
     UpdateEngineSound(p);   // 0x146360 (the update 0x141500's last call)
     WakeAlo(p.palo);
@@ -2732,6 +2749,7 @@ void sly3::debugprops::beginFlight(LO* plo)
     {
         p->mode = 0;
         p->fFadeHit = 0;
+        p->fInfinite = true;
         p->ploFade = p->fadeHit = nullptr;
         ResetPlane(*p);
         SetVelWorld(*p, p->spd * FwdOf(p->palo));

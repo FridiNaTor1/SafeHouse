@@ -433,7 +433,7 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st, bool panelArt)
         // Most of the lower rail is occupied by the caption tray. The
         // live text and the two video panels have separate display lists.
         const bool tray = !av.empty() && av.front().pos.y >= 300.f;
-        const sly3::binocart::Layout art{extra,ink,tray ? 186.f : 104.f,tray ? 212.f : 204.f};
+        const auto art = sly3::binocart::Layout::panel(extra, ink, tray, bentleyBinoc);
         const size_t n = std::min<size_t>(av.size(), size_t(std::max(cvtxLeft, 0)));
         cvtxLeft -= int(av.size());
         if (poly.primitive != 3) OpenTriBatch();
@@ -993,6 +993,47 @@ glm::vec4 LensMist(float x,float y,float t)
     return glm::vec4(color/std::max(.0001f,a),a*123.f);
 }
 } // namespace
+
+// Some maps have Penelope as a mission actor but no frame attached to her.
+// Draw a compact instrument in that case, without borrowing another actor's
+// live panel, passenger portraits or camera controls.
+void CHud::DrawPenelopeScope(float zoom, float depth)
+{
+    float l, r, t, b;
+    PictureExtent(l, r, t, b);
+    if (!(l < r && t < b)) return;
+    const glm::vec4 ink(12, 9, 25, 122), shell(77, 32, 66, 122), gold(228, 172, 65, 122);
+    const glm::vec4 lens(138, 243, 244, 98);
+    const float cx = (l + r) * .5f, cy = (t + b) * .5f;
+    for (float sx : {-1.f, 1.f}) {
+        const float x = sx < 0 ? r : l;
+        for (float sy : {-1.f, 1.f}) {
+            const float y = sy < 0 ? b : t;
+            auto rail = [&](float offset, float width, glm::vec4 color) {
+                const glm::vec2 a{x + sx * offset, y + sy * 59.f};
+                const glm::vec2 c{x + sx * 63.f, y + sy * offset};
+                FillScreenLine({a.x, cy}, a, width, color, depth);
+                FillScreenLine(a, c, width, color, depth);
+                FillScreenLine(c, {cx, c.y}, width, color, depth);
+            };
+            rail(5, 23, ink);
+            rail(4, 17, shell);
+            rail(12, 2, gold);
+            for (int i = 0; i < 3; ++i) {
+                const float u = 25.f + i * 6.f;
+                FillScreenLine({x + sx*u, y + sy*(57-u)}, {x + sx*(u+6), y + sy*(63-u)}, 2, gold, depth);
+            }
+        }
+        FillScreenLine({cx + sx*7, cy}, {cx + sx*18, cy}, 1.6f, lens, depth);
+        FillScreenLine({cx, cy + sx*6.5f}, {cx, cy + sx*17}, 1.6f, lens, depth);
+    }
+    // The central gauge stays the same physical size on wide displays.
+    FillScreenRect(cx-69, t, cx+69, t+23, ink, depth);
+    for (int i = 0; i < 16; ++i) {
+        const float x = cx-63 + i * 8;
+        FillScreenRect(x, t + (i % 5 == 0 ? 5.f : 9.f), x+5, t+17, i < zoom*16.f ? lens : shell, depth);
+    }
+}
 
 void CHud::DrawOptics(unsigned texture, int owner, bool talk, bool mist, float depth)
 {
