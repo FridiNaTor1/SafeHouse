@@ -31,13 +31,14 @@
     "args": ["--install-sly1={input:sly1}", "--install-sly2={input:sly2}", "--install-sly3={input:sly3}"],
     "label": "Installing the game from your disc image"
   },
+  "saves": ["{data}/user/Saves", "{data}/user/sly2/Saves", "{data}/user/sly3/Saves"],
+  "android_saves_shared": true,
   "games": [
     {
       "id": "sly1",
       "name": "Sly Cooper and the Thievius Raccoonus",
       "args": ["--play", "sly1"],
       "inputs": ["sly1"],
-      "saves": ["{data}/user/Saves"],
       "opens": "game"
     },
     {
@@ -45,7 +46,6 @@
       "name": "Sly 2: Band of Thieves",
       "args": ["--play", "sly2"],
       "inputs": ["sly2"],
-      "saves": ["{data}/user/sly2/Saves"],
       "opens": "game"
     },
     {
@@ -53,7 +53,6 @@
       "name": "Sly 3: Honor Among Thieves",
       "args": ["--play", "sly3"],
       "inputs": ["sly3"],
-      "saves": ["{data}/user/sly3/Saves"],
       "opens": "game"
     }
   ],
