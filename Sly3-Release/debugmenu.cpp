@@ -93,7 +93,7 @@ namespace
 {
 // ------------------------------------------------------------ state
 enum PAGEK { PK_Root, PK_Cheats, PK_Episodes, PK_Worlds, PK_Character, PK_Teleport, PK_Jobs, PK_JobList, PK_JobChapters, PK_JobOther, PK_Inspector, PK_Player, PK_Speed, PK_Display,
-             PK_FreeCam, PK_Rides, PK_Props, PK_Threats, PK_SpawnGuard,
+             PK_FreeCam, PK_Rides, PK_Props, PK_Placed, PK_Threats, PK_SpawnGuard,
 #if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
              PK_Shaders,
 #endif
@@ -194,8 +194,68 @@ void Open()
     s_xMousePrev = s_yMousePrev = -1;
 }
 
+// Placement owns the normal debug pause and filtered input. Never dereference
+// the previous world's object after a reload, even when its address is reused.
+struct Placement {
+    ALO* prop = nullptr;
+    uint32_t serial = 0;
+    bool fresh = false;
+    glm::vec3 origin{}, pos{};
+    glm::mat3 basis{1.f};
+    float yaw = 0, orbit = 0, range = 300;
+};
+Placement s_edit;
+float s_orbitStick = 0;
+
+bool Editing(SW* world)
+{
+    return s_edit.prop && world && world->serial == s_edit.serial &&
+           sly3::debugprops::editable(world,s_edit.prop);
+}
+
+void EndPlacement(bool commit)
+{
+    if (!commit && Editing(g_psw)) {
+        auto* p = s_edit.prop;
+        if (s_edit.fresh) RemoveLo(g_psw,p);
+        else {
+            SetAloRotation(p,s_edit.basis);
+            SetAloPos(p,s_edit.origin);
+            CheckLoRootNow(g_psw,PloRoot(p));
+        }
+    }
+    s_edit = {};
+}
+
+void BeginPlacement(SW* world, ALO* p, bool fresh)
+{
+    if (!sly3::debugprops::editable(world,p)) return;
+    if (!s_fOpen) Open();
+    s_edit = {};
+    s_edit.prop = p;
+    s_edit.serial = world->serial;
+    s_edit.fresh = fresh;
+    // A donor can start with an identity parent. Follow the actual object
+    // transform that SetAloPos updates, not the first record in the rig.
+    s_edit.origin = s_edit.pos = PosAloCenter(p);
+    s_edit.basis = glm::mat3(PxfRot(p)->matWorld);
+    if (auto* player = PloPoCurrent(world)) {
+        auto d = s_edit.pos - PosLoWorld(player);
+        s_edit.orbit = std::atan2(d.y,d.x) + .65f;
+    }
+    using namespace sly3::debugprops::detail;
+    for (int i = FirstProp; i < total; ++i)
+        for (auto* q : state.copies[i])
+            if (q == p) s_edit.range = std::max(185.f,models[i].clearance * 4.f);
+    if (p->pglobset && std::isfinite(p->pglobset->sRadius))
+        s_edit.range = std::max(s_edit.range, std::min(1200.f, p->pglobset->sRadius * 3.f));
+    s_grfMenuPrev = s_grfRaw;
+    s_preview.reset();
+}
+
 void Close()
 {
+    EndPlacement(false);
     s_fOpen = false;
     s_apage.clear();
     s_preview.reset();
@@ -744,6 +804,23 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         }
         break;
     }
+    case PK_Placed:
+    {
+        *pstrTitle = "Placed props";
+        using namespace sly3::debugprops::detail;
+        if (sync(psw)) for (int i = FirstProp; i < total; ++i) {
+            int slot = 0;
+            for (auto* p : state.copies[i]) {
+                ++slot;
+                if (!sly3::debugprops::editable(psw,p)) continue;
+                auto* row = item(models[i].name,[psw,p] { BeginPlacement(psw,p,false); },std::to_string(slot));
+                row->preview = p;
+                row->hint = "Move";
+            }
+        }
+        if (a.empty()) item("Not available", nullptr)->fDim = true;
+        break;
+    }
     case PK_Rides:
     case PK_Props:
     {
@@ -766,6 +843,7 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         }
         if (!vehicles) {
             const int count = sly3::debugprops::count(psw);
+            if (count) item("Placed props", [] { Push(PK_Placed); }, std::to_string(count))->hint = "Move";
             auto* row = item("Clear placed props", [] {
                 Defer([](SW* p) { if (const char* msg = sly3::debugprops::clear(p)) Status(msg); });
             }, std::to_string(count));
@@ -1141,7 +1219,7 @@ uint16_t GrfDebugMenuFilter(uint16_t grf, float* pxl, float* pyl, float* pxr, fl
 {
     if (!g_pcinput.fDebugKeys)
     {
-        s_fOpen = false;
+        if (s_fOpen) Close();
         s_fTimeFrozen = false;
         s_freeze = Freeze::Off;
         return grf;
@@ -1162,6 +1240,7 @@ uint16_t GrfDebugMenuFilter(uint16_t grf, float* pxl, float* pyl, float* pxr, fl
     s_grfRaw = grf;
     s_xStick = *pxl;
     s_yStick = *pyl;
+    s_orbitStick = *pxr;
     const bool fCombo = (grf & BTN_R1) && (grfNew & BTN_Select);   // R1 + Select (the prototype's keys)
     bool fTake = s_fOpen;
     if (fF10Pressed || fCombo)
@@ -1276,6 +1355,16 @@ bool FUpdateDebugFreeCamPad(CAMERA& cam, int frame)
 
 void ApplyDebugFreezeCam(CAMERA& cam)
 {
+    if (s_fOpen && Editing(g_psw)) {
+        const auto& e = s_edit;
+        const glm::vec3 forward(std::cos(e.orbit),std::sin(e.orbit),0.f);
+        cam.fMat = false;
+        cam.yaw = glm::degrees(e.orbit);
+        cam.pitch = -33.f;
+        cam.pos = e.pos - e.range*forward + glm::vec3(0,0,e.range*.73f);
+        cam.fovY = 54.f;
+        return;
+    }
     static double s_tPrev = 0.0;
     const double t = glfwGetTime();
     const float dt = s_tPrev > 0.0 ? float(std::clamp(t - s_tPrev, 0.0, 0.25)) : 1.0f / 60.0f;
@@ -1336,6 +1425,42 @@ void UpdateDebugMenu(SW* psw)
     if (!s_fOpen || s_apage.empty()) return;
     const uint16_t grfPressed = uint16_t(s_grfRaw & ~s_grfMenuPrev);
     s_grfMenuPrev = s_grfRaw;
+    if (s_edit.prop) {
+        if (!Editing(psw) || !FCanOpen() || (grfPressed & (BTN_Circle|BTN_Triangle|BTN_Start))) {
+            Close();
+            return;
+        }
+        if (grfPressed & BTN_Cross) {
+            EndPlacement(true);
+            Close();
+            Status("Placed props");
+            return;
+        }
+        auto axis = [](int positive, int negative, float analog = 0.f) {
+            if (s_grfRaw & (positive|negative))
+                return float(bool(s_grfRaw & positive)) - float(bool(s_grfRaw & negative));
+            return std::abs(analog) > .20f ? analog : 0.f;
+        };
+        auto& e = s_edit;
+        e.orbit += axis(0,0,-s_orbitStick)*.034f;
+        const glm::vec3 forward(std::cos(e.orbit),std::sin(e.orbit),0.f);
+        const glm::vec3 right(forward.y,-forward.x,0.f);
+        const glm::vec3 move = forward*axis(BTN_Up,BTN_Down,s_yStick)
+                             + right*axis(BTN_Right,BTN_Left,s_xStick)
+                             + glm::vec3(0,0,axis(BTN_R1,BTN_L1));
+        const float turn = axis(BTN_L2,BTN_R2);
+        if (turn || glm::dot(move,move) > 0.f) {
+            const float speed = s_grfRaw & BTN_Square ? .25f : 1.f;
+            const auto next = e.pos + move*(4.f*speed);
+            if (glm::distance(next,e.origin) <= 3000.f) e.pos = next;
+            e.yaw += turn*speed*.035f;
+            const float c = std::cos(e.yaw), s = std::sin(e.yaw);
+            if (turn) SetAloRotation(e.prop,glm::mat3(c,s,0,-s,c,0,0,0,1)*e.basis);
+            SetAloPos(e.prop,e.pos);
+            CheckLoRootNow(psw,PloRoot(e.prop));
+        }
+        return;
+    }
     PAGE& page = s_apage.back();
     std::string strTitle;
     const std::vector<ITEM> aitem = AitemPage(page, &strTitle);
@@ -1534,6 +1659,11 @@ void UpdateDebugTools(SW* psw)
     OnPcWorldStep(psw, true);   // (PC addition: kept worlds loaded, the guests placed on the player: pcloader.h)
     if (const char* msg = debug_encounters::step(psw,!g_transition.fPending)) Status(msg);
     if (const char* msg = sly3::debugprops::step(psw,true)) Status(msg);
+    auto& placed = sly3::debugprops::detail::state.justPlaced;
+    if (placed) {
+        if (FCanOpen()) BeginPlacement(psw,placed,true);
+        placed = nullptr;
+    }
     // A temporary vehicle owns the controller until the pilot steps out.
     if (!sly3::debugprops::driving(psw))
         if (auto msg = debugcast::step(psw,true); !msg.empty()) Status(msg);
@@ -1616,6 +1746,16 @@ void DrawDebugMenu(int widthPicture, int heightPicture)
         if (align) px += (avail-width(str,fit)) * (align == 1 ? .5f : 1.f);
         DrawLine(*pfont,picons,str,px,py+(size-fit)*.45f,fit,color);
     };
+    if (Editing(s_psw)) {
+        s_layout = {};
+        box(x0,365,x1,424,{7,19,32,115});
+        line("L   " + TrKit("Move") + "      L1 / R1   " + TrKit("Height") + "      L2 / R2   " + TrKit("Rotate"),
+             x,373,frame-2*pad,16,ice,1);
+        line((picons ? "&2X&.  " : "X  ") + TrKit("Place") + (picons ? "       &2O&.  " : "       O  ") + TrKit("Cancel"),
+             x,397,frame-2*pad,16,ink,1);
+        if (fTouch) { g_hud.Flush(widthPicture,heightPicture); g_hud.Begin(); }
+        return;
+    }
     // (the game's fonts have no "<" and ">")
     auto arrow = [&](float px, float cy, float dir, glm::vec4 color, float size = 4.f) {
         const float dx = dir * size * .55f;

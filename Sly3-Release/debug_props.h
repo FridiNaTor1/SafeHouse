@@ -61,6 +61,7 @@ inline constexpr int total = int(sizeof(models) / sizeof(models[0]));
 struct State {
     uint32_t serial = 0;
     int waiting = -1;
+    ALO* justPlaced = nullptr;
     LO* requester = nullptr;
     bool startingRc = false;
     // The SW owns all copies. Reuse inactive slots instead of growing its
@@ -274,10 +275,22 @@ inline bool leave(SW* world)
     return true;
 }
 
+// Only debug-created copies can be moved. Mission objects, riders and
+// picked-up props remain under the control of their owning scripts.
+inline bool editable(SW* world, ALO* p)
+{
+    if (!detail::sync(world) || !p) return false;
+    for (int i = detail::FirstProp; i < detail::total; ++i)
+        for (auto* copy : detail::state.copies[i])
+            if (copy == p) return p->fInWorld && !p->fRemoved && !p->paloParent && PxfPos(p) && PxfRot(p) && PxfObj(p);
+    return false;
+}
+
 inline const char* clear(SW* world)
 {
     using namespace detail;
     if (!sync(world)) return "Not available";
+    state.justPlaced = nullptr;
     if (state.waiting >= FirstProp) {
         state.waiting = -1;
         state.requester = nullptr;
@@ -331,7 +344,10 @@ inline const char* spawn(SW* world, int id)
         RemoveLo(world, copy);
         return "Not available";
     }
-    if (id >= FirstProp) return "Spawned";
+    if (id >= FirstProp) {
+        state.justPlaced = copy;
+        return "Spawned";
+    }
     ride = {world->serial, copy, pilot};
     if (id == Plane) beginFlight(copy);
     else if (id == Boat) beginRowing(copy);
