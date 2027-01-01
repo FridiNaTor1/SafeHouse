@@ -3,6 +3,7 @@
 
 #include "splayer.h"
 #include "screen3.h"
+#include "display.h"
 #include "regionids.h"
 #include "screenrt.h"
 #include "shop.h"
@@ -875,7 +876,19 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
         switch (el.kind)
         {
         case SELEMK_Sprite:
-            if (pso && pso->oid == sly3ui::OID_MARKER_PING)
+            if (g_hud.oidObj == sly3ui::OID_DIVER_MASK && el.n == 0x3BC)
+            {
+                // Shoot() uses picture-normalised aim. Scale only the offset,
+                // never the sight itself, even when resizing mid-dive.
+                HUDSTATE sight = st;
+                const auto scale = g_display.uiScale;
+                if (scale.x > 0.f && scale.x < 1.f)
+                    sight.m[8] += (y.m[4] - 320.f) * (1.f / scale.x - 1.f) * UI_KX;
+                if (scale.y > 0.f && scale.y < 1.f)
+                    sight.m[9] += (y.m[5] - 240.f) * (1.f / scale.y - 1.f) * UI_KY;
+                g_hud.DrawSprite(el, sight);
+            }
+            else if (pso && pso->oid == sly3ui::OID_MARKER_PING)
             {
                 HUDSTATE ping = st;
                 ping.scale = glm::vec4(0.0f, 0.0f, 0.0f, st.scale.a);

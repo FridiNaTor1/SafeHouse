@@ -346,9 +346,10 @@ final class TouchControls extends View implements InputManager.InputDeviceListen
                 disc(canvas, layout.faceX(b), layout.faceY(b), layout.faceRadius, pressed, alpha);
                 symbol(canvas, b, layout.faceX(b), layout.faceY(b), layout.faceRadius, pressed ? 1 : alpha * 1.15f);
             }
-        if (shown(TouchLayout.L2)) pill(canvas, TouchLayout.L2, "L2", axes[4] > 0, alpha, false);
+        final boolean zoom = layout.context() == TouchLayout.CONTEXT_RECON && !editing;
+        if (shown(TouchLayout.L2)) pill(canvas, TouchLayout.L2, zoom ? "L2 −" : "L2", axes[4] > 0, alpha, zoom);
         if (shown(TouchLayout.L1)) pill(canvas, TouchLayout.L1, "L1", buttons[TouchLayout.LB], alpha, false);
-        if (shown(TouchLayout.R2)) pill(canvas, TouchLayout.R2, "R2", axes[5] > 0, alpha, false);
+        if (shown(TouchLayout.R2)) pill(canvas, TouchLayout.R2, zoom ? "R2 +" : "R2", axes[5] > 0, alpha, zoom);
         if (shown(TouchLayout.R1)) pill(canvas, TouchLayout.R1, "R1", buttons[TouchLayout.RB], alpha, false);
         if (shown(TouchLayout.SELECT)) pill(canvas, TouchLayout.SELECT, "SELECT", buttons[TouchLayout.BACK], alpha, false);
         if (shown(TouchLayout.START_KEY)) pill(canvas, TouchLayout.START_KEY, "START", buttons[TouchLayout.START], alpha, false);

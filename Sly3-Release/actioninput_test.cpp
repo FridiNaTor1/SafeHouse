@@ -3,12 +3,12 @@
 #include "render.h"
 #include "scenesw.h"
 #include "damage.h"
+#include "diver_input.h"
 #include "update.h"
 #include "aihit.h"
 #include "airide3.h"
 #include "binoc.h"
 #include "binoc_art.h"
-#include "binoc_touch.h"
 #include "carry.h"
 #include "pocket.h"
 #include "binoc3.h"
@@ -47,6 +47,7 @@
 #include <fstream>
 #include <memory>
 #include "../platform/controller_family.h"
+#include "binoc_touch.h"
 #include <cstdio>
 #include <chrono>
 
@@ -205,6 +206,64 @@ int sly2actions::SelfTest() {
         Sample(k, b, usable);
         g_clock.t += 0.016f; // The engine advances its clock after sampling input.
     };
+    {
+        const auto savedProfile = profile;
+        const auto savedKeyboard = g_pcinput.keyboard;
+        check(!sly3::FDiverKeyboardActive3(), "swimming controls stay off without a playable swimmer");
+        for (bool advanced : {false, true})
+        {
+            profile = input::defaults();
+            profile.enabled = advanced;
+            g_pcinput.keyboard = PcInputDefaults().keyboard;
+            PADCTL swimmer;
+            swimmer.nControl = 1;
+            auto swim = [&](std::initializer_list<int> down, bool padSquare = false) {
+                std::array<bool, PCA_Max> buttons{};
+                std::array<bool, input::kActionCount> keys{}, controller{};
+                auto held = [&](int binding) { return std::find(down.begin(), down.end(), binding) != down.end(); };
+                for (int i = 0; i < PCA_Max; ++i) buttons[i] = held(Binding(i, false));
+                for (size_t i = 0; i < keys.size(); ++i) keys[i] = held(profile.keyboard[i]);
+                controller[size_t(Action::Attack)] = padSquare;
+                sly3::MapDiverKeyboard3(buttons, keys);
+                ++g_frameJoy;
+                Sample(keys, controller, true);
+                g_clock.t += 0.016f;
+                constexpr uint32_t bits[] = {0x1000, 0x4000, 0x8000, 0x2000, 0x80, 0x20, 0x40, 0x10,
+                                             0x800, 0x100, 4, 8, 1, 2, 0x200, 0x400};
+                uint32_t raw = padSquare ? 0x80u : 0u;
+                for (int i = 0; i < PCA_Max; ++i) if (buttons[i]) raw |= bits[i];
+                swimmer.grfbtn = HeldButtons(&swimmer, raw, 0);
+                StampPadctl(&swimmer);
+                return swimmer.grfbtn;
+            };
+            check(swim({87}) == 0x10 && GrfPadctlTakePressed(&swimmer, 0x10, 0) == 0x10,
+                  "physical W (AZERTY Z) starts a forward stroke without turning");
+            check(swim({65}) == 0x80 && swim({83}) == 0x40 && swim({68}) == 0x20,
+                  "physical A/S/D (AZERTY Q/S/D) swim left, back and right");
+            check(swim({87, 83, 65, 68}) == 0 && swim({81, 69, 32, 49}) == 0,
+                  "opposites cancel and old action keys no longer produce strokes or turbo");
+            check(swim({87, 65, 340, 2000}) == 0x9C && GrfPadctlTakePressed(&swimmer, 8, 0) == 8 &&
+                  GrfPadctlTakePressed(&swimmer, 0xF0, 0) == 0x90,
+                  "diagonal swim, shift turbo and left mouse shot have independent edges");
+            check(swim({2000}) == 8 && !GrfPadctlTakePressed(&swimmer, 8, 0),
+                  "holding fire produces neither a second edge nor a left stroke");
+            check(swim({}, true) == 0x80, "the physical gamepad Square remains a left stroke");
+            if (advanced) {
+                profile.keyboard[size_t(Action::MoveUp)] = 84;
+                profile.keyboard[size_t(Action::Attack)] = 85;
+                profile.keyboard[size_t(Action::Sprint)] = 89;
+            } else {
+                g_pcinput.keyboard[PCA_Up] = 84;
+                g_pcinput.keyboard[PCA_Square] = 85;
+                g_pcinput.keyboard[PCA_R1] = 89;
+            }
+            check(swim({87, 340, 2000}) == 0 && swim({84, 85, 89}) == 0x1C,
+                  "swimming follows remapped movement, attack and sprint without default aliases");
+            swim({});
+        }
+        profile = savedProfile;
+        g_pcinput.keyboard = savedKeyboard;
+    }
     sample({71});
     check(Take(&pad, Action::BentleyDart, 8, 0) && !Held(Action::Sprint),
           "dart key fires without sprinting; zero-time press survives clock update");
@@ -920,35 +979,69 @@ int sly2actions::SelfTest() {
               "opening the camera immediately clears pending gameplay input");
         {
             sly3::BinocTouchZoom zoom;
-            float axis = 0;
-            uint16_t buttons = BTN_R2 | BTN_R1 | BTN_L1;
-            zoom.update(true, ForButton(&bentleyObject, PCA_R2) == Action::ZoomIn, buttons, axis);
-            check(axis == 1 && buttons == (BTN_R1 | BTN_L1),
+            GLFWgamepadstate touch{};
+            float& axis = touch.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
+            float& left = touch.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER];
+            float& right = touch.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER];
+            touch.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] = GLFW_PRESS;
+            touch.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] = GLFW_PRESS;
+            left = -1;
+            right = 1;
+            zoom.update(true, ForButton(&bentleyObject, PCA_R2) == Action::ZoomIn, touch);
+            check(-axis == 1 && right == -1 && touch.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] &&
+                  touch.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER],
                   "touch R2 zooms without opening the shutter or suppressing R1 and L1");
-            buttons = BTN_L2 | BTN_R3;
-            zoom.update(true, true, buttons, axis);
-            check(axis == -1 && buttons == BTN_R3, "touch L2 zooms out and R3 still closes the view");
-            buttons = BTN_L2;
+            touch.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB] = GLFW_PRESS;
+            left = 1;
+            zoom.update(true, true, touch);
+            check(-axis == -1 && left == -1 && touch.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB],
+                  "touch L2 zooms out and R3 still closes the view");
+            left = 1;
             axis = 0;
-            zoom.update(true, false, buttons, axis);
-            check(!buttons && !axis, "held touch zoom cannot fire a gadget after closing");
-            zoom.update(true, false, buttons, axis);
-            buttons = BTN_L2;
-            zoom.update(true, false, buttons, axis);
-            check(buttons == BTN_L2, "fresh L2 works again outside recon");
-            buttons = BTN_L2 | BTN_R2;
+            zoom.update(true, false, touch);
+            check(left == -1 && !axis, "held touch zoom cannot fire a gadget after closing");
+            zoom.update(true, false, touch);
+            left = 1;
+            zoom.update(true, false, touch);
+            check(left == 1, "fresh L2 works again outside recon");
+            right = 1;
             axis = .5f;
-            zoom.update(false, true, buttons, axis);
-            check(axis == .5f && buttons == (BTN_L2 | BTN_R2), "physical and advanced controls are unchanged");
-            zoom.update(true, true, buttons, axis);
-            check(!buttons && !axis, "opposite touch zoom buttons cancel");
+            zoom.update(false, true, touch);
+            check(axis == .5f && left == 1 && right == 1, "physical and advanced controls are unchanged");
+            zoom.update(true, true, touch);
+            check(left == -1 && right == -1 && !axis, "opposite touch zoom buttons cancel");
             axis = .75f;
-            zoom.update(true, true, buttons, axis);
+            zoom.update(true, true, touch);
             check(axis == .75f, "a camera swipe still zooms");
         }
         {
             struct Point { glm::vec2 pos; glm::vec4 rgba; };
             for (float extra : {0.f, 106.67f, 240.f, 533.33f}) {
+                using sly3::binocart::Layout;
+                auto diveX = [&](int elem, float x) {
+                    return Layout::dive(extra, elem, true).place(Point{{x, 0}, {}}).pos.x;
+                };
+                check(diveX(1,320) == 320 && diveX(6,250) == 250 && diveX(8,390) == 390,
+                      "Dimitri's sight and breathing valve keep their size and centre");
+                check(std::abs(diveX(5,181) + extra - 181) < .001f &&
+                      std::abs(diveX(24,16) + extra - 16) < .001f &&
+                      std::abs(diveX(26,88) + extra - 88) < .001f &&
+                      std::abs(diveX(23,610) - extra - 610) < .001f,
+                      "swimmer portrait and meters stay at the edges without stretching");
+                check(Layout::dive(extra, 26, false).extra == 0 && Layout::dive(extra, 37, true).extra == 0,
+                      "swimmer gauge reflow excludes surface effects");
+                const auto hose = Layout::dive(extra, 3, false);
+                for (float side : {-1.f, 1.f}) {
+                    float area = 0;
+                    auto vertex = [&](float distance, float y) {
+                        return hose.place(Point{{320 + side * distance, y}, {}});
+                    };
+                    hose.hoseBand(vertex(166,0), vertex(222,0), vertex(166,1), [&](Point a, Point b, Point c) {
+                        const auto u = b.pos-a.pos, v = c.pos-a.pos;
+                        area += side*(u.x*v.y-u.y*v.x);
+                    });
+                    check(std::abs(area - (56 + extra)) < .002f, "repeated hose strips retain width and winding");
+                }
                 for (bool lower : {false, true}) {
                     const auto rail = sly3::binocart::Layout::panel(extra, 0, lower, true);
                     auto x = [&](float offset) {
@@ -1302,6 +1395,55 @@ int sly2actions::SelfTest() {
         SetPlayer0Character3(world.get(), &slyObject);
         check(NPoEnabled(&slyObject) == 1 && NPoEnabled(&guru) == 0 && NPoEnabled(&bentleyObject) == 0,
               "handing control back to Sly leaves both companions scriptable");
+        if (PADCTL* player = PpadctlOfSo3(&slyObject); sly && player) {
+            const bool advanced = profile.enabled;
+            profile.enabled = false;
+            sly->nF04 = 1;
+            sly->nF20 = 1;
+            check(!PlayerReconActive(), "a scripted talk never claims the touch triggers");
+            sly->nF20 = 0;
+            check(PlayerReconActive() && ForPromptButton(PCA_R1) == Action::Photo,
+                  "Sly owns the manual Binocucom and its shutter after a character switch");
+            sly3::BinocTouchZoom zoom;
+            auto bindings = PcInputDefaults().gamepad;
+            // A controller profile can reuse a trigger on a face button or R3.
+            bindings[PCA_Cross] = bindings[PCA_L2];
+            bindings[PCA_R3] = bindings[PCA_R2];
+            ClearPadctl(player);
+            player->grfbtnPrev = 0;
+            for (int trigger : {PCA_R2, PCA_L2}) {
+                GLFWgamepadstate touch{};
+                touch.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = trigger == PCA_L2 ? 1.f : -1.f;
+                touch.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = trigger == PCA_R2 ? 1.f : -1.f;
+                zoom.update(true, PlayerReconActive(), touch);
+                player->grfbtn = 0;
+                for (auto [action, mask] : {std::pair{PCA_Cross, BTN_Cross}, {PCA_R3, BTN_R3},
+                                            {PCA_L2, BTN_L2}, {PCA_R2, BTN_R2}, {PCA_R1, BTN_R1}})
+                    if (FPadBindingHeld(touch, bindings[action])) player->grfbtn |= GrfbtnPs2FromLibpad(mask);
+                StampPadctl(player);
+                UpdateActorBinoc(sly, 0x4F0);
+                check(-touch.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y] == (trigger == PCA_R2 ? 1.f : -1.f) &&
+                      !player->grfbtn && !Within(player, Action::Photo, 0xFA, 0) && sly->nF04 == 1,
+                      "Sly zooms without taking a photo or closing the Binocucom through a trigger alias");
+            }
+            // A face button still provides an exit with R3 aliased to zoom.
+            GLFWgamepadstate close{};
+            close.buttons[GLFW_GAMEPAD_BUTTON_Y] = GLFW_PRESS;
+            zoom.update(true, PlayerReconActive(), close);
+            player->grfbtn = FPadBindingHeld(close, bindings[PCA_Triangle]) ? GrfbtnPs2FromLibpad(BTN_Triangle) : 0;
+            StampPadctl(player);
+            check(Take(player, Action::ReconClose, 0x410, .25f),
+                  "Triangle can close even in photo-ready mode when R3 shares a trigger");
+            bindings = PcInputDefaults().gamepad;
+            close = {};
+            close.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB] = GLFW_PRESS;
+            zoom.update(true, PlayerReconActive(), close);
+            player->grfbtn = FPadBindingHeld(close, bindings[PCA_R3]) ? GrfbtnPs2FromLibpad(BTN_R3) : 0;
+            StampPadctl(player);
+            UpdateActorBinoc(sly, 0x4F0);
+            check(sly->nF04 == -1 && !PlayerReconActive(), "a fresh R3 still closes Sly's Binocucom");
+            profile.enabled = advanced;
+        }
         EnablePo(world.get(), &slyObject, 0);
         ResetPos(world.get());
 

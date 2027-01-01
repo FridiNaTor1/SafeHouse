@@ -221,9 +221,11 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st, bool panelArt)
     if (elem.kind != SELEMK_Sprite || (panelArt && cloudBinoc)) return;
     glm::vec2 loArt, hiArt;
     const bool native = panelArt && reflowBinoc;
-    const float extra = native && FWideExtent(loArt,hiArt) ? std::max(0.f,-loArt.x) : 0.f;
+    const bool diver = oidObj == sly3ui::OID_DIVER_MASK && !band2p.f && !fWhole2p && !fCenter2p;
+    const float extra = (native || diver) && FWideExtent(loArt,hiArt) ? std::max(0.f,-loArt.x) : 0.f;
+    const auto diveArt = sly3::binocart::Layout::dive(extra, elem.idx, m_mode == 3);
     const float ink = native ? binocInk * .01f : 0.f;
-    const bool redraw = extra > 0 || ink > 0;
+    const bool redraw = (diver ? diveArt.extra : extra) > 0 || ink > 0;
     // (band2p) the element's place: its polygons but the backdrops over both bands and the view boxes
     ADJ2P adj2p;
     bool fPerPoly2p = false;
@@ -382,7 +384,7 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st, bool panelArt)
             }
             // (the wipe's Sly mask: its strips overshoot the canvas when it grows; only its rectangles (the black
             // backdrop) are widened, the mask keeps its shape)
-            if (fSpan && !fWideEdgesObj && !(fWideRectsOnlyObj && av.size() > 5))
+            if (fSpan && !redraw && !fWideEdgesObj && !(fWideRectsOnlyObj && av.size() > 5))
                 for (VTX& v : av) v.pos = WidenToPicture(v.pos);
         }
         // a hair-thin bar (a 4-vertex strip less than one output pixel across, e.g. the recon view's crosshair, 0.3 canvas
@@ -433,7 +435,7 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st, bool panelArt)
         // Most of the lower rail is occupied by the caption tray. The
         // live text and the two video panels have separate display lists.
         const bool tray = !av.empty() && av.front().pos.y >= 300.f;
-        const auto art = sly3::binocart::Layout::panel(extra, ink, tray, bentleyBinoc);
+        const auto art = diver ? diveArt : sly3::binocart::Layout::panel(extra, ink, tray, bentleyBinoc);
         const size_t n = std::min<size_t>(av.size(), size_t(std::max(cvtxLeft, 0)));
         cvtxLeft -= int(av.size());
         if (poly.primitive != 3) OpenTriBatch();
@@ -465,9 +467,13 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st, bool panelArt)
                 const VTX& va = poly.primitive == 1 ? av[0] : av[i - 2];
                 if (fClipCanvasObj && FClipTriangleToCanvas(va, av[i - 1], av[i])) continue;
                 if (redraw) {
-                    art.triangle(va,av[i-1],av[i],[&](const VTX& a,const VTX& b,const VTX& d) {
+                    auto emit = [&](const VTX& a,const VTX& b,const VTX& d) {
                         m_atri.push_back(a); m_atri.push_back(b); m_atri.push_back(d);
                         ++ctri;
+                    };
+                    art.triangle(va,av[i-1],av[i],[&](const VTX& a,const VTX& b,const VTX& d) {
+                        if (diver && elem.idx == 3) art.hoseBand(a,b,d,emit);
+                        else emit(a,b,d);
                     });
                     continue;
                 }

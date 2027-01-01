@@ -164,6 +164,10 @@ bool Held(Action action) {
     if (input::isNoclipAction(action)) return FDebugNoclipCamera();
     return !ReconActive(PloPoCurrent(g_psw)) || ReconAction(action);
 }
+bool PlayerReconActive()
+{
+    return g_psw && ReconActive(PloPoCurrent(g_psw));
+}
 int ZoomDirection()
 {
     if (!Active() || !(g_grfjoyt & 2) || !PlayerZoomActive()) return 0;

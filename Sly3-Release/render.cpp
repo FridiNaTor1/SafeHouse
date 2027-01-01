@@ -5,6 +5,7 @@
 #include "graphics_quality.h"
 #include "texmod.h"
 #include "render.h"
+#include "regionids.h"
 #include "debugmenu.h"
 #include "simdmat.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -1036,6 +1037,7 @@ struct DRAWREC
     const SCENEGLOBSET* psgs = nullptr;                 // the entry and the group (cast shadows)
     size_t iglob = 0;
     uint32_t iboneFirst = 0;                            // their place in the frame's bone SSBO
+    bool fPigeonSpiral = false;
 };
 
 #if SLY2_FASTPATHS
@@ -4324,6 +4326,60 @@ void SortJoinSegment(const std::vector<CMD>& acmd, size_t first, size_t lim, con
     }
 }
 
+// The Venice rooftop spin alternates A,B for both strips of every live spiral.
+// Only batch adjacent, complete records of the same model. GS ALPHA 0x48 adds
+// nonnegative Cs*As to Cd in the native RGBA8 target. Neither pass changes Z,
+// both clear the same stencil bit, and B (GEQUAL) covers every A (GREATER)
+// sample of the same strip. Stable B order therefore preserves the last alpha.
+static void BatchPigeonSpirals(const std::vector<CMD>& cmds, size_t first, size_t lim, std::vector<uint32_t>& order)
+{
+    auto cmd = [&](size_t i) -> const CMD& { return cmds[order[i]]; };
+    auto additive = [](const DSTATE& s) {
+        return s.fTextured && s.fBlend && s.alpha == 0x48 && s.colorMask == 3 && !s.depthMask &&
+               !s.ate && !s.afailMode && !s.fCull && !s.fFba && !s.fNoStencil && !s.fMaterial;
+    };
+    for (size_t i = first; i + 4 <= lim;)
+    {
+        const CMD& a = cmd(i);
+        const CMD& b = cmd(i + 1);
+        if (!a.prec || !a.prec->fPigeonSpiral || a.prec != b.prec) { ++i; continue; }
+        const DSTATE& sa = s_astate[a.istate];
+        const DSTATE& sb = s_astate[b.istate];
+        if (!additive(sa) || !additive(sb) || sa.depthFunc != 2 || sb.depthFunc != 1 ||
+            sa.icolor != 0 || sb.icolor != 1 || sa.fFogBlack || !sb.fFogBlack || sa.vao != sb.vao)
+        { ++i; continue; }
+        const GLOB* geom = a.prec->pglobGeom;
+        auto strip = [&](size_t j, const DRAWREC* rec, size_t sub) {
+            const CMD& x = cmd(j);
+            const CMD& y = cmd(j + 1);
+            return x.prec == rec && y.prec == rec && x.psub == &geom->asubglob[sub] && x.psub == y.psub &&
+                   x.istate == a.istate && y.istate == b.istate && x.order == 1 && y.order == 5 &&
+                   x.fNoClip == a.fNoClip && y.fNoClip == a.fNoClip && x.vao == y.vao &&
+                   x.firstIndex == y.firstIndex && x.count == y.count && x.baseVertex == y.baseVertex;
+        };
+        // Scratch for up to 16 simultaneous models (0.2 s +/-25% at 60 Hz).
+        // Longer sequences are processed in independent chunks.
+        std::array<uint32_t, 32> second;
+        size_t n = 0;
+        while (i + 2 * n + 4 <= lim && n + 2 <= second.size())
+        {
+            const size_t j = i + 2 * n;
+            const DRAWREC* rec = cmd(j).prec;
+            if (!rec || !rec->fPigeonSpiral || rec->pglobGeom != geom || !strip(j, rec, 0) || !strip(j + 2, rec, 1)) break;
+            for (size_t k = j; k < j + 4; k += 2)
+            {
+                second[n] = order[k + 1];
+                order[i + n++] = order[k];
+            }
+        }
+        if (!n) { ++i; continue; }
+        std::copy_n(second.begin(), n, order.begin() + i + n);
+        if (static const bool trace = std::getenv("SLY2N_RIPPRINT") != nullptr; trace)
+            std::printf("pigeon batch models %zu commands %zu runs 2\n", n / 2, 2 * n);
+        i += 2 * n;
+    }
+}
+
 // (measurement, OpenGL renderer only: SLY2N_ALPHASTAT=dir:N, notes/VKALPHA_2026-11-11.md) every N-th main pass, the
 // sorted transparent kinds' (5 / 6 / 10) cost: before each of their draws two invisible copies (no colour / depth
 // writes) in occlusion queries: the fragments that pass its depth (and alpha) test, and of those the ones whose final
@@ -5001,6 +5057,11 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             for (const EXTRADRAW& x : s_aextra)
                 std::fprintf(stderr, "extradraw sgs %d glob %zu at %.0f %.0f %.0f\n", x.psgs ? x.psgs->oid : -1, x.iglob, x.mat[3].x, x.mat[3].y, x.mat[3].z);
     }
+    static const bool batchSpin = !std::getenv("SLY2N_PIGEONBATCH") || std::atoi(std::getenv("SLY2N_PIGEONBATCH")) != 0;
+    const bool spinPass = batchSpin && !s_aextra.empty() && pv.irtgt < 0 && !pv.fForeground && fSingleSample &&
+                          !pv.pstereo && !g_fMultiviewPass && !g_fBlend1;
+    const int spinOid = spinPass ? sly3::OidFromUsa(144833) : -1;
+    bool hasSpin = false;
     for (const EXTRADRAW& x : s_aextra)
     {
         const GLOBSET& gs = *x.psgs->pglobset;
@@ -5041,6 +5102,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         rec.pglobGeom = pgeom;
         rec.pmat = pmatBillboard(x.mat, glob.rtck);
         rec.alpha = rec.alpha2 = std::clamp(alpha, 0.0f, 1.0f);
+        rec.fPigeonSpiral = spinPass && x.psgs->oid == spinOid && x.fBounds && x.iglob == 0 &&
+                            gs.aglob.size() == 1 && pgeom->asubglob.size() == 2 && rec.kind == 10 &&
+                            rec.alpha > 0.0f && rec.alpha <= 0.25f;
+        hasSpin |= rec.fPigeonSpiral;
         if (rec.alpha != 1.0f && (rec.kind == 3 || rec.kind == 4)) rec.kind += 2;
         arec.push_back(rec);
         if (x.psgs->oid == s_oidFade)
@@ -6088,6 +6153,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                                 sr.a[0].x0, sr.a[0].y0, sr.a[0].x1, sr.a[0].y1);
                 }
             if (fSorted) SortJoinSegment(s_acmd, seg.icmdFirst, seg.icmdLim, s_asortrect, srFull, fJoin, s_aiorder);
+            if (hasSpin && fSorted && s_acmd[seg.icmdFirst].prec->kind == 10)
+                BatchPigeonSpirals(s_acmd, seg.icmdFirst, seg.icmdLim, s_aiorder);
         };
         // (on the helpers where a state joins only itself: with handles or array layers fJoin fills its tables, and asks
         // GL, at a state's first lookup)

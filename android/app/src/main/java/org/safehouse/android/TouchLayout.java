@@ -18,7 +18,9 @@ final class TouchLayout {
         CONTEXT_NATIVE = 3,
         CONTEXT_CODE_PANEL = 4, CONTEXT_SAFE_DIAL = 5,
         // A full page (the Trophies page): the menus' buttons; a finger that lands on none of them is the page's own.
-        CONTEXT_PAGE = 6;
+        CONTEXT_PAGE = 6,
+        // Sly 3's manual Binocucom view. Keep the gameplay targets while the labels change.
+        CONTEXT_RECON = 7;
     // Elements. FACE and DPAD are four-button clusters.
     static final int STICK = 0, CAMERA = 1, FACE = 2, DPAD = 3, L1 = 4, L2 = 5, R1 = 6, R2 = 7,
         SELECT = 8, START_KEY = 9, CHAT = 10, EDIT = 11, L3 = 12, R3 = 13,
@@ -71,7 +73,7 @@ final class TouchLayout {
     int context() { return context; }
     /** Changes the visible set; fingers on elements that disappear are released. */
     void setContext(int value) {
-        if (value < CONTEXT_GAMEPLAY || value > CONTEXT_PAGE) value = CONTEXT_GAMEPLAY;
+        if (value < CONTEXT_GAMEPLAY || value > CONTEXT_RECON) value = CONTEXT_GAMEPLAY;
         if (value == context) return;
         // Never carry a held skip, pan, turn or confirm into the next control surface.
         if (isLock() || value == CONTEXT_CODE_PANEL || value == CONTEXT_SAFE_DIAL) cancelAll();

@@ -39,6 +39,7 @@
 #include "../asega.h"
 #include "../aseg.h"
 #include "../display.h"
+#include "../diver_input.h"
 #include "../animfind.h"
 #include "../brx.h"
 
@@ -385,7 +386,18 @@ void UpdateDiverInput(DIVER3& d, PADCTL* ppad)
     // A held action button starts the next stroke when the last one ends.
     // Keep individual taps responsive and leave the boss on single dodges.
     const uint32_t repeat = (d.mode == 0 || tunnel) && ready && !face ? ppad->grfbtn & 0xF0 : 0;
-    auto pressed = [&](uint32_t grf) { return ((face | repeat) & grf) != 0; };
+    // Combine a keyboard chord into one normal-strength stroke, including
+    // when the second direction is pressed after the first. Keep native pad
+    // face-button priority, single boss dodges and the existing turbo cost.
+    const uint32_t keys = sly3::DiverKeyboardStrokes3() & ppad->grfbtn;
+    const bool diagonal = ((face | repeat) & keys) && (keys & 0x50) && (keys & 0xA0);
+    if (diagonal)
+    {
+        const float forward = (keys & 0x10) ? 1.0f : -1.0f;
+        const float left = (keys & 0x80) ? 1.0f : -1.0f;
+        Stroke(d, glm::normalize(d.mode == 0 ? glm::vec3(forward, left, 0) : glm::vec3(0, left, forward)));
+    }
+    auto pressed = [&](uint32_t grf) { return !diagonal && ((face | repeat) & grf) != 0; };
     // A held face button takes precedence. The pad is already dead-zoned.
     // A stick stroke uses the same impulse, tilt limits and L1 cost as a tap.
     const bool steering = tunnel && !face && !(ppad->grfbtn & 0xF0) && ppad->uJoy >= 0.2f &&
@@ -420,18 +432,29 @@ void UpdateDiverInput(DIVER3& d, PADCTL* ppad)
         // use the original left stick (0x1A7B38 index 6, Camera Options kind 6).
         const float ax = tunnel ? ppad->x2 : ppad->x;
         const float ay = tunnel ? ppad->y2 : ppad->y;
+        static const cmm::LM s_lm{-0.8f, 0.8f};   // D_00328B48
         if (0.2f <= (tunnel ? ppad->uJoy2 : ppad->uJoy))
         {
             float dx = -std::fabs(ax) * ax * 0.9f;
             if (FCamReverse3(6, false)) dx = -dx;
             float dy = std::fabs(ay) * ay * 0.8f;
             if (!FCamReverse3(6, true)) dy = -dy;
-            static const cmm::LM s_lm{-0.8f, 0.8f};   // D_00328B48
             d.xhairTarget.x = cmm::GLimitLm(&s_lm, d.xhairTarget.x + dx * -2.0f * g_clock.dt);
             d.xhairTarget.y = cmm::GLimitLm(&s_lm, d.xhairTarget.y + dy * -2.0f * g_clock.dt);
             d.xhairTarget.z = 4000.0f;
         }
         else d.xhairTarget = d.xhair;
+        // On rails the camera follows the partner. Move the sight itself
+        // before Shoot() so a click in this frame uses the visible target.
+        float dxRight, dyUp;
+        MouseAimDelta(MOUSEAIM_Binocucom, &dxRight, &dyUp);
+        if (dxRight != 0.0f || dyUp != 0.0f)
+        {
+            d.xhair.x = cmm::GLimitLm(&s_lm, d.xhair.x + dxRight / std::max(g_cm.xScreenRange, 0.01f));
+            d.xhair.y = cmm::GLimitLm(&s_lm, d.xhair.y + dyUp / std::max(g_cm.yScreenRange, 0.01f));
+            d.xhairTarget = d.xhair;
+            PositionDiverReticle(d);
+        }
         break;
     }
     default: break;
@@ -626,13 +649,17 @@ void UpdateDiver(LO* plo)
         if (d.fSurface) TrySurface(d);
         break;
     case 2:
-        if (ppad && GrfPadctlTakePressed(ppad, 0x10, 0.0f) && d.tilt < 0.0f)
+    {
+        // Looking down while still holding forward should dive again,
+        // without requiring a second tap after reaching the surface.
+        const uint32_t keys = ppad ? sly3::DiverKeyboardStrokes3() & ppad->grfbtn : 0;
+        if (ppad && (GrfPadctlTakePressed(ppad, 0x10, 0.0f) || (keys & 0x10)) && d.tilt < 0.0f)
         {
             SetDiverState(d, 3);
             Stroke(d, glm::vec3(1, 0, 0));
             if (d.aclip[1] && !d.pasegaStroke) ApplyAsegCur(d.aclip[1], d.palo, 0.0f, 1.0f, 1, &d.pasegaStroke);   // +0x280
         }
-        else if (ppad && GrfPadctlTakePressed(ppad, 0x40, 0.0f) && d.tilt > 0.0f)
+        else if (ppad && (GrfPadctlTakePressed(ppad, 0x40, 0.0f) || (keys & 0x40)) && d.tilt > 0.0f)
         {
             SetDiverState(d, 3);
             Stroke(d, glm::vec3(-1, 0, 0));
@@ -641,6 +668,7 @@ void UpdateDiver(LO* plo)
         UpdateDiverLook(d, ppad);
         UpdateDiverMeters(d);
         break;
+    }
     case 3:
         if (g_clock.t - d.tState > 0.5f)
         {
@@ -1271,6 +1299,16 @@ NATIVEFN3(0x232670, FAcceptCreatureContact);
 }  // namespace
 
 int NDiverMode3(LO* plo) { const DIVER3* pd = Pdiver(plo); return pd ? pd->mode : 0; }
+
+bool sly3::FDiverKeyboardActive3()
+{
+    if (!g_psw) return false;
+    const LO* owner = PloPoCurrent(g_psw);
+    const auto it = s_mpdiver.find(owner);
+    if (it == s_mpdiver.end() || it->second.psw != g_psw) return false;
+    const PADCTL* pad = PpadctlOfSo3(owner);
+    return pad && pad->nControl == 1 && it->second.state >= 1 && it->second.state <= 4;
+}
 
 // orig3 0x26C8F8 (vt slot 83, po.cpp's enable): the current player's: swimming (1), else off (0)
 void OnDiverEnable3(LO* plo, int n)

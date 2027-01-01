@@ -1,27 +1,29 @@
 #pragma once
 
-#include "joy.h"
+#include <GLFW/glfw3.h>
 
 namespace sly3 {
-// A touch trigger is a digital control. Convert it to the same axis the
-// recon camera reads, before the raw R2 press can reach the photo helper.
+// Capture the labelled touch triggers before controller bindings can also
+// turn one of them into a shutter, face button or R3 press.
 struct BinocTouchZoom {
-    uint16_t captured = 0;
+    bool left = false, right = false;
 
-    void update(bool basicTouch, bool recon, uint16_t& buttons, float& rightY)
+    void update(bool basicTouch, bool recon, GLFWgamepadstate& pad)
     {
         if (!basicTouch) {
-            captured = 0;
+            left = right = false;
             return;
         }
         // A held zoom button must not start a gadget when the view closes.
-        captured &= buttons;
-        if (recon) {
-            captured = buttons & (BTN_L2 | BTN_R2);
-            if (captured)
-                rightY = float(bool(captured & BTN_R2)) - float(bool(captured & BTN_L2));
-        }
-        buttons &= ~captured;
+        auto capture = [recon](float& axis, bool& held) {
+            held = (recon || held) && axis > 0.5f;
+            if (held) axis = -1.0f;
+        };
+        capture(pad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER], left);
+        capture(pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER], right);
+        // GLFW Y is positive down. Leave camera drags alone between taps.
+        if (recon && (left || right))
+            pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y] = float(left) - float(right);
     }
 };
 } // namespace sly3

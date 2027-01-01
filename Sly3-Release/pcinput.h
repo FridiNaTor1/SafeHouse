@@ -12,6 +12,7 @@
 #include <cstdint>
 
 struct GLFWwindow;
+struct GLFWgamepadstate;
 namespace cane::settings { struct SystemSettings; }
 
 // The actions in the settings' order (Sly1-Release JOY_BUTTON): the bindings' index.
@@ -78,6 +79,7 @@ void StartupPcInput();
 // The window's input for one game step (UpdateJoy): the buttons in libpad's layout (joy.h BTN_*) and the sticks
 // (-1..1, y up). fPad: a gamepad is there. Also updates the mouse and the last used device.
 void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, float* pxr, float* pyr, bool* pfPad);
+bool FPadBindingHeld(const GLFWgamepadstate& pad, int binding);
 
 // ---- the mouse (mouseinput.h of ThiefRush)
 // The cursor is captured while the game is played (no menu, no title, the window focused).
