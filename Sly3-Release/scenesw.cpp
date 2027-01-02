@@ -1,5 +1,9 @@
 #include "fastpaths.h"
 #include "scenesw.h"
+#include "braid_render.h"
+#include "ai.h"
+#include "aicarm3.h"
+#include "guard.h"
 #include "mod_test_world.h"
 #include "mod_vehicle_driver.h"
 #include "game/sly3.h"
@@ -274,6 +278,33 @@ void PlaceGlobsetFinish(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta)
         sly3::motion::apply(g_psw->serial, g_psw->filter, palo, sgs, delta.f ? &delta.dmat : nullptr);
     const GLOBSET& gs = *sgs.pglobset;
     const glm::mat4 matAlo = palo->axf.empty() ? glm::mat4(1.0f) : palo->axf[0]->matWorld;
+    if (palo->oid == 28) {
+        studio_braid::draw(sgs,g_clock.t,palo);
+        if (sgs.braid) {
+            auto& state=*sgs.braid;
+            float target=0.f;
+            if (IPlayerCarm3(palo)>=0) {
+                auto* guard=PguardFromLo(palo);
+                auto* job=guard ? static_cast<JOBCARM3*>(PjobFind(guard,CID_JOBCARM3)) : nullptr;
+                if(job) target=job->stGun>=0 ? 1.f : (job->stAim==1 ? .86f : .34f);
+            }
+            // Do not pump both eyebrows in lockstep with the jaw.
+            if(state.speech.active) target=std::max(target,.31f*state.speech.activity+.38f*state.speech.accent);
+            const float dt=g_clock.t-state.focusTime;
+            if(state.focusTime<0 || dt<0 || dt>.20f) state.focus=target;
+            else if(dt>0) state.focus+=(target-state.focus)*(1.f-std::exp(-13.f*dt));
+            static const bool traceFace=std::getenv("SLY3_BRAID_TRACE")!=nullptr;
+            if(traceFace && state.focusTime!=g_clock.t)
+                std::printf("face: t=%.5f focus=%.6f accent=%.6f\n",g_clock.t,state.focus,state.speech.accent);
+            static const auto mood=studio_acting::mode();
+            if(state.focusTime!=g_clock.t) {
+                studio_acting::update(state.expression,state.speech,dt,mood);
+                if(traceFace) std::printf("attitude: t=%.5f line=%d gesture=%d brow=%.6f mouth=%.6f\n",
+                    g_clock.t,state.speech.line,state.speech.gesture,state.expression.brow,state.expression.mouth);
+            }
+            state.focusTime=g_clock.t;
+        }
+    }
     // Rigid groups can move away from the object's own bounds, as on the rising firework wheel in China.
     // Include their animated bounds before the renderer tests the whole entry against the camera frustum.
     for (size_t i = 0; i < gs.aglob.size(); ++i)

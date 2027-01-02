@@ -17,8 +17,10 @@
 #include <string>
 #include <vector>
 
+namespace studio_braid { struct State; }
 struct SCENEGLOBSET
 {
+    std::shared_ptr<studio_braid::State> braid;
     size_t ib = 0;                          // stream offset of the LoadGlob
     int oid = -1;                           // the object (debugging; set by the placement)
     std::shared_ptr<GLOBSET> pglobset;      // (shared by the instances of an object: one GLOBSET, several placements)

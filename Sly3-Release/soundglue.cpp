@@ -18,6 +18,10 @@
 #include "splayer.h"
 #include "snd989.h"
 #include "sound.h"
+#include "audio.h"
+#include "studio_speech.h"
+#include "studio_direction.h"
+#include "region.h"
 #include "ai.h"
 #include "ainoise.h"
 #include "guard.h"
@@ -451,6 +455,7 @@ namespace
 // goals the line's events set; target 3 is the speaker itself (its eyes: 0x1F80D0).
 SMA* s_apsmaDialog[6] = {};
 ALO* s_paloDialog = nullptr;
+std::vector<studio_speech::Key> s_carmLips, s_carmActing;
 
 // orig: 0x001F67E0 (the SMA of the SM oid (-1: any) running on palo, from the list 0x3E126C)
 SMA* PsmaFindAloSm(const ALO* palo, OID oidSm)
@@ -467,6 +472,8 @@ SMA* PsmaFindAloSm(const ALO* palo, OID oidSm)
 // SLY3_DIALOGSM2=1: Sly 2's ids, the class search only (as before).
 void BindDialogTargets(int oidSpeaker, void* ploSpeaker)
 {
+    s_carmLips.clear();
+    s_carmActing.clear();
     static const bool s_fOld = std::getenv("SLY3_DIALOGSM2") != nullptr;
     static const int s_aidEffect2[6] = {1548, 1549, 1550, -1, 1551, 1552};  // (Sly 2's D_002C3C40, 0x1FD0C0)
     static const int s_aidEffect3[6] = {1757, 1758, 1759, -1, 1760, 1761};  // D_00349850 (its 7th, -1, has no target)
@@ -489,6 +496,16 @@ void BindDialogTargets(int oidSpeaker, void* ploSpeaker)
         if (i == 3)
         {
             s_paloDialog = palo;  // +0x238
+            // Read only. The original SMA, blink and audio callbacks keep their timings.
+            if (palo->oid==28 && g_sound.sndDialog) {
+                auto* stream=static_cast<CSndVoice*>(g_sound.sndDialog.get())->m_pstream;
+                int tick=0;
+                if(stream) for(const auto& e:stream->aevent) {
+                    tick+=e.dt60;
+                    if(e.itarget==5) studio_speech::append(s_carmLips,tick,e.value);
+                    if(e.itarget==1) studio_speech::append(s_carmActing,tick,e.value);
+                }
+            }
             continue;
         }
         SMA* p = PsmaFindAloSm(palo, s_aidEffect[i]);
@@ -527,8 +544,43 @@ void UnbindDialogTargets()
         p = nullptr;
     }
     s_paloDialog = nullptr;
+    s_carmLips.clear();
+    s_carmActing.clear();
 }
 }  // namespace
+
+studio_speech::Sample studio_speech::current(const void* actor)
+{
+    static const bool off=std::getenv("SLY3_NO_SPEECH_RIG")!=nullptr;
+    if(off) return {};
+    std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
+    if(actor!=s_paloDialog || s_carmLips.empty() || !g_sound.sndDialog) return {};
+    const auto* stream=static_cast<CSndVoice*>(g_sound.sndDialog.get())->m_pstream;
+    if(!stream || !stream->fk.cb) return {};
+    const float clock=TDialog();
+    const auto* voice=g_sound.sndDialog.get();
+    if(clock<=0.f && (voice->m_cbusy || (voice->m_grfDirty&1))) return {};
+    auto sample=evaluate(s_carmLips,clock,stream->tLength);
+    if(sample.active) {
+        sample.accent=phraseAccent(s_carmLips,clock,stream->tLength,&sample.activity);
+        // Anticipation and follow-through for the brows and cheeks. Sample
+        // the cue sheet, not earlier frames, so seeks and repeat draws agree.
+        const float envelope=sample.activity;
+        sample.lead=envelope*phraseAccent(s_carmLips,clock+.072f,stream->tLength);
+        sample.follow=envelope*phraseAccent(s_carmLips,clock-.105f,stream->tLength);
+        finishLine(sample,stream->tLength);
+        sample.line=IdTextUsa(stream->id);
+        sample.direction=studio_acting::direction(sample.line);
+        // Original SM1758 changes time the attitude, independently of SM1761.
+        for(const auto& key:s_carmActing) {
+            if(key.tick>60.f*clock) break;
+            sample.gesture=key.goal;
+        }
+        sample.emphasis=sample.gesture==14000 || sample.gesture==14001 ? 1.f :
+                        sample.gesture==13999 ? .28f : 0.f;
+    }
+    return sample;
+}
 
 // orig: 0x001F80D0 (the eyes (class 0x8E SAAs of the glob set, ALO +0xA4) of the object and its ALO children closed by g)
 void SetAloEyesClosed(ALO* palo, float g)
