@@ -591,6 +591,8 @@ void EmitParticles(STREAM& s, int c, const glm::mat4& matFrame, const glm::vec3&
     // orig3: 0x202330: one RIP each (its init with a random size, the velocity record's size / alpha curves, motion,
     // the frame's rotation; then the kind's slot 2 with the record and the second object)
     if (!s.pmodel) return;
+    if (static const bool trace = std::getenv("SLY2N_RIPPRINT") != nullptr; trace)
+        std::printf("pe rip t %.6f comp %d model %d count %d\n", g_clock.t, s.pcomp->oid, s.pmodel->oid, c);
     for (int i = 0; i < c; ++i)
     {
         PERIPDESC d;
@@ -667,7 +669,11 @@ bool FRunCommands(STREAM& s, float gScale, const glm::mat4& matFrame, const glm:
         default: fNext = true; break;
         }
         if (!fNext) break;
+        const int previous = s.icmd;
         NextCommand(s);
+        // USA 0x1FF3AC / PAL 0x1FF80C: only chain to a different command this tick.
+        // A one-command loop (e.g. the Venice pigeon's spiral) repeats on the next update.
+        if (s.icmd == previous) break;
     }
     return s.fDone;
 }
@@ -975,7 +981,7 @@ void TriggerPeFromAnimation(LO* ppe)
 
 // orig3: 0x1FE840 (a kind-0 effect's instance for the frame object, made when there is none) + its start: the effect
 // plays once at the frame object (null: the effect object's own place). The scripts / damage code call it.
-void TriggerPe(LO* ppe, const LO* ploFrame, bool fOwnRandom)
+static void TriggerPeImpl(LO* ppe, const LO* ploFrame, bool fOwnRandom, bool singlePass)
 {
     s_fPeOwnRandom = fOwnRandom;
     GAMERANDKEEP keep(fOwnRandom);
@@ -1035,9 +1041,21 @@ void TriggerPe(LO* ppe, const LO* ploFrame, bool fOwnRandom)
             std::printf("\n");
         }
     }
+    if (singlePass) for (STREAM& st : os.inst.astream) st.cLoop = 1;
     os.fOwnRandom = fOwnRandom;
     s_fPeOwnRandom = false;
     s_aoneshot.push_back(std::move(os));
+}
+
+void TriggerPe(LO* ppe, const LO* ploFrame, bool fOwnRandom)
+{
+    TriggerPeImpl(ppe, ploFrame, fOwnRandom, false);
+}
+
+// A short impact can reuse a looping emitter without changing the authored streams.
+void TriggerPeBurst3(LO* ppe)
+{
+    TriggerPeImpl(ppe, ppe, true, true);
 }
 
 void StopTriggeredPe(const LO* ppe, const LO* ploFrame)

@@ -7,10 +7,16 @@ struct SCENE;
 struct SCENEGLOBSET;
 struct SW;
 
+#include <glm/glm.hpp>
 #include <unordered_set>
 #include <vector>
 
 struct ALO;
+struct CAMERA;
+
+// Draw-only camera placement for sky domes and the Guru's possession effect.
+void PlaceSkiesAtCamera(SCENE& scene, const std::vector<ALO*>& apalo, const CAMERA& cam);
+void MoveSkies(SCENE& scene, const std::vector<ALO*>& apalo, const glm::vec3& d, const CAMERA& cam);
 
 // Fills scene from psw's ALOs; returns the number of placed glob sets. papalo: the ALO of each scene entry.
 // psetHave: entries already in the scene, skipped.

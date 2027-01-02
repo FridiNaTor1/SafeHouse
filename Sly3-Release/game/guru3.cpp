@@ -42,6 +42,8 @@
 #include "game/scptgame3.h"
 #include "cm.h"
 #include "splitscreen3.h"
+#include "../debug_ordnance.h"
+#include "../debug_cast.h"
 
 #include <algorithm>
 #include <cmath>
@@ -554,6 +556,18 @@ bool FPkFwCanFire(GURU* p)
 void SetPkFwState(GURU* p, int n)
 {
     if (p->stateFw == n) return;
+    // The donor's launch script refers to mission proxies. Only supply the
+    // missing shot on a menu import, after the actual charge animation.
+    // Release fires state 2. A full charge held another second goes directly
+    // from 1 to 3, with no state 2. Neither firing state can fire again.
+    if (g_psw && debugcast::detail::pandaSerial == g_psw->serial &&
+        debugcast::detail::importedPanda == p->palo && p->cCharge > 0 &&
+        ((n == 2 && (p->stateFw == 0 || p->stateFw == 1)) || (n == 3 && p->stateFw == 1))) {
+        auto aim = glm::vec3(g_cm.mat[0]);
+        if (p->ctarget && p->atarget[0].ploOwner && p->atarget[0].ploOwner->fInWorld)
+            aim = PosLoWorld(p->atarget[0].ploOwner) - PosLoWorld(p->palo);
+        debug_encounters::fire(p->palo, debug_encounters::Weapon::Firework, aim, p->cCharge);
+    }
     switch (p->stateFw)
     {
     case -1:
@@ -610,15 +624,28 @@ void SetPkFwState(GURU* p, int n)
 // oldest non-guard), a marker made from the template +0x16F4 (0x1EB058) following it, the head looking at it
 LO* PloNewFwMarker(GURU* p)
 {
-    LO* pt = p->ploMarkerTmpl;
-    if (!pt || !g_psw) return nullptr;
-    // 0x1FBE30 actually attaches a row. Its attach event starts the target's
-    // animation. Merely inspecting the free row reused one unlit marker for all locks.
-    LO* pm = PloAcquireProxyObject(g_psw, pt, false);
+    if (!g_psw) return nullptr;
+    LO* pm = nullptr;
+    const bool imported = debugcast::detail::pandaSerial == g_psw->serial &&
+                          debugcast::detail::importedPanda == p->palo;
+    if (imported)
+    {
+        // A temporary King has no mission proxy in this world. Only use
+        // the private copies made alongside him, never a campaign row.
+        for (LO* copy : debugcast::detail::pandaMarkers)
+            if (copy && copy->fRemoved && !copy->fInWorld) { pm = copy; break; }
+    }
+    else if (p->ploMarkerTmpl)
+    {
+        // 0x1FBE30 actually attaches a row. Its attach event starts the target's
+        // animation. Merely inspecting the free row reused one unlit marker for all locks.
+        pm = PloAcquireProxyObject(g_psw, p->ploMarkerTmpl, false);
+    }
     if (!pm || !FIsLoDerivedFrom(pm, CID_ALO)) return nullptr;
     ALO* marker = static_cast<ALO*>(pm);
     SetAloParent(marker, nullptr, nullptr, 0);   // 0x1C7A00(copy, 0, 0)
     AddLo(g_psw, marker);
+    if (imported) SetLoVisible(g_psw, marker, true);
     SetAloRotation(marker, glm::mat3(1.0f));
     SetAloVelocityTo(marker, glm::vec3(0.0f));
     SetAloAngVelocityTo(marker, glm::vec3(0.0f));

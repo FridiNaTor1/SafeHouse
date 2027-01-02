@@ -22,7 +22,7 @@
 #include "vtnative.h"
 #include "../platform/switch/xf_links.h"
 #include "passhelpers.h"
-#ifdef __SWITCH__
+#ifndef __WIIU__
 #include "../platform/switch/root_groups.h"
 #endif
 
@@ -352,8 +352,8 @@ void UpdateAloHierarchyWorlds(ALO* palo)
 // that root's world of this step when the root comes earlier, of the last step when it comes later. So:
 //  1. each hierarchy is looked over (on the helpers, nothing written): the roots its records refer into and the
 //     roots of children walked here that are another root's (a child list and parent links that disagree);
-//  2. Switch joins linked roots into ordered groups (root_groups.h) and runs independent groups in parallel.
-//     On other platforms a hierarchy that refers outside itself is walked after the others, in the roots' order, on this thread; so is
+//  2. Switch and dialogue skips join linked roots into ordered groups (root_groups.h) and runs independent groups in parallel.
+//     Otherwise a hierarchy that refers outside itself is walked after the others, in the roots' order, on this thread; so is
 //     a self-contained hierarchy that such a walk earlier in the order reads (it must still hold the last step's);
 //  3. the other self-contained hierarchies first, on the helpers: they read and write only their own records.
 // A record referring to one of no hierarchy walked here, or to one without an owner, makes its hierarchy go in
@@ -488,7 +488,7 @@ void WalkHierarchyWorlds(ALO* palo, uint64_t& gen)
         if (FCidDerivedFrom(pc->Cid(), 0x30)) WalkHierarchyWorlds(static_cast<ALO*>(pc), gen);
 }
 #endif
-void UpdateAloRootsWorldsParallel(const std::vector<ALO*>& apaloRoot)
+void UpdateAloRootsWorldsParallel(const std::vector<ALO*>& apaloRoot, [[maybe_unused]] bool skipping)
 {
 #ifdef __WIIU__
     static const bool s_fShared = std::getenv("SLY2N_HIERSHARED") != nullptr;   // (debug: off the step's thread, the helpers' walk below)
@@ -659,22 +659,28 @@ void UpdateAloRootsWorldsParallel(const std::vector<ALO*>& apaloRoot)
     }
     const size_t c = apaloRoot.size();
     static std::vector<HIERDEP> s_adep;
+#ifndef __WIIU__
 #ifdef __SWITCH__
+    constexpr bool usePlan = true;
+#else
+    // Keep normal gameplay on the default scheduler. A burst can reuse the
+    // evaluation order, never the pose or the results of a simulation step.
+    static const bool allowPlan = std::getenv("SLY2N_SKIP_NO_PLAN") == nullptr;
+    const bool usePlan = skipping && allowPlan;
+#endif
     static CaneXf::RootGroups groups;
     auto isAlo = [](LO* child) { return FCidDerivedFrom(child->Cid(), 0x30); };
     static uint32_t serial, parentChanges;
     static size_t objects;
     // The plan holds XF pointers. Discard it on world, topology or storage changes.
-    const bool rebuild = CaneXf::linksChanged.exchange(false, std::memory_order_relaxed) || !g_psw || serial != g_psw->serial ||
-                         objects != g_psw->aploAll.size() || parentChanges != g_cLoParentChanges || rootsChanged;
-    if (!g_psw) CaneXf::Invalidate();
-    if (!rebuild)
+    static bool valid = false;
+    if (!usePlan || !g_psw) valid = false;
+    if (usePlan && !CaneXf::linksChanged.exchange(false, std::memory_order_relaxed) && valid &&
+        serial == g_psw->serial && objects == g_psw->aploAll.size() && parentChanges == g_cLoParentChanges && !rootsChanged)
     {
-        groups.Update(PassHelpers(), apaloRoot, rebuild, NextGenXfWorld, isAlo);
+        groups.Update(PassHelpers(), apaloRoot, false, NextGenXfWorld, isAlo);
         return;
     }
-#else
-    static std::vector<uint8_t> s_afSerial;
 #endif
     if (s_adep.size() < c) s_adep.resize(c);
     PassHelpers().ForBlocks(c, 16, [&](size_t iFirst, size_t iLim) {
@@ -686,16 +692,23 @@ void UpdateAloRootsWorldsParallel(const std::vector<ALO*>& apaloRoot)
             ClassifyHierarchy(apaloRoot[i], apaloRoot[i], s_mpiroot, dep);
         }
     });
-#ifdef __SWITCH__
-    groups.Build(s_adep, uint32_t(c));
-    if (g_psw)
+#ifndef __WIIU__
+    if (usePlan)
     {
-        serial = g_psw->serial;
-        parentChanges = g_cLoParentChanges;
-        objects = g_psw->aploAll.size();
+        groups.Build(s_adep, uint32_t(c));
+        if (g_psw)
+        {
+            serial = g_psw->serial;
+            parentChanges = g_cLoParentChanges;
+            objects = g_psw->aploAll.size();
+            valid = true;
+        }
+        groups.Update(PassHelpers(), apaloRoot, true, NextGenXfWorld, isAlo);
+        return;
     }
-    groups.Update(PassHelpers(), apaloRoot, rebuild, NextGenXfWorld, isAlo);
-#else
+#endif
+#ifndef __SWITCH__
+    static std::vector<uint8_t> s_afSerial;
     s_afSerial.assign(c, 0);
     for (size_t i = 0; i < c; ++i)
     {
@@ -733,7 +746,7 @@ void FreeXfSlot(uint32_t i)
 }
 #endif
 
-void UpdateAloRootsWorlds(const std::vector<ALO*>& apaloRoot)
+void UpdateAloRootsWorlds(const std::vector<ALO*>& apaloRoot, [[maybe_unused]] bool skipping)
 {
     static const bool s_fSerial = std::getenv("SLY2N_HIERSERIAL") && std::atoi(std::getenv("SLY2N_HIERSERIAL")) != 0;
     static const bool s_fCheck = std::getenv("SLY2N_HIERCHECK") && std::atoi(std::getenv("SLY2N_HIERCHECK")) != 0;
@@ -744,7 +757,7 @@ void UpdateAloRootsWorlds(const std::vector<ALO*>& apaloRoot)
     }
     if (!s_fCheck)
     {
-        UpdateAloRootsWorldsParallel(apaloRoot);
+        UpdateAloRootsWorldsParallel(apaloRoot, skipping);
         return;
     }
     // (debug) the serial walk's results from the same start, compared bit for bit with the parallel walk's
@@ -754,7 +767,7 @@ void UpdateAloRootsWorlds(const std::vector<ALO*>& apaloRoot)
     for (size_t i = 0; i < apxf.size(); ++i) amatStart[i] = apxf[i]->matWorld;
     for (ALO* palo : apaloRoot) UpdateAloHierarchyWorlds(palo);
     for (size_t i = 0; i < apxf.size(); ++i) amatSerial[i] = apxf[i]->matWorld, apxf[i]->matWorld = amatStart[i];
-    UpdateAloRootsWorldsParallel(apaloRoot);
+    UpdateAloRootsWorldsParallel(apaloRoot, skipping);
     static int s_cstep = 0, s_cbad = 0;
     ++s_cstep;
     for (size_t i = 0; i < apxf.size(); ++i)

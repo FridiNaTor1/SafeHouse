@@ -1875,7 +1875,8 @@ void UpdateSlyInput(SLY* p)
     // (PC addition: Carmelita's moveset rates only the objects to use (0x80): no ledges, hooks, spires, ropes, poles;
     // Triangle held: her aim mode, pccharacter.h)
     const bool fCarmAim = FPcCarm(p->palo) && PcCarmAimInput(p->palo, (GrfbtnHeld(p) & BTN_TRIANGLE) != 0, p->jts);
-    UpdateJtCandidates(p, FPcCarm(p->palo) ? 0x80 : 0xFFFF);  // (Sly 2's 0x194A40 here)
+    // Suppress only the pipe candidate, leaving talk and passage prompts.
+    UpdateJtCandidates(p, FPcCarm(p->palo) ? 0x80 : FDisguiseBlocksPipe3(p->palo) ? 0xFFFD : 0xFFFF);
     UpdateActorBinoc(p, 0x4F0);  // 0x1ACCA8 (+0xF60; 0x410 with the talk prompt's state 7 (+0x1D40): TODO)
     UpdateSlyTransitions(p);     // 0x1AC098
     UpdateSlyButtons(p);         // (the PC addition only)
@@ -2480,6 +2481,7 @@ void UpdateSlyHook(SLY* p)
     if (p->mode != 0 || !p->reach.ploTarget) return;
     LO* plo = p->reach.ploTarget;
     const CRV* pcrv = FIsLoDerivedFrom(plo, S3CID(0x0B)) ? PcrvJtPipe(plo) : nullptr;
+    if (pcrv && FDisguiseBlocksPipe3(p->palo)) return;
     glm::vec3 anp[3];
     if (pcrv)
     {

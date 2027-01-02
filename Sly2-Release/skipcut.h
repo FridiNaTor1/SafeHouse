@@ -8,10 +8,9 @@
 //
 // A skip never cuts anything: the game itself runs to the cutscene's natural end, fast (its 60 Hz steps, sound
 // muted, its dialog lines timed by the frame clock instead of the audio device), so the tasks, positions, spawned
-// objects and music end exactly as at the natural end (tools/skipcheck.py compares them). The whole fast-forward runs
-// within one displayed frame (game.cpp, up to 5 s; about 0.5 to 1 s for a minute of scene on a PC): the last picture stays up, the
-// next one is the scene's end with the normal camera and HUD, with no blackout; only a longer one (a stuck scene)
-// goes on behind a fade. A scene that starts while the pad is still locked after the skipped one (in the same step, or
+// objects and music end exactly as at the natural end (tools/skipcheck.py compares them). Long skips show a lightweight
+// transition between simulation steps and reveal the next completed picture.
+// A scene that starts while the pad is still locked after the skipped one (in the same step, or
 // within 60 steps with the pad locked all along: a scene in several scripts, a talk straight after a cinematic) is
 // skipped too, as the same cutscene (skipcut.cpp FChainScene). (The PS4 / PS5
 // classic's skip, andshrew/Sly2-Cutscene-Skip, ends the scripts' dialogue waits early instead (SCPT 0x3B / 0x45 /

@@ -267,6 +267,12 @@ void CloseBinocPanel3(LO* ploActor)
     if (w.state != -1 && w.state != 5) SetWindowState(w, 5);
 }
 
+bool FBinocTalkOpen3(LO* ploActor)
+{
+    const auto it = s_mpwin.find(ploActor);
+    return it != s_mpwin.end() && it->second.kind == 1 && it->second.state >= 0;
+}
+
 int NBinocPanelState3(LO* ploActor) { return ploActor ? Win(ploActor).state : -1; }
 LO* PloBinocFrameOwner3(const LO* frame, bool& talking)
 {

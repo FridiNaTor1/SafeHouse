@@ -36,6 +36,7 @@ public:
     bool fWideEdgesObj = false;
     // Only the active actor's panel artwork. Font glyphs and video windows have their own transforms.
     bool reflowBinoc = false;
+    bool bentleyBinoc = false;
     bool cloudBinoc = false;
     int binocInk = 0;
     // (QoL) the object being drawn is the episode menu: its pictures are cut at the 4:3 canvas's left / right border
@@ -106,6 +107,7 @@ public:
     // (the width corrected for the canvas's 480 / 448 pixel aspect); rgba in GS units, z 0..1 (1 on top).
     void DrawRing(float cx, float cy, float rOuter, float rInner, float u, glm::vec4 rgba, float z = 1.0f);
     void DrawOptics(unsigned texture, int owner, bool talk, bool mist, float depth);
+    void DrawPenelopeScope(float zoom, float depth);
     // An icon-font glyph (dynamic: promptglyph.h) centred at (cx, cy) canvas pixels, h pixels high, at a depth
     void DrawIconGlyph(const FONTBRX& icons, char ch, float cx, float cy, float h, float depth);
     // An icon-font glyph's box in PS2 frame pixels as it would be drawn with st (false: no polygons)

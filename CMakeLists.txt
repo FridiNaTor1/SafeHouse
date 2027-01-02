@@ -2,6 +2,14 @@ cmake_minimum_required(VERSION 3.22)
 # The CMake project keeps its old name (ProjectCane): CMAKE_PROJECT_VERSION, cache entries and existing build
 # directories depend on it. The product is called SafeHouse (platform/brand.h).
 project(ProjectCane VERSION 0.6.0 LANGUAGES C CXX)
+option(CANE_PS4 "Configure the OpenOrbis PS4 diagnostic/package-input target" OFF)
+# PS4 uses the OpenOrbis/FreeBSD ABI and does not use the desktop GLFW,
+# launcher, or game targets below. Keep this branch explicit so a native
+# FreeBSD build cannot accidentally be treated as a PS4 build.
+if(CANE_PS4)
+ include(cmake/ps4.cmake)
+ return()
+endif()
 # ShadowNet: the client library (cmake/shadownet.cmake; every platform)
 include(cmake/shadownet.cmake)
 # Workflow run numbers belong to a repository. Keep the two release

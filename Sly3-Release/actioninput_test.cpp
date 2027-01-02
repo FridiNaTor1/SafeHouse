@@ -1,13 +1,19 @@
 #include "actioninput.h"
 #include "activate.h"
+#include "render.h"
+#include "scenesw.h"
 #include "damage.h"
+#include "diver_input.h"
 #include "update.h"
 #include "aihit.h"
 #include "airide3.h"
 #include "binoc.h"
+#include "binoc_art.h"
 #include "carry.h"
 #include "pocket.h"
 #include "binoc3.h"
+#include "rtgt.h"
+#include "skipcut.h"
 #include "vtnative.h"
 #include "asega.h"
 #include "game/guru3.h"
@@ -43,6 +49,7 @@
 #include <fstream>
 #include <memory>
 #include "../platform/controller_family.h"
+#include "binoc_touch.h"
 #include <cstdio>
 #include <chrono>
 
@@ -201,6 +208,64 @@ int sly2actions::SelfTest() {
         Sample(k, b, usable);
         g_clock.t += 0.016f; // The engine advances its clock after sampling input.
     };
+    {
+        const auto savedProfile = profile;
+        const auto savedKeyboard = g_pcinput.keyboard;
+        check(!sly3::FDiverKeyboardActive3(), "swimming controls stay off without a playable swimmer");
+        for (bool advanced : {false, true})
+        {
+            profile = input::defaults();
+            profile.enabled = advanced;
+            g_pcinput.keyboard = PcInputDefaults().keyboard;
+            PADCTL swimmer;
+            swimmer.nControl = 1;
+            auto swim = [&](std::initializer_list<int> down, bool padSquare = false) {
+                std::array<bool, PCA_Max> buttons{};
+                std::array<bool, input::kActionCount> keys{}, controller{};
+                auto held = [&](int binding) { return std::find(down.begin(), down.end(), binding) != down.end(); };
+                for (int i = 0; i < PCA_Max; ++i) buttons[i] = held(Binding(i, false));
+                for (size_t i = 0; i < keys.size(); ++i) keys[i] = held(profile.keyboard[i]);
+                controller[size_t(Action::Attack)] = padSquare;
+                sly3::MapDiverKeyboard3(buttons, keys);
+                ++g_frameJoy;
+                Sample(keys, controller, true);
+                g_clock.t += 0.016f;
+                constexpr uint32_t bits[] = {0x1000, 0x4000, 0x8000, 0x2000, 0x80, 0x20, 0x40, 0x10,
+                                             0x800, 0x100, 4, 8, 1, 2, 0x200, 0x400};
+                uint32_t raw = padSquare ? 0x80u : 0u;
+                for (int i = 0; i < PCA_Max; ++i) if (buttons[i]) raw |= bits[i];
+                swimmer.grfbtn = HeldButtons(&swimmer, raw, 0);
+                StampPadctl(&swimmer);
+                return swimmer.grfbtn;
+            };
+            check(swim({87}) == 0x10 && GrfPadctlTakePressed(&swimmer, 0x10, 0) == 0x10,
+                  "physical W (AZERTY Z) starts a forward stroke without turning");
+            check(swim({65}) == 0x80 && swim({83}) == 0x40 && swim({68}) == 0x20,
+                  "physical A/S/D (AZERTY Q/S/D) swim left, back and right");
+            check(swim({87, 83, 65, 68}) == 0 && swim({81, 69, 32, 49}) == 0,
+                  "opposites cancel and old action keys no longer produce strokes or turbo");
+            check(swim({87, 65, 340, 2000}) == 0x9C && GrfPadctlTakePressed(&swimmer, 8, 0) == 8 &&
+                  GrfPadctlTakePressed(&swimmer, 0xF0, 0) == 0x90,
+                  "diagonal swim, shift turbo and left mouse shot have independent edges");
+            check(swim({2000}) == 8 && !GrfPadctlTakePressed(&swimmer, 8, 0),
+                  "holding fire produces neither a second edge nor a left stroke");
+            check(swim({}, true) == 0x80, "the physical gamepad Square remains a left stroke");
+            if (advanced) {
+                profile.keyboard[size_t(Action::MoveUp)] = 84;
+                profile.keyboard[size_t(Action::Attack)] = 85;
+                profile.keyboard[size_t(Action::Sprint)] = 89;
+            } else {
+                g_pcinput.keyboard[PCA_Up] = 84;
+                g_pcinput.keyboard[PCA_Square] = 85;
+                g_pcinput.keyboard[PCA_R1] = 89;
+            }
+            check(swim({87, 340, 2000}) == 0 && swim({84, 85, 89}) == 0x1C,
+                  "swimming follows remapped movement, attack and sprint without default aliases");
+            swim({});
+        }
+        profile = savedProfile;
+        g_pcinput.keyboard = savedKeyboard;
+    }
     sample({71});
     check(Take(&pad, Action::BentleyDart, 8, 0) && !Held(Action::Sprint),
           "dart key fires without sprinting; zero-time press survives clock update");
@@ -327,6 +392,20 @@ int sly2actions::SelfTest() {
         check(!position.pctrlFirst && !rotation.pctrlFirst, "world destruction unlinks active float controllers");
     }
 
+    // A world change can interrupt a call before either speaker releases its camera.
+    {
+        auto world = std::make_unique<SW>();
+        g_psw = world.get();
+        int speakers[4] = {};
+        check(IrtgtAcquire(&speakers[0]) == 0 && IrtgtAcquire(&speakers[1]) == 1,
+              "a Binocucom call reserves both portrait targets");
+        world.reset();
+        check(IrtgtAcquire(&speakers[2]) == 0 && IrtgtAcquire(&speakers[3]) == 1,
+              "an interrupted call leaves both targets available for the next pair");
+        ReleaseRtgt(&speakers[2]);
+        ReleaseRtgt(&speakers[3]);
+    }
+
     // c_oil_drum switches off its PE for the player pass, then reuses that
     // same charge for the guard pass. Replay the two field writes in each region.
     const auto effectOid = PfnObjectGetter(437);
@@ -409,7 +488,9 @@ int sly2actions::SelfTest() {
         const int cid = S3CID(0x38);
         g_acls[cid].cid = cid;
         g_acls[cid].cidLast = cid + 1;
-        for (int bit : {11, 12}) {
+        for (int scenario : {11, 12, 0}) {
+            const bool firstFire = scenario == 0;
+            const int bit = firstFire ? 12 : scenario;
             ALO object, source;
             object.pcls = source.pcls = &g_acls[cid];
             object.fInWorld = false;  // no active world to queue on lock/unlock
@@ -427,11 +508,22 @@ int sly2actions::SelfTest() {
                 contact.nState = 10;
                 return takeHit(&object, &contact);
             };
-            check(hit(2, 0x10) && FGuardState(guard, 7), "ordinary knockout started");
-            check(hit(1u << bit, 0x10), "hazard reaches the guard during knockback");
+            if (firstFire) {
+                guard->f29C = 1;
+                hit(0x1000, 2);
+                check(guard->n33C == 30 && guard->tFireContact3 < 0 && !FGuardState(guard, 7), "fire respects guard immunity");
+                guard->f29C = 0;
+                hit(0x1000, 2);
+                check(guard->n33C == 20 && guard->tFireContact3 == g_clock.t && !FGuardState(guard, 7),
+                      "first fire contact signals a burn without increasing damage");
+                hit(0x1000, 0x10);  // the authored knockout still selects its own animation
+            } else {
+                check(hit(2, 0x10) && FGuardState(guard, 7), "ordinary knockout started");
+                check(hit(1u << bit, 0x10), "hazard reaches the guard during knockback");
+            }
             auto* reaction = dynamic_cast<JOBHIT3*>(PjobFind(guard, 0xA3));
             check(reaction && reaction->pkinde == &guard->aakinde[2][bit],
-                  "fire or laser immediately replaces the ordinary knockout");
+                  "fire or laser immediately selects its dedicated knockout");
             const int hp = guard->n33C;
             hit(2, 0x10);
             hit(bit == 11 ? 0x1000u : 0x800u, 0x10);
@@ -751,6 +843,42 @@ int sly2actions::SelfTest() {
             check(!script.fRunning, "camera lookup after the parent has retired is safe");
             SetScptHost3(prior);
         }
+        {
+            struct WalkHost : SCPTHOST3 {
+                float distance = 25.0f;
+                int moves = 0, after = 0;
+                bool bound = false;
+                bool FDerivedFrom(void* p, int cid) override { return p != this && cid == 0x33; }
+                void* PloFind(int, int oid, void*) override { return oid == 42 ? this : nullptr; }
+                bool GetLoXf(void* p, float mat[9], float pos[3]) override {
+                    SCPTHOST3::GetLoXf(p, mat, pos);
+                    if (p == this) pos[0] = distance;
+                    return true;
+                }
+                void SetActorRun(void*, RUN3* run) override { bound = run != nullptr; }
+                void SetActorWatchTarget(void*, const float[3], float, bool) override { ++moves; }
+                void ScriptEvent(SCPT3*, int) override { ++after; }
+            } walk;
+            auto* prior = &ScptHost3();
+            SetScptHost3(&walk);
+            SCPT3 script;
+            // Walk at 1.0 to within 10 units of a fixed interaction, then signal arrival.
+            script.acmd = {{0, -1, false, 1, 0, {}},
+                           {0x30, -1, true, 0, 2, {42, 0x3F800000, 0x41200000, -1, 0}},
+                           {0x15, -1, false, 0, 0, {1}}};
+            StartScpt3(&script, &bentleyObject);
+            const int approaches = walk.moves;
+            check(script.fRunning && walk.bound && approaches > 0 && !walk.after, "approach drives toward a fixed target");
+            walk.distance = 6.0f;
+            UpdateScpt3(&script, 0.016f);
+            check(!script.fRunning && !walk.bound && walk.after == 1 && walk.moves == approaches,
+                  "arrival releases the actor without an extra step or placement");
+            walk.distance = 0.0f;
+            StartScpt3(&script, &bentleyObject);
+            check(!script.fRunning && !walk.bound && walk.after == 2 && walk.moves == approaches,
+                  "using a button already underfoot does not inject stick input");
+            SetScptHost3(prior);
+        }
         // Feed a real wait command to the script runner, with a controllable clock.
         struct CameraHost : SCPTHOST3 {
             float now = 5.0f;
@@ -865,6 +993,90 @@ int sly2actions::SelfTest() {
         BeginRecon(&pad);
         check(pad.grfbtn == 0 && !Within(&pad, Action::Jump, 0x40, 0.25f),
               "opening the camera immediately clears pending gameplay input");
+        {
+            sly3::BinocTouchZoom zoom;
+            GLFWgamepadstate touch{};
+            float& axis = touch.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
+            float& left = touch.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER];
+            float& right = touch.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER];
+            touch.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] = GLFW_PRESS;
+            touch.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] = GLFW_PRESS;
+            left = -1;
+            right = 1;
+            zoom.update(true, ForButton(&bentleyObject, PCA_R2) == Action::ZoomIn, touch);
+            check(-axis == 1 && right == -1 && touch.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] &&
+                  touch.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER],
+                  "touch R2 zooms without opening the shutter or suppressing R1 and L1");
+            touch.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB] = GLFW_PRESS;
+            left = 1;
+            zoom.update(true, true, touch);
+            check(-axis == -1 && left == -1 && touch.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB],
+                  "touch L2 zooms out and R3 still closes the view");
+            left = 1;
+            axis = 0;
+            zoom.update(true, false, touch);
+            check(left == -1 && !axis, "held touch zoom cannot fire a gadget after closing");
+            zoom.update(true, false, touch);
+            left = 1;
+            zoom.update(true, false, touch);
+            check(left == 1, "fresh L2 works again outside recon");
+            right = 1;
+            axis = .5f;
+            zoom.update(false, true, touch);
+            check(axis == .5f && left == 1 && right == 1, "physical and advanced controls are unchanged");
+            zoom.update(true, true, touch);
+            check(left == -1 && right == -1 && !axis, "opposite touch zoom buttons cancel");
+            axis = .75f;
+            zoom.update(true, true, touch);
+            check(axis == .75f, "a camera swipe still zooms");
+        }
+        {
+            struct Point { glm::vec2 pos; glm::vec4 rgba; };
+            for (float extra : {0.f, 106.67f, 240.f, 533.33f}) {
+                using sly3::binocart::Layout;
+                auto diveX = [&](int elem, float x) {
+                    return Layout::dive(extra, elem, true).place(Point{{x, 0}, {}}).pos.x;
+                };
+                check(diveX(1,320) == 320 && diveX(6,250) == 250 && diveX(8,390) == 390,
+                      "Dimitri's sight and breathing valve keep their size and centre");
+                check(std::abs(diveX(5,181) + extra - 181) < .001f &&
+                      std::abs(diveX(24,16) + extra - 16) < .001f &&
+                      std::abs(diveX(26,88) + extra - 88) < .001f &&
+                      std::abs(diveX(23,610) - extra - 610) < .001f,
+                      "swimmer portrait and meters stay at the edges without stretching");
+                check(Layout::dive(extra, 26, false).extra == 0 && Layout::dive(extra, 37, true).extra == 0,
+                      "swimmer gauge reflow excludes surface effects");
+                const auto hose = Layout::dive(extra, 3, false);
+                for (float side : {-1.f, 1.f}) {
+                    float area = 0;
+                    auto vertex = [&](float distance, float y) {
+                        return hose.place(Point{{320 + side * distance, y}, {}});
+                    };
+                    hose.hoseBand(vertex(166,0), vertex(222,0), vertex(166,1), [&](Point a, Point b, Point c) {
+                        const auto u = b.pos-a.pos, v = c.pos-a.pos;
+                        area += side*(u.x*v.y-u.y*v.x);
+                    });
+                    check(std::abs(area - (56 + extra)) < .002f, "repeated hose strips retain width and winding");
+                }
+                for (bool lower : {false, true}) {
+                    const auto rail = sly3::binocart::Layout::panel(extra, 0, lower, true);
+                    auto x = [&](float offset) {
+                        return rail.place(Point{{320 + offset, lower ? 415.f : 18.f}, {}}).pos.x;
+                    };
+                    check(x(0) == 320 && x(170)-x(95) == 75 && x(-210)-x(-224) == 14,
+                          "Bentley reticle, waveform and fastener widths are fixed");
+                    check(x(-240) == 80 && x(240) == 560 &&
+                          std::abs(x(-254) - (66 - extra)) < .001f &&
+                          std::abs(x(254) - (574 + extra)) < .001f,
+                          "Bentley keeps the panel notches intact and moves only the outer lamps");
+                    check(std::abs(x(320)-(640 + extra)) < .001f && std::abs(x(-320)+extra) < .001f,
+                          "both ends of Bentley's frame cover the viewport");
+                    const auto sly = sly3::binocart::Layout::panel(extra, 0, lower, false);
+                    check(sly.inner == (lower ? 186 : 104) && sly.outer == (lower ? 212 : 204),
+                          "Sly keeps his original rail layout");
+                }
+            }
+        }
         check(!Within(&pad, Action::ReconClose, 0x400, 0.25f),
               "the C press that opened the Binocucom does not close it");
         check(ForButton(&bentleyObject, PCA_R1) == Action::BentleyDart && Binding(PCA_R1, false) == 71,
@@ -1128,6 +1340,37 @@ int sly2actions::SelfTest() {
     check(input::load(dir).readOnly && !input::load(dir).enabled,
           "damaged profiles safely fall back without overwriting the file");
     std::filesystem::remove_all(dir);
+    {
+        auto scene = std::make_unique<SCENE>();
+        ALO glow;
+        const auto oldClass = g_acls[0x80];
+        g_acls[0x80].cid = 0x80;
+        glow.pcls = &g_acls[0x80];
+        auto& root = *glow.axf.emplace_back(std::make_unique<XF>());
+        root.matWorld = glm::mat4(1.0f);
+        root.matWorld[3] = {23, 45, 67, 1};
+        auto& entry = scene->aglobset.emplace_back();
+        entry.pglobset = std::make_shared<GLOBSET>();
+        entry.pglobset->aglob.emplace_back();
+        entry.amatGlob.resize(1);
+        entry.apxfOwner.push_back(&root);
+        CAMERA cam;
+        cam.fMat = true;
+        cam.pos = {100, 50, 20};
+        PlaceSkiesAtCamera(*scene, {&glow}, cam);
+        const glm::mat4 first = entry.amatGlob[0];
+        check(glm::distance(glm::vec3(first[3]), glm::vec3(850, 50, 20)) < 0.01f && first[1].y < 0 &&
+              first[2].z > 0 && !entry.fBounds, "Guru glow faces the camera independently of the model");
+        cam.mat[0] = {0, 1, 0};
+        cam.mat[1] = {-1, 0, 0};
+        cam.fovY = 75;
+        MoveSkies(*scene, {&glow}, glm::vec3(0), cam);
+        const glm::mat4 second = entry.amatGlob[0];
+        check(glm::distance(glm::vec3(second[3]), glm::vec3(100, 800, 20)) < 0.01f &&
+              second[1].x > -first[1].y && root.matWorld[3].x == 23,
+              "second viewport rebuilds glow orientation and FOV without moving the actor");
+        g_acls[0x80] = oldClass;
+    }
     // The China handoff keeps the entire team in the scene. Exercise SCPT
     // 0x13 through its real controller table, including a repeated selection.
     {
@@ -1153,9 +1396,85 @@ int sly2actions::SelfTest() {
         check(old && old->nControl == 0 && old->uJoy == 0 && old->grfbtn == 0 &&
               NPoEnabled(&slyObject) == 0 && NPoEnabled(&guru) == 1 && PloPoCurrent(world.get()) == &guru,
               "only the Guru retains input after the script hands over control");
+        ALO mount;
+        mount.pcls = &g_acls[S3CID(0x38)];
+        GUARD* guard = PguardNew(&mount);
+        JOBRIDE3 ride;
+        ride.pguard = guard;
+        ride.ploRider = &guru;
+        g_psw = world.get();
+        PADCTL* riderPad = PpadctlOfSo3(&guru);
+        if (riderPad) riderPad->uJoy = 1.0f;
+        ride.GiveRiderPad();
+        check(riderPad && riderPad->uJoy == 0 && NPoEnabled(&guru) == 0 && NPoEnabled(&mount) == 1 &&
+              PloPoCurrent(world.get()) == &mount, "mount takes exclusive input and clears the rider's motion");
+        ride.Release();
+        check(NPoEnabled(&guru) == 1 && NPoEnabled(&mount) == 0 && PloPoCurrent(world.get()) == &guru,
+              "dismount restores the Guru's input");
+        ResetGuards();
         SetPlayer0Character3(world.get(), &slyObject);
         check(NPoEnabled(&slyObject) == 1 && NPoEnabled(&guru) == 0 && NPoEnabled(&bentleyObject) == 0,
               "handing control back to Sly leaves both companions scriptable");
+        if (PADCTL* player = PpadctlOfSo3(&slyObject); sly && player) {
+            const bool advanced = profile.enabled;
+            profile.enabled = false;
+            sly->nF04 = 1;
+            sly->nF20 = 1;
+            check(!PlayerReconActive(), "a scripted talk never claims the touch triggers");
+            auto& players = world->mpcidaplo[S3CID(0x35)];
+            players.push_back(&slyObject);
+            OpenBinocPanel3(&slyObject, 1, &bentleyObject);
+            check(FCutsceneActive(), "a real Binocucom call keeps its skip gesture");
+            ShutBinocPanel3(&slyObject);
+            sly->nF20 = 0;
+            OpenBinocPanel3(&slyObject, 0, nullptr);
+            check(!FCutsceneActive(), "Sly keeps touch controls with the recon frame open");
+            CloseBinocPanel3(&slyObject);
+            check(!FCutsceneActive(), "closing recon never claims the skip gesture");
+            ShutBinocPanel3(&slyObject);
+            players.pop_back();
+            check(PlayerReconActive() && ForPromptButton(PCA_R1) == Action::Photo,
+                  "Sly owns the manual Binocucom and its shutter after a character switch");
+            sly3::BinocTouchZoom zoom;
+            auto bindings = PcInputDefaults().gamepad;
+            // A controller profile can reuse a trigger on a face button or R3.
+            bindings[PCA_Cross] = bindings[PCA_L2];
+            bindings[PCA_R3] = bindings[PCA_R2];
+            ClearPadctl(player);
+            player->grfbtnPrev = 0;
+            for (int trigger : {PCA_R2, PCA_L2}) {
+                GLFWgamepadstate touch{};
+                touch.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = trigger == PCA_L2 ? 1.f : -1.f;
+                touch.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = trigger == PCA_R2 ? 1.f : -1.f;
+                zoom.update(true, PlayerReconActive(), touch);
+                player->grfbtn = 0;
+                for (auto [action, mask] : {std::pair{PCA_Cross, BTN_Cross}, {PCA_R3, BTN_R3},
+                                            {PCA_L2, BTN_L2}, {PCA_R2, BTN_R2}, {PCA_R1, BTN_R1}})
+                    if (FPadBindingHeld(touch, bindings[action])) player->grfbtn |= GrfbtnPs2FromLibpad(mask);
+                StampPadctl(player);
+                UpdateActorBinoc(sly, 0x4F0);
+                check(-touch.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y] == (trigger == PCA_R2 ? 1.f : -1.f) &&
+                      !player->grfbtn && !Within(player, Action::Photo, 0xFA, 0) && sly->nF04 == 1,
+                      "Sly zooms without taking a photo or closing the Binocucom through a trigger alias");
+            }
+            // A face button still provides an exit with R3 aliased to zoom.
+            GLFWgamepadstate close{};
+            close.buttons[GLFW_GAMEPAD_BUTTON_Y] = GLFW_PRESS;
+            zoom.update(true, PlayerReconActive(), close);
+            player->grfbtn = FPadBindingHeld(close, bindings[PCA_Triangle]) ? GrfbtnPs2FromLibpad(BTN_Triangle) : 0;
+            StampPadctl(player);
+            check(Take(player, Action::ReconClose, 0x410, .25f),
+                  "Triangle can close even in photo-ready mode when R3 shares a trigger");
+            bindings = PcInputDefaults().gamepad;
+            close = {};
+            close.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB] = GLFW_PRESS;
+            zoom.update(true, PlayerReconActive(), close);
+            player->grfbtn = FPadBindingHeld(close, bindings[PCA_R3]) ? GrfbtnPs2FromLibpad(BTN_R3) : 0;
+            StampPadctl(player);
+            UpdateActorBinoc(sly, 0x4F0);
+            check(sly->nF04 == -1 && !PlayerReconActive(), "a fresh R3 still closes Sly's Binocucom");
+            profile.enabled = advanced;
+        }
         EnablePo(world.get(), &slyObject, 0);
         ResetPos(world.get());
 

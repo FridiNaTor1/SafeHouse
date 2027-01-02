@@ -378,7 +378,11 @@ if(SLY3_SDK_EDITOR_MODULE)
   endif()
   # Windows COFF objects from the regular game can be linked into the module directly.
   # Only the SDK entry/exports are separate. The game executable is not a DLL dependency.
-  add_library(SlyForgeWorldEditor MODULE "${slyforge_editor_entry}" $<TARGET_OBJECTS:Sly3-Release>)
+  # TARGET_OBJECTS only exports objects compiled directly by the game target.
+  # Its trophies.cpp also needs the two object libraries added by cane_trophies.
+  add_library(SlyForgeWorldEditor MODULE "${slyforge_editor_entry}" $<TARGET_OBJECTS:Sly3-Release>
+    $<TARGET_OBJECTS:cane_trophy_sets_Sly3-Release>
+    $<TARGET_OBJECTS:cane_trophy_module_Sly3-Release>)
   set_target_properties(SlyForgeWorldEditor PROPERTIES
     PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sdk-module"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sdk-module")

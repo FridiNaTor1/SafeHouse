@@ -1584,13 +1584,7 @@ void RegisterTaskMethods3()
         JOB3* pj = PjobOfLo3(plo);
         if (!pj || NJobEndState3(pj) != 0) return CRef(TAGK_Void);
         if (FPrint()) std::printf("scpt3: frame %d job %d quit (current job %d)\n", s_cframe, pj->oid, g_tasks3.pjobCur ? g_tasks3.pjobCur->oid : -1);
-        if (!g_transition.fPending && s_psw && FChallengeRunning3()) EndChallenge3(s_psw);   // (0x283F70)
-        else if (!g_transition.fPending && s_psw)
-        {
-            if (plo->U32Field(0, 0x40, 0) == 2) RequestWorldWarp(s_psw, 0, sly3::POINT_DEFAULT, -1);
-            else StartEpisode3(s_psw, IepisodeCur());
-        }
-        JobEndQuit3(pj);
+        AbandonJob3(s_psw, pj);
         return CRef(TAGK_Void);
     });
     // the getters: 1373 (+0x7C), 1374 its last task done (0x187CD0), 1375 current (0x187CB8), 1376 / 1377 mode /

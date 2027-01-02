@@ -1,9 +1,15 @@
 #include "fastpaths.h"
 #include "scenesw.h"
+#include "braid_render.h"
+#include "ai.h"
+#include "aicarm3.h"
+#include "guard.h"
 #include "mod_test_world.h"
 #include "mod_vehicle_driver.h"
 #include "game/sly3.h"
 #include "debugphys.h"
+#include "debug_ride.h"
+#include "debug_world_props.h"
 #include "simdmat.h"
 #include "passhelpers.h"
 #include "drawdist.h"
@@ -41,6 +47,10 @@
 #include <cstring>
 #include <string>
 #include <unordered_set>
+
+#define SLY3_DEBUG_SWAP_IMPLEMENTATION
+#include "debug_swap.h"
+#undef SLY3_DEBUG_SWAP_IMPLEMENTATION
 
 bool (*g_pfnPlaceDelta3)(const ALO* palo, glm::mat4* pdmat) = nullptr;
 
@@ -163,7 +173,8 @@ PLACEDELTA PlaceGlobsetPrepare(ALO* palo, SCENEGLOBSET& sgs)
     sgs.sDrawScale = 1.0f;
     const bool fCharScale = FDebugCharScaleDelta(palo, &delta.dmat, &sgs.sDrawScale);   // (the debug menu's scale: debugphys.h)
     delta.f = fCharScale || FBootyDrawDelta(palo, &delta.dmat) || FFalloffScaleDelta3(palo, &delta.dmat) ||
-              (g_pfnPlaceDelta3 && g_pfnPlaceDelta3(palo, &delta.dmat));
+              (g_pfnPlaceDelta3 && g_pfnPlaceDelta3(palo, &delta.dmat)) ||
+              sly3::debugprops::scenery::drawDelta(palo, &delta.dmat);
     return delta;
 }
 
@@ -267,6 +278,33 @@ void PlaceGlobsetFinish(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta)
         sly3::motion::apply(g_psw->serial, g_psw->filter, palo, sgs, delta.f ? &delta.dmat : nullptr);
     const GLOBSET& gs = *sgs.pglobset;
     const glm::mat4 matAlo = palo->axf.empty() ? glm::mat4(1.0f) : palo->axf[0]->matWorld;
+    if (palo->oid == 28) {
+        studio_braid::draw(sgs,g_clock.t,palo);
+        if (sgs.braid) {
+            auto& state=*sgs.braid;
+            float target=0.f;
+            if (IPlayerCarm3(palo)>=0) {
+                auto* guard=PguardFromLo(palo);
+                auto* job=guard ? static_cast<JOBCARM3*>(PjobFind(guard,CID_JOBCARM3)) : nullptr;
+                if(job) target=job->stGun>=0 ? 1.f : (job->stAim==1 ? .86f : .34f);
+            }
+            // Do not pump both eyebrows in lockstep with the jaw.
+            if(state.speech.active) target=std::max(target,.31f*state.speech.activity+.38f*state.speech.accent);
+            const float dt=g_clock.t-state.focusTime;
+            if(state.focusTime<0 || dt<0 || dt>.20f) state.focus=target;
+            else if(dt>0) state.focus+=(target-state.focus)*(1.f-std::exp(-13.f*dt));
+            static const bool traceFace=std::getenv("SLY3_BRAID_TRACE")!=nullptr;
+            if(traceFace && state.focusTime!=g_clock.t)
+                std::printf("face: t=%.5f focus=%.6f accent=%.6f\n",g_clock.t,state.focus,state.speech.accent);
+            static const auto mood=studio_acting::mode();
+            if(state.focusTime!=g_clock.t) {
+                studio_acting::update(state.expression,state.speech,dt,mood);
+                if(traceFace) std::printf("attitude: t=%.5f line=%d gesture=%d brow=%.6f mouth=%.6f\n",
+                    g_clock.t,state.speech.line,state.speech.gesture,state.expression.brow,state.expression.mouth);
+            }
+            state.focusTime=g_clock.t;
+        }
+    }
     // Rigid groups can move away from the object's own bounds, as on the rising firework wheel in China.
     // Include their animated bounds before the renderer tests the whole entry against the camera frustum.
     for (size_t i = 0; i < gs.aglob.size(); ++i)
@@ -346,6 +384,8 @@ constexpr uint32_t CGLOB_PLACE = 64;
 // The parallel 1x prepass must honour the same override as placement and drawing.
 int CharacterDrawOverride(const ALO* actor)
 {
+    if (const int swap = debugswap::visibility(actor); swap >= 0) return swap;
+    if (sly3::debugprops::drawsCrew(actor)) return 1;
     const int driver = sly3::NModVehicleDriverDrawOverride(actor);
     return driver >= 0 ? driver : NPcCharDrawOverride(actor);
 }
@@ -372,6 +412,7 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
     // posed, the records restored after the placement; drawdist.h)
     struct POSES { bool f; ~POSES() { if (f) EndDrawDistancePoses(); } } poses{pswDrawn != nullptr};
     if (pswDrawn) BeginDrawDistancePoses(pswDrawn, apalo);
+    debugswap::pose(pswDrawn);
     const size_t c = std::min(scene.aglobset.size(), apalo.size());
     // which entries are placed and their preparation, in order (the vehicles' wheels posed before any placement reads
     // them); then their runs of groups and own parts on the pass helpers; then their ends, in order
@@ -546,13 +587,15 @@ int CBuildSceneFromSw(SW* psw, SCENE& scene, std::vector<ALO*>* papalo, const st
     int c = 0;
     std::vector<ALO*> apaloPc;   // (PC addition, debug menu only: a guest character's objects last, pccharacter.h)
     AppendPcCharSceneAlos(apaloPc);
+    debugswap::append(psw,apaloPc);
     const std::vector<LO*> aploPc(apaloPc.begin(), apaloPc.end());
     const bool sandbox = sly3::FModTestWorld(psw);
     for (int cid = kCidAloFirst3; cid <= kCidAloEnd3; ++cid)
         for (LO* plo : *(cid < kCidAloEnd3 ? &psw->mpcidaplo[cid] : &aploPc))
         {
             ALO* palo = static_cast<ALO*>(plo);
-            if (sandbox && !palo->fInWorld && sly3::NModVehicleDriverDrawOverride(palo) < 0) continue;
+            if (sandbox && !palo->fInWorld && sly3::NModVehicleDriverDrawOverride(palo) < 0 &&
+                !sly3::debugprops::drawsCrew(palo)) continue;
             try
             {
                 PostLoadTrail(palo);  // runtime clones own their output mesh before scene construction
@@ -567,6 +610,7 @@ int CBuildSceneFromSw(SW* psw, SCENE& scene, std::vector<ALO*>* papalo, const st
             if (!palo->pglobset || palo->pglobset->aglob.empty()) continue;
             if (psetHave && psetHave->count(palo)) continue;
             SCENEGLOBSET sgs;
+            sgs.fCoin = palo->Cid() == S3CID(0x5B);
             sgs.fGuardMrd = palo->Cid() == S3CID(0x38);   // Sly 3 STEPGUARD, ordinary guards only
             // A glob set shared by clones is shared by their placements too, unless the lighting bakes into its
             // vertices per placement (lit or unbaked groups): then each placement gets its own copy.

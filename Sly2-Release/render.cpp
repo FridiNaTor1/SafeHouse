@@ -5191,7 +5191,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         CollectHackSwarmDraws(scene, s_aextra);
         if (static const bool s_fList = std::getenv("SLY2N_EXTRALIST") != nullptr; s_fList)
             for (const EXTRADRAW& x : s_aextra)
-                std::fprintf(stderr, "extradraw sgs %d glob %d at %.0f %.0f %.0f\n", x.psgs ? x.psgs->oid : -1, x.iglob, x.mat[3].x, x.mat[3].y, x.mat[3].z);
+                std::fprintf(stderr, "extradraw sgs %d glob %zu at %.0f %.0f %.0f\n", x.psgs ? x.psgs->oid : -1, x.iglob, x.mat[3].x, x.mat[3].y, x.mat[3].z);
     }
     for (const EXTRADRAW& x : s_aextra)
     {

@@ -557,7 +557,11 @@ bool FSlyCanDo(SLY* p, int n)
     static const bool s_fTest = std::getenv("SLY3_GADGETS") != nullptr;
     if (const int idWorn = IdOutfitWorn3(p->palo); !fDisguise && n != 3 && idWorn != -1 && (!s_fTest || (idWorn >= 0x759 && idWorn <= 0x75B)))
         return false;
-    if (fDisguise) return st < 0x18;
+    // Only the player's request needs ground support. A scripted change and
+    // the swap event halfway through the outfit's own jump still use Wear.
+    const bool onFoot = st == jts::Stand || st == jts::Walk || st == jts::Target ||
+                        st == jts::Sneak || st == jts::Run;
+    if (fDisguise) return onFoot && p->pxpFloor && !FOutfitChanging3(p->palo);
     if (sly3::FindGadgetDefinition(n)) return FCanGadget(p, n);
     // orig3 0x1AF308 case 0x24 (Treasure Map): 0x279C28 finds the world's class-0x99 treasure object (game/treasuremap3.cpp)
     if (n == sly3::ITEM2_SLY3 + 36 && (!PloTreasureMap3() || PloMapHolder3())) return false;
@@ -566,6 +570,9 @@ bool FSlyCanDo(SLY* p, int n)
         return st == jts::Boots || (p->pxpFloor && (st == jts::Stand || st == jts::Walk || st == jts::Target || st == jts::Sneak || st == jts::Run));
     if (n == sly3::ITEM2_SLY3 + 34 || n == sly3::ITEM2_SLY3 + 37) return st != jts::Damage;   // (0x22 / 0x25)
     // orig3 0x1AF308: Smoke Bomb / Knockout Dive are combos in Sly 3 (their definition there and none playing)
+    // A free combo window is also possible on a rope, spire or cane hook.
+    // The smoke release needs a planted stance. Knockout Dive stays aerial.
+    if (n == 23 && (!onFoot || !p->pxpFloor)) return false;
     if (n == 23 || n == 33) return st < 0x18 && sly3::FAbilityCombo3Ready(p, sly3::Item3FromItem2(n));
     if (n == 0x1D)
     {

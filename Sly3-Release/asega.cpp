@@ -24,7 +24,7 @@
 
 std::vector<ASEGA*> g_apasega;
 WORLD_TABLE(g_apasega);   // (PC: moved aside while a kept world loads, worldglobals.h)
-constinit void (*g_pfnAsegaEventOther)(ASEGA*, ASEGEV*) = nullptr;
+constinit void (*g_pfnAsegaEventOther)(ASEGA*, ASEGEV*, bool) = nullptr;
 constinit void (*g_pfnAsegaScript)(ASEGA* pasega, int symid, int n) = nullptr;
 constinit bool g_fAsegaEventsMuted = false;
 constinit void (*g_pfnLoMessage)(LO*, int, void*) = nullptr;
@@ -128,9 +128,9 @@ void Script(ASEGA* pasega, int k, int n = 0)
     if (g_pfnAsegaScript) g_pfnAsegaScript(pasega, k, n);
 }
 
-void DropEvent(ASEGA* pasega, ASEGEV* pev)
+void DropEvent(ASEGA* pasega, ASEGEV* pev, bool fBack)
 {
-    if (g_pfnAsegaEventOther) g_pfnAsegaEventOther(pasega, pev);
+    if (g_pfnAsegaEventOther) g_pfnAsegaEventOther(pasega, pev, fBack);
     else ++g_cAsegaEventDropped;
 }
 }  // namespace
@@ -469,7 +469,7 @@ bool FWrapAsegaTime(ASEGA* pasega, float* pt, float* psvt)
 }
 
 // orig: 0x00131290
-void FireAsegaEvent(ASEGA* pasega, ASEGEV* pev)
+void FireAsegaEvent(ASEGA* pasega, ASEGEV* pev, bool fTimed)
 {
     if (g_fAsegaEventsMuted) { pasega->t = pev->t; return; }   // (PC: a guest puppet's clip, asega.h)
     if (static const char* s_sz = std::getenv("SLY2N_ASEGEVOWNER"); s_sz && pasega->palo && pasega->palo->oid == std::atoi(s_sz))  // (debug)
@@ -478,13 +478,10 @@ void FireAsegaEvent(ASEGA* pasega, ASEGEV* pev)
     AddRefAsega(pasega);
     pasega->t = pev->t;
     ASEG* paseg = pasega->paseg;
-    ASEGD* pasegd = PasegdOf(paseg);
-    bool fBack = false;  // played backward over an event of the timed list
-    if (pasega->svt < 0.0f)
-    {
-        const auto& a = pasegd->aaev[1];
-        fBack = !a.empty() && pev >= &a.front() && pev <= &a.back();
-    }
+    // PAL 0x1382AC..0x1382EC inverts timed events only. Apply and retract
+    // always set up and release the clip's objects, even in reverse playback
+    // (e.g. Bentley's laptop in safe house animation 7277).
+    const bool fBack = fTimed && pasega->svt < 0.0f;
     const int k = pev->kind;
     static const bool s_fDebug = std::getenv("SLY2N_SNAPDEBUG") != nullptr;
     if (s_fDebug)
@@ -497,7 +494,7 @@ void FireAsegaEvent(ASEGA* pasega, ASEGEV* pev)
         // The world handler also handles timed projectile events (PAL 0x13855C).
         LO* plo = PloFindSwNearest(pasega->palo ? static_cast<LO*>(pasega->palo) : static_cast<LO*>(paseg), pev->an[0]);
         if (plo && plo->Cid() == S3CID(0x6D)) ApplyAseg(static_cast<ASEG*>(plo), nullptr, 0.0f, 1.0f, 0, nullptr);
-        else if (plo && (plo->Cid() == S3CID(0x72) || FCidDerivedFrom(plo->Cid(), S3CID(0x4F)))) DropEvent(pasega, pev);
+        else if (plo && (plo->Cid() == S3CID(0x72) || FCidDerivedFrom(plo->Cid(), S3CID(0x4F)))) DropEvent(pasega, pev, fBack);
         break;
     }
     case 5: SetAsegaTime(pasega, 0, pev->ag[0], pev->ag[1]); break;
@@ -517,7 +514,7 @@ void FireAsegaEvent(ASEGA* pasega, ASEGEV* pev)
         break;
     case 12: Script(pasega, 4, pev->an[0]); break;
     case 21: SnapAsegaXfs(pasega, pev->an[0] != 0); break;
-    default: DropEvent(pasega, pev); break;  // 0-3, 7, 8, 13-20, 22-24: other systems
+    default: DropEvent(pasega, pev, fBack); break;
     }
     ReleaseAsega(pasega);
 }
@@ -540,7 +537,7 @@ void FireAsegaEvents(ASEGA* pasega)
             if (tEv < t || (t == tEv && 0.0f < pasega->svt))
             {
                 pasega->iea = i + 1;
-                FireAsegaEvent(pasega, &aev[i]);
+                FireAsegaEvent(pasega, &aev[i], true);
                 continue;
             }
         }
@@ -559,7 +556,7 @@ void FireAsegaEvents(ASEGA* pasega)
             }
         }
         pasega->iea = i - 1;
-        FireAsegaEvent(pasega, &aev[i - 1]);
+        FireAsegaEvent(pasega, &aev[i - 1], true);
     }
     ReleaseAsega(pasega);
 }
@@ -595,7 +592,7 @@ void FireAsegaStartEvents(ASEGA* pasega)
         switch (pe->kind)
         {
         case 7: case 8: case 11: case 13: case 14: case 15: case 16: case 21: case 22: case 23: case 24:
-            FireAsegaEvent(pasega, pe);
+            FireAsegaEvent(pasega, pe, true);
             break;
         default:
             break;
@@ -779,7 +776,7 @@ void ApplyAseg(ASEG* paseg, ALO* palo, float t, float svt, int grfapl, ASEGA** p
     }
     SetAsegaEventSound(pasega, paseg->fSound);
     pasega->tEvent = t;
-    for (ASEGEV& ev : pasegd->aaev[0]) FireAsegaEvent(pasega, &ev);
+    for (ASEGEV& ev : pasegd->aaev[0]) FireAsegaEvent(pasega, &ev, false);
     pasega->t = pasega->tEvent;
     SnapAsegaXfs(pasega, fSnapSeek);
     // (orig3 0x136908: Sly 3 runs the start events only for a clip applied past its start in its direction (forward
@@ -952,7 +949,7 @@ void RetractAsega(ASEGA* pasega)
     for (int i = pasega->ieaEnd; i < static_cast<int>(aevEnd.size()); i = ++pasega->ieaEnd)
     {
         aevEnd[i].t = pasega->t;
-        FireAsegaEvent(pasega, &aevEnd[i]);
+        FireAsegaEvent(pasega, &aevEnd[i], false);
         if (FAsegaRetracted(pasega))
         {
             ReleaseAsega(pasega);

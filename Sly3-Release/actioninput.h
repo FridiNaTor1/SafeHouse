@@ -19,6 +19,7 @@ void ScriptedFrame(bool scripted);
 void CaptureGameplayInput();
 bool Active();
 bool Held(Action action);
+bool PlayerReconActive();
 int ZoomDirection();
 int WheelZoom(int binding, int notches, bool automaticZoom);
 bool TankTrackAxes(float& left, float& right);

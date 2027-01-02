@@ -2,6 +2,8 @@
 
 #include "skipcut.h"
 #include "binoc3.h"
+#include "overlay.h"
+#include "photo.h"
 #include "codepanel3.h"
 #include "game/dial3.h"
 #include "game/viewer3.h"
@@ -76,15 +78,15 @@ bool FScptWaitsNow()
     return (director && (director->nMode == 1 || director->nMode == 2)) || g_frameJoy - s_skip.frameWait <= 2;
 }
 
-// (Sly 3: its scripts run in game/scptrun3.cpp, which marks no scenes yet: a binocucom talk (the player's binocucom
-// panel open, binoc3.h) is the skippable scene, one id per opening)
+// Sly uses the same frame for calls and manual recon. Only a call owns
+// a skip gesture. Otherwise touch zoom would become a Circle press.
 uint64_t IdBinocTalk3()
 {
     static uint64_t s_id = 0;
     static bool s_fOpen = false;
     bool fOpen = false;
     for (LO* plo : g_psw->mpcidaplo[S3CID(0x35)])
-        if (NBinocPanelState3(plo) >= 0) fOpen = true;
+        if (FBinocTalkOpen3(plo)) { fOpen = true; break; }
     if (fOpen && !s_fOpen) s_id = NewSkipCutScene();
     s_fOpen = fOpen;
     return fOpen ? s_id : 0;
@@ -398,7 +400,9 @@ void DrawSkipCut()
 {
     if (s_skip.fFast)
     {
-        g_hud.Fade(glm::vec4(0, 0, 0, 128));   // (a fast-forward longer than game.cpp's 5 s frame: not shown)
+        // The game captures the scene here. The transition is composited afterwards.
+        if (!FAnimatedOverlayNeedsFrame() && !FPhotoCapturePending())
+            g_hud.Fade(glm::vec4(0, 0, 0, 128));
         return;
     }
     DrawHint(s_skip);

@@ -1061,6 +1061,18 @@ float HelmAxis(float axis)
     return std::copysign(std::clamp((std::abs(axis) - 0.13f) / 0.87f, 0.0f, 1.0f), axis);
 }
 
+// The original shoulders remain authoritative. At the helm the left stick
+// is free, unlike on deck where it moves the player between the cannons.
+constexpr float RudderInput(unsigned shoulders, float stick)
+{
+    if (shoulders & 3u) return float(int(shoulders & 1u) - int((shoulders >> 1) & 1u));
+    return -stick;
+}
+
+static_assert(RudderInput(0, -1) == 1 && RudderInput(0, 1) == -1);
+static_assert(RudderInput(1, 1) == 1 && RudderInput(2, -1) == -1);
+static_assert(RudderInput(3, 1) == 0 && RudderInput(0, 0) == 0);
+
 // orig3 0x216350: the pad's steering (mode 2: the ship's input; mode 4: its character's)
 void SteerByPad(SHIP3& s)
 {
@@ -1071,8 +1083,7 @@ void SteerByPad(SHIP3& s)
         float dir = 0.0f;
         if (ppad)
         {
-            const unsigned shoulders = ppad->grfbtn & 3u;
-            dir = shoulders ? float(int(shoulders & 1u) - int(shoulders >> 1)) : -HelmAxis(g_joy.xLeft);
+            dir = RudderInput(ppad->grfbtn, HelmAxis(g_joy.xLeft));
         }
         const float response = !dir || dir * s.rudder < 0.0f ? 9.0f : 5.5f;
         s.rudder += (dir - s.rudder) * (1.0f - std::exp(-response * g_clock.dt));
@@ -1102,10 +1113,12 @@ void SteerByPad(SHIP3& s)
         }
         if (fFound && !s.fSeaTrial && !FBattleOn()) StartBattleNear(s);
     }
-    float dir = 0.0f;
-    const unsigned grf = GrfShipSteer3(s.palo);
-    if (grf & 1) dir = 1.0f;
-    if (grf & 2) dir -= 1.0f;
+    // A close encounter above may have transferred the pad to the deck.
+    // PADCTL.x belongs to this seat and already respects pause and input locks.
+    ppad = PpadSteer(s);
+    const bool atHelm = ppad && s.mode == 2 && s.phase == 0 && !s.fAuto;
+    const float dir = RudderInput(GrfShipSteer3(s.palo), atHelm ? HelmAxis(ppad->x) : 0.f);
+    if (dir != 0.f) WakeAlo(s.palo);
     GOAL3* pg = Pgoal(s);
     if (!pg) return;
     SMP smp = pg->smp;

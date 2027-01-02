@@ -730,7 +730,7 @@ uint32_t ForwardLitNeon(GLOB& glob, const SUBGLOB& sub, uint32_t m, float wAdd, 
 // orig: P_G 123-188 (the four lights in the object's local space) and 522-636 (per vertex: cubic response per
 // light, capped; illumination = constant + responses; the A/B decomposition with a 2.0 cap).
 void ForwardGlobLighting(GLOB& glob, const glm::mat4& matWorld, const glm::vec3& posCenter, const LIGHTSET& lights,
-                         const std::vector<glm::mat4>* pamatBone, const LIGHTREC* palSel)
+                         const std::vector<glm::mat4>* pamatBone, const LIGHTREC* palSel, bool fCoin)
 {
     LIGHTREC al[4];
     if (palSel) std::copy(palSel, palSel + 4, al);
@@ -771,7 +771,10 @@ void ForwardGlobLighting(GLOB& glob, const glm::mat4& matWorld, const glm::vec3&
     // (add.w vf01, vf01, vf01) with the lights' colours (x 2: the forward groups' 2.0 range) before the A / B split;
     // without it the characters' midtone (colour B, the texture's own colour) came out ~30 % short: Sly's suit and
     // Dr. M's coat darker and greyer than PCSX2's in m_ext's vault scene. SLY3_LITW1=1: not doubled.)
-    static const float gWScale = std::getenv("SLY3_LITW1") ? 1.0f : 2.0f;
+    // Match Sly 2's single ambient contribution for the gold pickup. Keep
+    // its highlights, selected lights, material colour and alpha intact.
+    static const bool singleAmbient = std::getenv("SLY3_LITW1") != nullptr;
+    const float gWScale = (fCoin || singleAmbient) ? 1.0f : 2.0f;
     auto litScalar = [&](VTXGLOB& v, uint32_t m, float shadow1212) {
         // 0x16A000's render items: normal x 127, intensity = the colour's largest channel / 255 x 127,
         // colour = vertex x material / 512 (alpha (a * m + 255) / 510).
@@ -859,11 +862,12 @@ void ForwardGlobLighting(GLOB& glob, const glm::mat4& matWorld, const glm::vec3&
 // (an equal strength before), never a negative one. (orig3 0x1C5E98: the distance less the context's radius, at
 // least 0 (SPHERE::Score): every light reaching the radius counts with its full strength there)
 static void SelectStrongest(const LIGHTSET& lights, const glm::vec3& pos, float ag[4], const LIGHTREC* apl[4], const LIGHTSEL* apsel[4],
-                            float sRadius)
+                            float sRadius, bool shadowOnly = false)
 {
     constexpr int n = 4;
     for (const auto& [rec, sel] : lights.actx)
     {
+        if (shadowOnly && (!sel.fShadow || sel.gShadow == 0.0f)) continue;
         // (a strength that can only fall with the distance (gSlope <= 0) is at most gConst: below the fourth kept, the
         // test below fails without the distance's square root)
         if (sel.gSlope <= 0.0f && sel.gConst < ag[n - 1]) continue;
@@ -944,6 +948,19 @@ SHADOWCTX ShadowOfLightContext(const LIGHTSET& lights, const glm::vec3& pos, flo
     const LIGHTREC* apl[4] = {};
     const LIGHTSEL* apsel[4] = {};
     SelectStrongest(lights, pos, ag, apl, apsel, 0.0f);
+    // Four non-casting fill lights can crowd the actual caster out of the
+    // colour slots. Only retry a full, unusable set. Never invent a light.
+    if (apl[3] && lights.actx.size() > 4)
+    {
+        bool caster = false;
+        for (int i = 0; i < 4; ++i)
+            if (ag[i] > 0.0f && apsel[i]->fShadow && apsel[i]->gShadow != 0.0f) caster = true;
+        if (!caster)
+        {
+            for (int i = 0; i < 4; ++i) { ag[i] = 0.0f; apl[i] = nullptr; apsel[i] = nullptr; }
+            SelectStrongest(lights, pos, ag, apl, apsel, 0.0f, true);
+        }
+    }
     constexpr float gDirDist = 1000.0f;   // 0x2BFC90: how far a directional light is placed
     constexpr float gRangeK = 2.5f;       // 0x2BFC94
     float gSum = 0;

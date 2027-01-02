@@ -5,6 +5,8 @@
 // build/hand_wip/func_0013B860.cpp).
 
 #include "projectile.h"
+#include "pcrc.h"
+#include "debug_ordnance.h"
 #include "regionids.h"
 #include "game/scptgame3.h"
 #include "game/sly3.h"
@@ -291,7 +293,11 @@ void EndProjectile(ALO* palo)
     }
     RecordHit(palo, PosAloCenter(palo), AXIS_Z);
     PROJ& p = Proj(palo);
-    if (!UField(palo, 0x164, 0))
+    // Offset the line-of-sight test from the contact plane, towards the
+    // incoming bomb. Never send the donor rock's second set of contacts.
+    if (FPcRcBomb(palo))
+        debug_encounters::blast(palo, p.posHit - Normal(p.vHit, -AXIS_Z) * 8.f, 260.f);
+    else if (!UField(palo, 0x164, 0))
     {
         const auto victims = AploVictims(palo, p.posHit);
         if (std::getenv("SLY2N_HITDEBUG"))
@@ -425,6 +431,7 @@ void UpdateProjectile(LO* plo)
 {
     if (PFNUPDATE pfn = PfnUpdateOrig(0x1F36E0)) pfn(plo);
     ALO* palo = static_cast<ALO*>(plo);
+    if (FPcRcHook(palo)) return; // the menu winch drives its own constrained hook
     if (std::getenv("SLY2N_PROJDEBUG"))
     {
         const glm::vec3 pos = PosAloCenter(palo), v = VelAloPos(palo);

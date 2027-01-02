@@ -108,6 +108,18 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
 
 </details>
 
+### Carmelita Khaki 1.3.1
+
+This optional Sly 3 mod includes Carmelita and her compact navy and gold shock pistol. Watch her brows, eyes and mouth react as she speaks. These screenshots show the same frame in Venice with the same camera.
+
+| Original | Carmelita Khaki 1.3.1 |
+| :---: | :---: |
+| [![Original Carmelita in Venice](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.1/Carmelita-1.3.1-Venice-before.png)](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.1/Carmelita-1.3.1-Venice-before.png) | [![Carmelita Khaki reacting to the same line in Venice](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.1/Carmelita-1.3.1-Venice-after.png)](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.1/Carmelita-1.3.1-Venice-after.png) |
+
+**[PAL (Europe) · .sly3mod](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.1/Carmelita-Khaki-PAL.sly3mod)** · **[USA · .sly3mod](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-carmelita-1.3.1/Carmelita-Khaki-USA.sly3mod)** · [Video, release notes and checksums](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-carmelita-1.3.1)
+
+For facial expressions, braid and tail motion, use [SafeHouse with the updated renderer](https://github.com/Mr-Shakos/SafeHouse/actions/runs/53298595958) (commit `a38e8337` or later). Choose one mod file for your disc region. Remove older versions from the same library, even if disabled. In SafeHouse, open **Sly 3 → Mods → Import mod**, select the file and enable it.
+
 ## PC features
 
 <p align="center">

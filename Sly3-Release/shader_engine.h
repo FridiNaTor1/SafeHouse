@@ -135,6 +135,7 @@ struct Effect {
     int paths{};
     bool useCanal{};
     bool skyControls{};
+    bool surfaceLightning{};
     StudioGraph::Target waterTexture;
     float strength=1,roughness=.4f,metallic=.1f,light=1.25f;
     std::optional<Sources> attempted, running;
@@ -186,6 +187,9 @@ struct Effect {
         };
         readsLights=usesLights(files.common) || usesLights(files.fragment);
         surfaceMapActive=next && requestsSurfaceMap(files);
+        surfaceLightning=surfaceMapActive &&
+            files.fragment.find("// SafeHouse: surface-lightning 1")!=std::string::npos &&
+            files.fragment.find("sfSceneWeather(")!=std::string::npos;
         skyControls=surfaceMapActive && files.fragment.find("// SafeHouse: sky-controls 1")!=std::string::npos;
         useCanal=next && !surfaceMapActive && (requestsCanal(files) || (studio && (studio->plan.has("water") || studio->waterModule)));
         warned=false;
@@ -655,6 +659,7 @@ struct Effect {
         }
         glViewport(0,0,w,h);
         glDrawArrays(GL_TRIANGLES,0,3);
+        weather::storm.submitted(conditions,surfaceLightning);
     }
 };
 }

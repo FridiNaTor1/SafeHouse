@@ -1592,7 +1592,9 @@ void CollectRipDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra)
             const float u = (t - r.tBirth) / r.life;
             const float alpha = std::clamp(r.alpha[0] + u * (r.alpha[1] + u * r.alpha[2]), 0.0f, 1.0f);   // (0x2BBB60)
             const float size = r.size[0] + u * (r.size[1] + u * r.size[2]);
-            if (alpha < 0.0001f && size < 0.0001f) continue;
+            // A velocity-facing splash (PE 594=2) can shrink through zero before its
+            // fade ends. Drawing the negative tail inverts and expands it again.
+            if (alpha <= 0.0f || size == 0.0f || (r.kind == 3 && size < 0.0f)) continue;
             glm::mat3 ori = r.ori;
             glm::vec3 pos = r.pos;
             if (r.kind == 4)
@@ -2311,7 +2313,14 @@ std::pair<GLuint, int> TexArrayOf(const SHD* pshd)
             int dxFrame = dxSrc, dyFrame = dySrc;
             if (fMod && !amod[i].empty()) { p = &amod[i]; dxFrame = asizeMod[i].first; dyFrame = asizeMod[i].second; }
             else if (!argba[i].empty()) p = &argba[i];
-            if (!p) continue;
+            if (!p)
+            {
+                // Storage without an upload is undefined. A missing animation
+                // frame must never contribute opaque texels or depth.
+                const std::vector<uint8_t> clear(size_t(dx) * dy * 4, 0);
+                upload(i, clear.data());
+                continue;
+            }
             if (dxFrame == dx && dyFrame == dy)
             {
                 upload(i, p->data());
@@ -2403,6 +2412,8 @@ void ExpandParticles(const PSYS* pp, const glm::mat4& matModel, const glm::mat4&
                 for (int l = 0; l < 4; ++l)
                     rgba[l] = float(uint8_t(float(pp->argba[first][size_t(l)]) * (1 - color) + float(pp->argba[first - 1][size_t(l)]) * color));
             rgba.a = float(uint8_t(rgba.a * alpha));
+            // Option 588 can still write depth with its independent alpha curve.
+            if (rgba.a == 0.0f && !pp->fPeDepthPrepass) continue;
             const glm::vec3 world = glm::vec3(matModel * glm::vec4(glm::vec3(pc), 1.0f));
             glm::vec4 clip[4];
             if (pp->kDraw == 1)
@@ -2465,12 +2476,15 @@ void ExpandParticles(const PSYS* pp, const glm::mat4& matModel, const glm::mat4&
             static const glm::vec2 s_auv[4] = {{0, 1}, {1, 1}, {0, 0}, {1, 0}};
             static const int s_ai[6] = {0, 1, 2, 2, 1, 3};
 #if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            // Reject only quads wholly beyond one clip plane. A close-up
+            // spiral can cover the screen even with all four corners outside.
+            if (!slyforge::packs::weather::inViewport(clip)) continue;
             if (kind != WeatherKind::dry) {
                 // Both the depth pass and colour pass use identical corners.
                 // Taper streaks along their original velocity, leave alpha,
                 // cutout tests, respawn timing and non-weather particles alone.
                 const bool rain = kind==WeatherKind::rain;
-                if (!fAlphaOne && rgba.a>0.f && slyforge::packs::weather::inViewport(clip)) {
+                if (!fAlphaOne && rgba.a>0.f) {
                     if (rain) ++weather.drops;
                     else ++weather.flakes;
                 }
@@ -3261,6 +3275,11 @@ void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, 
 #endif
     auto submit = [&](const SHD* shader, bool additive, bool fPrepass, size_t cPrepass) {
         const size_t cMain = av.size() - cPrepass;
+        // particle.frag modulates GS alpha by at most 255/128. No vertex
+        // above 64 means every fragment would discard in the Z-writing pass.
+        // Keep the option 588 depth pass independent of this colour test.
+        const bool canWriteZ = std::any_of(av.begin(), av.begin() + cMain,
+                                         [](const PVTX& v) { return v.rgba.a > 64.0f; });
         const auto [tex, ctex] = TexArrayOf(shader);
 #if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
         if (replay && !replay->failed && trackFlying && additive && cMain)
@@ -3304,7 +3323,7 @@ void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, 
             if (locAfail >= 0) ac[cc++] = {locAfail, 3u};
             if (fPrepass) pk->drawArrays(s_pkl.aid[5], s_vao, uint32_t(cMain), uint32_t(cPrepass), ac, cc);
             if (locAfail >= 0) ac[iafail].bits = 1;
-            pk->drawArrays(s_pkl.aid[g + (a | 2)], s_vao, 0, uint32_t(cMain), ac, cc);
+            if (canWriteZ) pk->drawArrays(s_pkl.aid[g + (a | 2)], s_vao, 0, uint32_t(cMain), ac, cc);
             if (locAfail >= 0) ac[iafail].bits = 2;
             pk->drawArrays(s_pkl.aid[g + a], s_vao, 0, uint32_t(cMain), ac, cc);
             return;
@@ -3320,9 +3339,12 @@ void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, 
             glDepthFunc(GL_GEQUAL);
         }
         // ATE GEQUAL 0x80 with AFAIL FB_ONLY: the opaque part writes Z, the rest only colour
-        glUniform1i(locAfail, 1);
-        glDepthMask(GL_TRUE);
-        glDrawArrays(GL_TRIANGLES, 0, GLsizei(cMain));
+        if (canWriteZ)
+        {
+            glUniform1i(locAfail, 1);
+            glDepthMask(GL_TRUE);
+            glDrawArrays(GL_TRIANGLES, 0, GLsizei(cMain));
+        }
         glUniform1i(locAfail, 2);
         glDepthMask(GL_FALSE);
         glDrawArrays(GL_TRIANGLES, 0, GLsizei(cMain));

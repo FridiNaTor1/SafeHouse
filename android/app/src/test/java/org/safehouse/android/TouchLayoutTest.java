@@ -160,6 +160,40 @@ public class TouchLayoutTest {
         assertFalse(buttons[TouchLayout.B]);
     }
 
+    @Test public void reconTriggersDoNotPressTheShutterOrCloseButton() {
+        for (int width : new int[] {1920, 2340, 2400}) {
+            for (float scale : new float[] {TouchLayout.MIN_SCALE, 1f, TouchLayout.MAX_SCALE}) {
+                TouchLayout l = new TouchLayout();
+                l.setScale(scale);
+                l.layout(width, 1080, 0, 0, 0, 0);
+                l.down(1, l.x[TouchLayout.R3], l.y[TouchLayout.R3]);
+                l.setContext(TouchLayout.CONTEXT_RECON);
+                assertEquals(TouchLayout.CONTEXT_RECON, l.context());
+                l.up(1);
+                for (int key : new int[] {TouchLayout.R2, TouchLayout.L2}) {
+                    assertEquals(key, l.down(2, l.x[key], l.y[key]));
+                    l.compute(axes, buttons);
+                    assertEquals(key == TouchLayout.L2 ? 1f : -1f, axes[4], EPSILON);
+                    assertEquals(key == TouchLayout.R2 ? 1f : -1f, axes[5], EPSILON);
+                    for (boolean pressed : buttons) assertFalse(pressed);
+                    l.up(2);
+                }
+                l.down(3, l.x[TouchLayout.R2], l.y[TouchLayout.R2]);
+                l.down(4, l.x[TouchLayout.R3], l.y[TouchLayout.R3]);
+                l.compute(axes, buttons);
+                assertTrue(buttons[TouchLayout.R3_BUTTON]);
+                l.up(4);
+                l.setContext(TouchLayout.CONTEXT_GAMEPLAY);
+                l.compute(axes, buttons);
+                assertEquals(1f, axes[5], EPSILON); // native capture lasts until the actual release
+                assertFalse(buttons[TouchLayout.R3_BUTTON]);
+                l.up(3);
+                l.compute(axes, buttons);
+                assertEquals(-1f, axes[5], EPSILON);
+            }
+        }
+    }
+
     @Test public void shouldersTriggersAndSystemKeys() {
         TouchLayout l = phone();
         tap(l, l.x[TouchLayout.L1], l.y[TouchLayout.L1]); assertTrue(buttons[TouchLayout.LB]); l.cancelAll();

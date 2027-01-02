@@ -54,6 +54,7 @@ namespace CaneWiiU { bool Foreground(); extern volatile bool g_fMovieRests; void
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <string_view>
 #include <thread>
 
 namespace
@@ -270,14 +271,16 @@ private:
     void ParseHeader()
     {
         if (m_ab.size() < 0x28) return;
-        const auto it = std::search(m_ab.begin(), m_ab.end(), "SShd", "SShd" + 4);
+        static constexpr std::string_view headerTag = "SShd";
+        static constexpr std::string_view bodyTag = "SSbd";
+        const auto it = std::search(m_ab.begin(), m_ab.end(), headerTag.begin(), headerTag.end());
         if (it == m_ab.end() || static_cast<std::size_t>(m_ab.end() - it) < 0x28) return;
         const uint8_t* h = &*it;
         m_format = Le32(h + 8);
         m_rate = Le32(h + 12);
         m_cch = Le32(h + 16);
         m_interleave = Le32(h + 20);
-        const auto itBody = std::search(it + 8, m_ab.end(), "SSbd", "SSbd" + 4);
+        const auto itBody = std::search(it + 8, m_ab.end(), bodyTag.begin(), bodyTag.end());
         if (itBody == m_ab.end() || static_cast<std::size_t>(m_ab.end() - itBody) < 8) return;
         if (m_cch < 1 || m_cch > 2 || m_rate == 0) return;
         if (m_interleave == 0) m_interleave = 0x800;

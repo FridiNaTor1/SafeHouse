@@ -51,7 +51,7 @@ static void checkShaderEngine(const fs::path& base) {
                                                         source.bytes.size()), "exact bundled profile");
             ++count;
         }
-        check(count == 5 && shaderSamplesOffered(root / ".samples"), "adaptive and weather assets");
+        check(count == 7 && shaderSamplesOffered(root / ".samples"), "Venice and Laguna profiles");
         const auto edited = originals / "venice-adaptive" / "post.frag";
         file(edited, "user edits");
         fs::remove_all(originals / "venice-weather");

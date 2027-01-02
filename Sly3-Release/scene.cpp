@@ -561,7 +561,7 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
             // its face dark). Skinned groups keep the context's. SLY3_FWDPOSCTX=1: the context's for every group)
             static const bool s_fPosCtxAll = std::getenv("SLY3_FWDPOSCTX") != nullptr;
             const glm::vec3 posDir = !s_fPosCtxAll && !pamatBone ? glm::vec3(m[3]) : posCtx;
-            ForwardGlobLighting(glob, m, posDir, lights, pamatBone, al.data());   // (the lights chosen above at posCtx)
+            ForwardGlobLighting(glob, m, posDir, lights, pamatBone, al.data(), sgs.fCoin);   // (the lights chosen above at posCtx)
             if (static const bool s_f = std::getenv("SLY2N_FWDDBG") != nullptr; s_f)   // debugging: the forward-lit groups lit
                 std::printf("fwd oid %d glob %zu ctx %.0f %.0f %.0f r %.0f A0 %08X B0 %08X\n", sgs.oid, i, posCtx.x, posCtx.y, posCtx.z, glob.sRadius,
                             glob.avtx[0].rgbaA, glob.avtx[0].rgbaB);
@@ -618,7 +618,7 @@ void ApplyLighting(SCENE& scene, const LIGHTSET& lights)
                 const glm::vec3 posCtx = sgs.fPosLight ? sgs.posLight : pos;
                 LIGHTREC al[4];
                 SelectLights(lights, posCtx, al);
-                ForwardGlobLighting(glob, m, std::getenv("SLY3_FWDPOSCTX") ? posCtx : glm::vec3(m[3]), lights, nullptr, al);
+                ForwardGlobLighting(glob, m, std::getenv("SLY3_FWDPOSCTX") ? posCtx : glm::vec3(m[3]), lights, nullptr, al, sgs.fCoin);
             }
             else BakeGlobLighting(glob, m, pos, sRadiusLocal, lights);
             static const int s_oidDbg = std::getenv("SLY2N_LIGHTOID") ? std::atoi(std::getenv("SLY2N_LIGHTOID")) : -2;   // debugging

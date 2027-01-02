@@ -6,6 +6,8 @@ from pathlib import Path
 ENGINE = "038ecac08bbce0e446192404cd4c77b54d74703685c7f8a6bc5f12084a33b53e"
 PROFILES = {
     "venice-adaptive": {"post.frag": "744ae65c770d7b298b8421dc957b0925cef5ce047108c0898c77414ddb77d7e6"},
+    "laguna-dorata": {"post.frag": "2b19087a53bab23b16acc2a162faa37fe61040604391904c8706f95c4fb53c0c"},
+    "laguna-storm": {"post.frag": "4fc3668cdcf2bb422cd96c6a1e7ba1c5fc8e2e0185f6da9513a701b39b3ea255"},
     "venice-weather": {
         "screen.vert": "5628e43d5a28e47d510c627c390ebd242823201c9308cdc8c7542a2c09e21ddf",
         "common.glsl": "0f1d4c9f9626fae56b1841e1e79797a88d1c883a74558521eaeeb9b8244a0d4b",

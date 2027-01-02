@@ -38,6 +38,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 
 namespace st = cane::settings;
 
+bool FEpisodeMenuActive();   // frontend.cpp
 extern int g_frameJoy;   // (joy.cpp: the step's frame)
 
 namespace
@@ -220,7 +221,6 @@ bool FPcMenuMode()
 {
     // (the menus' own pad: the pause / options / card pages, the title, the episode menu; a world's load or a
     // talk also takes the players' pad (lock bits 4 / 8): no camera there either)
-    bool FEpisodeMenuActive();   // frontend.cpp
     return FMouseMenuUp() || (g_grfjoyt & 2) == 0;
 }
 
@@ -234,7 +234,6 @@ uint16_t BtnMouseBack()
 
 bool FMouseMenuUp()
 {
-    bool FEpisodeMenuActive();   // frontend.cpp
     if (g_fMoviePlaying) return false;   // (a movie over the episode menu, the title: no cursor)
     return FMenuShown() || FTitleShown() || FEpisodeMenuActive() || FDebugMenuOpen() || FGadgetMenuShown() || FJobHelpShown();
 }

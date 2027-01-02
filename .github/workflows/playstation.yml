@@ -1,0 +1,180 @@
+name: PlayStation port checks
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target platform (diagnostics only)
+        type: choice
+        options: [ps4, ps3, both]
+        default: ps4
+        required: true
+      videoout:
+        description: Link the PS4 display and USB test (ELF only)
+        type: boolean
+        default: true
+      cached_only:
+        description: Require cached PS4 driver for this link test
+        type: boolean
+        default: false
+      package_input:
+        description: Export the PS4 package input and manifest
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: ${{ matrix.console }} / native port checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        console: ${{ fromJSON(inputs.target == 'both' && '["ps3","ps4"]' || format('["{0}"]', inputs.target)) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Sly2-Release
+            Sly3-Release
+            Libraries/lz4
+            Libraries/include/vulkan
+            Libraries/include/vk_video
+            Libraries/include/glad
+            Libraries/include/KHR
+            platform/switch/sly1/deko
+            Libraries/include/stb
+            launcher/assets
+            licenses/vulkan-headers
+            platform/ps4
+            platform/vulkan
+            scripts/playstation
+            cmake
+      - name: Test USB discovery on synthetic disc images
+        if: matrix.console == 'ps4'
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Iplatform scripts/playstation/usb_test.cpp -o "$RUNNER_TEMP/usb-test"
+          "$RUNNER_TEMP/usb-test"
+      - name: Fetch PS4 Kit VideoOut sources
+        if: matrix.console == 'ps4'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: iHaiDeeZ/ps4-kit
+          ref: a59130492a134443ba7ce747e56968127fe11142
+          path: build/ps4-kit
+          persist-credentials: false
+          sparse-checkout: |
+            gpu
+            toolchain
+      - name: Install shader tools
+        if: matrix.console == 'ps4'
+        env:
+          DRIVER: ${{ inputs.videoout }}
+        run: |
+          tools=(glslang-tools xxd)
+          if [[ $DRIVER == true ]]; then
+            tools+=(llvm-18 lld-18 python3-venv flex bison ninja-build)
+          fi
+          sudo apt-get update && sudo apt-get install -y "${tools[@]}"
+          xxd -i -n probe_font launcher/assets/AtkinsonHyperlegible-Bold.ttf > scripts/playstation/probe_font.h
+      - name: Cache generated game shaders
+        if: matrix.console == 'ps4'
+        id: shaders
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/ps4-shaders/vk_shaders.cpp
+          key: ps4-shaders-noble-${{ hashFiles('cmake/*shaders.py', 'Sly2-Release/*.vert', 'Sly2-Release/*.frag', 'Sly3-Release/*.vert', 'Sly3-Release/*.geom', 'Sly3-Release/*.frag', 'Sly3-Release/mod_atmosphere.h', 'Sly3-Release/mod_surface_water.h', 'platform/vulkan/shaders/**') }}
+      - name: Fetch public toolchain and compile SafeHouse sources
+        env:
+          CONSOLE: ${{ matrix.console }}
+        run: bash scripts/playstation/check-port.sh "$CONSOLE"
+      - name: Save generated game shaders
+        if: matrix.console == 'ps4' && steps.shaders.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/ps4-shaders/vk_shaders.cpp
+          key: ${{ steps.shaders.outputs.cache-primary-key }}
+      - name: Restore pinned PS4 graphics libraries
+        if: matrix.console == 'ps4' && inputs.videoout
+        id: radv
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/ps4-driver/lib
+          key: ps4-radv-18-${{ hashFiles('scripts/playstation/build-radv.sh', 'build/ps4-kit/gpu/build-mesa.sh', 'build/ps4-kit/gpu/mesa-patches/*.patch', 'build/ps4-kit/toolchain/**', 'scripts/playstation/check-port.sh') }}
+      - name: Check for cached driver
+        if: matrix.console == 'ps4' && inputs.videoout && inputs.cached_only && steps.radv.outputs.cache-hit != 'true'
+        run: |
+          echo "::error::Requested PS4 driver is not cached."
+          exit 1
+      - name: Build PS4 Mesa driver
+        if: matrix.console == 'ps4' && inputs.videoout && steps.radv.outputs.cache-hit != 'true'
+        run: bash scripts/playstation/build-radv.sh
+      - name: Cache built driver
+        if: matrix.console == 'ps4' && inputs.videoout && steps.radv.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/ps4-driver/lib
+          key: ${{ steps.radv.outputs.cache-primary-key }}
+      - name: Link display test with Mesa and OpenOrbis (no package)
+        if: matrix.console == 'ps4' && inputs.videoout
+        run: bash scripts/playstation/link-probe.sh
+      - name: Collect diagnostic and notices
+        if: matrix.console == 'ps4' && inputs.videoout
+        run: |
+          out=build/usb-diagnostic
+          mkdir -p "$out/notices"
+          cp build/port-check/probe.elf "$out/SafeHouse-USB-Test.elf"
+          cp scripts/playstation/README.md "$out/"
+          cp launcher/assets/OFL.txt licenses/{fidelityfx-fsr,glad}.txt licenses/vulkan-headers/Apache-2.0.txt "$out/notices/"
+          cp build/ps4-kit/LICENSE "$out/notices/ps4-kit.txt"
+          cp "$OPENORBIS/LICENSE" "$out/notices/OpenOrbis.txt"
+          cp Libraries/include/stb/stb_truetype.h "$out/notices/"
+          cp scripts/playstation/notices/*.txt "$out/notices/"
+          cp build/port-check/report.txt "$out/"
+          cd "$out"
+          echo "$GITHUB_SHA" > source-commit.txt
+          sha256sum SafeHouse-USB-Test.elf > SHA256SUMS.txt
+      - name: Save standalone PS4 diagnostic
+        if: matrix.console == 'ps4' && inputs.videoout
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SafeHouse-PS4-USB-Test
+          path: build/usb-diagnostic/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Configure the PS4 CMake target
+        if: matrix.console == 'ps4' && inputs.videoout && inputs.package_input
+        run: >-
+          cmake -S . -B build/ps4-cmake -G Ninja
+          -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/cmake/openorbis-ps4-toolchain.cmake"
+          -DCANE_PS4=ON -DOO_PS4_TOOLCHAIN="$OPENORBIS"
+          -DSAFEHOUSE_PS4_DRIVER_ROOT="$PSB"
+          -DSAFEHOUSE_PS4_KIT_ROOT="$GITHUB_WORKSPACE/build/ps4-kit"
+          -DSAFEHOUSE_PS4_BUILD_ROOT="$GITHUB_WORKSPACE/build"
+          -DSAFEHOUSE_PS4_BUILD_PKG=ON
+          -DCANE_GIT_HASH="$GITHUB_SHA"
+      - name: Build the PS4 CMake package-input target
+        if: matrix.console == 'ps4' && inputs.videoout && inputs.package_input
+        run: cmake --build build/ps4-cmake --target SafeHouse-PS4-PackageInput
+      - name: Prepare PS4 package input
+        if: matrix.console == 'ps4' && inputs.videoout && inputs.package_input
+        run: test -s build/ps4-package-input/SafeHouse-PS4-USB-Test.elf
+      - name: Save PS4 package input
+        if: matrix.console == 'ps4' && inputs.videoout && inputs.package_input
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SafeHouse-PS4-package-input
+          path: build/ps4-package-input/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Save compiler and architecture report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SafeHouse-${{ matrix.console }}-port-check
+          path: build/port-check/report.txt
+          if-no-files-found: error
+          retention-days: 7

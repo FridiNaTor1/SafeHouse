@@ -49,6 +49,9 @@
 #include <memory>
 #include <unordered_map>
 
+int CClueCollectedCur();   // vault.cpp
+int CClueNeededCur();
+
 namespace
 {
 // orig: the SCREENOBJ fields +0x58..+0xCC
@@ -969,8 +972,6 @@ std::string StrScreenScript(int id)
     // by 0x1C7C30) / +0x4768 all (0x1C7D00, 30))
     if (id == 0x2D0)
     {
-        int CClueCollectedCur();   // vault.cpp
-        int CClueNeededCur();
         std::snprintf(ach, sizeof(ach), "%d/%d", CClueCollectedCur(), CClueNeededCur());
         return ach;
     }

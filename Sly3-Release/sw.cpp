@@ -13,6 +13,7 @@
 #include "runtime/crew.h"
 #include "debug_cast.h"
 #include "debug_ride.h"
+#include "debug_encounters.h"
 #include "game/task3.h"
 #include "game/items3.h"
 #include "worldparts.h"
@@ -475,7 +476,7 @@ void LoadOptionSetsFromBrx3(SW* psw, CBinaryInputStream* pbis)
         {
             if (we.cinst != 0) continue;
             const auto group = we.StrName();
-            if (sly3::debugprops::needsGroup(psw->filter, group)) we.cinst = 1;
+            if (sly3::debugprops::needsGroup(psw->filter, group) || debug_encounters::needsGroup(psw->filter,group)) we.cinst = 1;
             for (const auto& role : debugcast::detail::roles)
                 if (we.x10 == role.oid && group == role.group) we.cinst = 1;
         }

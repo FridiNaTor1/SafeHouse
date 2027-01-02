@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import math
+import re
 import os
 from pathlib import Path
 import shutil
@@ -27,6 +29,37 @@ EXPECTED = (
     "po current: 25",
     "task3: state 2396 -> 2 ",
 )
+
+
+def check_reach(lines):
+    # The target changes as Bentley moves between dials. Only compare
+    # consecutive samples with the same heading, allowing for log rounding.
+    previous = None
+    samples = reversals = 0
+    active = False
+    for line in lines:
+        if line.startswith("panel3: 15342 mode 0 -> 2 "):
+            active = True
+        if not active:
+            continue
+        if line.startswith("panel3: 15342 mode 2 -> 0 "):
+            break
+        match = re.match(r"reach: yaw ([-\d.]+) heading ([-\d.]+) ", line)
+        if not match:
+            continue
+        yaw, target = map(float, match.groups())
+        error = math.remainder(target - yaw, math.tau)
+        if previous is not None:
+            last, delta = previous
+            steady = abs(math.remainder(target - last, math.tau)) < 0.0005
+            flips = error * delta < 0 and min(abs(error), abs(delta)) > 0.001
+            reversals = reversals + 1 if steady and flips else 0
+            if reversals >= 4:
+                raise ValueError("Repeated yaw reversals while reaching for a stationary dial")
+        previous = target, error
+        samples += 1
+    if samples < 20:
+        raise ValueError("Missing dial reach samples")
 
 
 def check_picture(path, scale, under_lens):
@@ -77,7 +110,7 @@ def run(args, scale, region):
                    SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2_LANGUAGE="english" if usa else "dutch",
                    SLY2N_SHOTEVERY=directory, SLY2N_SHOTAT="510,590", SLY2N_FASTDIALOG="1",
                    SLY2N_TRANSLOG="1", SLY3_TASKPRINT="1", SLY3_JOBENDPRINT="1",
-                   SLY2N_POPRINT="1", SLY3_PANELPRINT="1", SLY3_VIEWERPRINT="1")
+                   SLY2N_POPRINT="1", SLY3_PANELPRINT="1", SLY3_VIEWERPRINT="1", SLY2N_JTPRINT="1")
         # Windows can constrain even a hidden window to the monitor. Set the actual
         # render target explicitly and check the PNG dimensions, including at 4K.
         command = [args.exe.resolve(strict=True), "--data-dir", args.data.resolve(strict=True),
@@ -99,6 +132,7 @@ def run(args, scale, region):
         if not any(line.startswith(f"viewer3: {viewer}: ") and line.endswith(f" screen {screen}") for line in lines):
             raise ValueError(f"Missing {region} viewer {viewer} binding to screen {screen}")
         replay.verify(lines, expected, usa=usa)
+        check_reach(lines)
         for frame, detail in ((590, "clue"), (510, "windows")):
             picture, = root.glob(f"frame_{frame:06}_*.png")
             if args.evidence:

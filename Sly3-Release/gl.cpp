@@ -1275,7 +1275,7 @@ static bool FDrawBrightness(GLuint tex, int x, int y, int dx, int dy)
     return true;
 }
 
-void GL::Present()
+void GL::Present([[maybe_unused]] bool applyShader)
 {
     if (vr::FPresent()) return;   // (vr.h: the picture to the headset, the window mirrors it)
     // (draw packets, platform/draw_packet.h: the Vulkan renderer; the GL-style state afterwards as the GL calls below leave
@@ -1300,7 +1300,7 @@ void GL::Present()
         const DISPLAY& d = g_display;
         const int32_t dst[4] = {d.presentX, d.presentY, d.presentWidth, d.presentHeight};
 #ifdef SLY_RUNTIME_BEHAVIOR
-        if (!slyforge::dev::shaderRender::draw(fbc, dst[0], dst[1], dst[2], dst[3]))
+        if (!applyShader || !slyforge::dev::shaderRender::draw(fbc, dst[0], dst[1], dst[2], dst[3]))
 #endif
         if (!FDrawBrightness(fbc, dst[0], dst[1], dst[2], dst[3]))
             pk->blit(fbo, 0, full, dst, fNativeUi ? 0 : 1, 0);
@@ -1345,7 +1345,7 @@ void GL::Present()
     glClear(GL_COLOR_BUFFER_BIT);
     // (upscaling: the native target is the picture's size, so this copies it one to one)
 #ifdef SLY_RUNTIME_BEHAVIOR
-    if (!slyforge::dev::shaderRender::draw(fbc, d.presentX, d.presentY, d.presentWidth, d.presentHeight))
+    if (!applyShader || !slyforge::dev::shaderRender::draw(fbc, d.presentX, d.presentY, d.presentWidth, d.presentHeight))
 #endif
     if (!FDrawBrightness(fbc, d.presentX, d.presentY, d.presentWidth, d.presentHeight))
         glBlitFramebuffer(0, 0, renderWidth, renderHeight, d.presentX, d.presentY, d.presentX + d.presentWidth,

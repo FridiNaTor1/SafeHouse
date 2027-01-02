@@ -8,6 +8,19 @@ from check_sly3_release import INSTALLER, STUDIO, own_releases, verify_checksums
 
 
 class LauncherDownloads(unittest.TestCase):
+    def test_carmelita_release_allows_only_the_mod_and_matching_previews(self):
+        root = "https://github.com/Mr-Shakos/SafeHouse/releases/"
+        tag = "slyforge-carmelita-1.3.0"
+        prefix = root + "download/" + tag + "/Carmelita-"
+        for url in (root + "tag/" + tag, prefix + "Khaki-PAL.sly3mod", prefix + "Khaki-USA.sly3mod",
+                    prefix + "1.3.0-Venice-before.png", prefix + "1.3.0-Venice-after.png"):
+            own_releases({"README.md": url})
+        for bad in (prefix + "1.2.0-Venice-after.png", prefix + "Khaki-USA.sly3mod.exe",
+                    root + "download/" + tag + "/" + INSTALLER,
+                    prefix.replace("Mr-Shakos", "other") + "Khaki-PAL.sly3mod"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                own_releases({"README.md": bad})
+
     def test_players_get_the_launcher_from_this_repository(self):
         ours = "https://github.com/FridiNaTor1/SafeHouse/releases/latest"
         tools = "https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1/"

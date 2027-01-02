@@ -659,6 +659,9 @@ bool FAloDrawn(const SW* psw, const ALO* palo)
     // update 0x169868 works only while both players (+0x130 / +0x134) are set. Natively it was drawn always (the turf
     // war's single-player Carmelita had both arrows on her): drawn only in a two-player game.
     if (palo->Cid() == 0x7D && !split3::FActive()) return false;
+    // The disguise splice toggles the same flag as the guard detector.
+    // Hide only the body. The separate prop and glow own their fades.
+    if (palo->Cid() == sly3::CID_GURU && palo->U32Field(0, 0x15F8, 0)) return false;
     // The map's print models have their own draw slot (PAL 0x279E90). A placed model alone is not a print.
     if (palo->Cid() == 0x7F && !FTreasurePrintDrawn3(psw, palo)) return false;
     // orig: 0x001425B0 (the actors' draw, also under Sly's 0x18A238): an actor using its binocucom (+0xF04 1, on)

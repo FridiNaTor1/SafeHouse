@@ -19,6 +19,7 @@ layout (triangle_strip, max_vertices = 4) out;
 noperspective in vec4 gsColor[];
 in vec2 gsUv[];
 noperspective in float gsFog[];
+in vec4 gsSpeech[];
 #ifdef BINDLESS
 flat in uvec2 gsTexh[];
 flat out uvec2 vTexh;
@@ -35,6 +36,7 @@ flat out uint vLayer;
 noperspective out vec4 vColor;
 out vec2 vUv;
 noperspective out float vFog;
+out vec4 vSpeech;
 #ifdef SLY_MATERIAL
 flat in vec4 gsSfLayout[];
 flat in vec4 gsSfColor[];
@@ -79,12 +81,14 @@ vec4 ColorOf(int i) { return i == 0 ? C0 : (i == 1 ? C1 : C2); }
 vec2 UvOf(int i) { return i == 0 ? U0 : (i == 1 ? U1 : U2); }
 float FogOf(int i) { return i == 0 ? F0 : (i == 1 ? F1 : F2); }
 
+vec4 SpeechOf(int i) { return i==0 ? gsSpeech[0] : (i==1 ? gsSpeech[1] : gsSpeech[2]); }
 void EmitAt(int i, int j, float t)
 {
     gl_Position = mix(PosOf(i), PosOf(j), t);
     vColor = mix(ColorOf(i), ColorOf(j), t);
     vUv = mix(UvOf(i), UvOf(j), t);
     vFog = mix(FogOf(i), FogOf(j), t);
+    vSpeech = mix(SpeechOf(i), SpeechOf(j), t);
 #ifdef SLY_MATERIAL
     vSfLayout = gsSfLayout[0];
     if (vSfLayout.w != 0.0)

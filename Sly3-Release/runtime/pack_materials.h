@@ -25,6 +25,7 @@ struct Surface : commands::materialApi::Surface {
     float heightScale{};
     float grain{}, phase{};
     bool layered{};
+    unsigned minDepth{}; // conservative lower bound in 1/255 units for paired relief
     unsigned edgeMask{}; // bits 0/1 clamp U/V, bit 2 selects bounded contact shadows
 };
 struct MaterialSet {
@@ -92,6 +93,15 @@ struct MaterialSet {
         Surface s;
         s.width=w/2;
         s.height=h/2;
+        // The upper-right quadrant supplies height in alpha, in PNG order.
+        // Clamped bilinear filtering cannot exceed the largest input value.
+        // Leave two UNORM steps for filtering and coordinate rounding.
+        unsigned peak=0;
+        for(int y=0;y<h/2 && peak<253;++y) {
+            const auto* row=pixels.get()+size_t(y)*w*4u;
+            for(int x=w/2;x<w;++x) peak=std::max(peak,unsigned(row[4*x+3]));
+        }
+        s.minDepth=peak<253 ? 253-peak : 0;
         s.atlas=commands::materialApi::upload(w,h,pixels.get());
         require(s.atlas!=0,"Atlas upload failed");
         resident+=bytes;

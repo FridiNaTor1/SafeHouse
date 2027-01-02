@@ -353,6 +353,7 @@ bool FBentleyCanDo(BENTLEY* p, int n)
     case BS3_Jump:
         // The shared jump controller still keys Bentley's default bomb by
         // its Sly 2 action (5). Keep the Sly 3 id (4) for the actual proxy.
+        if (n == 4 && p->airBombUsed) return false;
         if (!FJumpCanDo(&p->jump, n == 4 ? 5 : n)) return false;
         break;
     case BS3_Interact:
@@ -601,6 +602,38 @@ void DropBentleyHeldObject(BENTLEY* p, int state)
     if (p->state != BS3_Jump) SetJumpKind(&p->jump, 0xB, 0, 0);
 }
 
+void StopAirBombClip(BENTLEY* p)
+{
+    if (!p->airBombClip) return;
+    RetractAsegaPp(&p->airBombClip);
+    ShowAloGlobs(p->palo, 0x2B6, false);
+}
+
+// Preserve the jump controller, including an airborne Square combo. The bomb
+// arm uses its own one-shot handle so its summon event cannot create a second
+// proxy through OnBentleyMessage's ground hold branch.
+void DropAirBomb(BENTLEY* p)
+{
+    if (p->airBombUsed || p->ploCarried) return;
+    p->pabil16B4 = PabilFind(p, 4);
+    SummonBentleyHeldObject(p);
+    if (!p->ploCarried)
+    {
+        p->pabil16B4 = nullptr;
+        return;
+    }
+    p->airBombUsed = true;
+    DropBentleyHeldObject(p, 1);
+    ASEG* clip = PPart<ASEG>(p->palo, 0x14E8);   // falling with bomb arm
+    if (!clip) clip = p->rb14F0.apaseg[7];  // same fallback as SetBentleyHold's fall
+    if (!clip) clip = PPart<ASEG>(p->palo, 0x14E4);
+    if (clip)
+    {
+        ApplyAsegCur(clip, p->palo, 0.0f, 1.0f, 1, &p->airBombClip);
+        ShowAloGlobs(p->palo, 0x2B6, true);
+    }
+}
+
 // orig: 0x00136118 (state 6's transitions: the summon's end, the carried object's let go (the button released, or
 // it touched something), else held / falling)
 void UpdateBentleyHold(BENTLEY* p)
@@ -738,6 +771,12 @@ void UpdateBentleyPushBlendMode(BENTLEY* p)
 // orig: 0x00134850 (the state machine, run until the state stays)
 void UpdateBentleyTransitions(BENTLEY* p)
 {
+    if (p->state != BS3_Jump && p->pxpFloor) p->airBombUsed = false;
+    if (p->airBombClip && FAsegaRetracted(p->airBombClip)) StopAirBombClip(p);
+    // Consume a second tap before the jump controller lands. Otherwise the
+    // normal press buffer can silently start another bomb on the ground.
+    if (p->state == BS3_Jump && p->n1870 == 4 && p->airBombUsed)
+        ForgetBtn(p, BTN_TRIANGLE);
     int s = p->state;
     if (static const char* s_sz = std::getenv("SLY2N_BENTLEYSTATE"); s_sz && g_iframeHarness >= std::atoi(s_sz))
         if (PADCTL* pc = PpadctlOf(p))
@@ -772,14 +811,12 @@ void UpdateBentleyTransitions(BENTLEY* p)
             if (FBtnWithin(p, BTN_TRIANGLE, F32(0x3E19999A)) && FBentleyCanDo(p, p->n1870))
             {
                 ForgetBtn(p, BTN_TRIANGLE);
-                p->pabil16B4 = PabilFind(p, p->n1870);  // 0x136A28
-                if (p->state == BS3_Jump && p->n1870 == 4)
+                if (p->state == BS3_Jump && p->n1870 == 4) DropAirBomb(p);
+                else
                 {
-                    // Release on the press without replacing the jump or its Square combo with the ground hold clip.
-                    SummonBentleyHeldObject(p);
-                    DropBentleyHeldObject(p, 1);
+                    p->pabil16B4 = PabilFind(p, p->n1870);  // 0x136A28
+                    SetBentleyState(p, BS3_Hold);
                 }
-                else SetBentleyState(p, BS3_Hold);
                 return true;
             }
             return false;
@@ -1036,6 +1073,7 @@ void SetBentleyState(BENTLEY* p, int n)
         break;
     case BS3_Fish: sly3::SetFishState3(p, -1); break;   // (s3-gadgets) orig3 0x13E510 case 16: 0x17E850(+0x1830, -1)
     case BS3_Jump:
+        StopAirBombClip(p);
         if (!p->ploWater)
         {
             LO* po = nullptr;
@@ -1318,8 +1356,8 @@ void UpdateBentley(LO* plo)
     // Read-only gameplay observation for repeated bomb acquisition/release.
     if (std::getenv("SLY2N_BOMBPRINT") && g_psw)
     {
-        std::fprintf(stderr, "BOMB_FRAME {\"frame\":%d,\"time\":%.9g,\"state\":%d,\"hold\":%d,\"health\":%d,\"bpos\":[%.1f,%.1f,%.1f],\"pools\":[",
-                     g_iframeHarness, g_clock.t, p->state, p->n16B0, p->dmg.pcount ? *p->dmg.pcount : -1,
+        std::fprintf(stderr, "BOMB_FRAME {\"frame\":%d,\"time\":%.9g,\"state\":%d,\"hold\":%d,\"airClip\":%d,\"health\":%d,\"bpos\":[%.1f,%.1f,%.1f],\"pools\":[",
+                     g_iframeHarness, g_clock.t, p->state, p->n16B0, int(p->airBombClip != nullptr), p->dmg.pcount ? *p->dmg.pcount : -1,
                      PosLoWorld(p->palo).x, PosLoWorld(p->palo).y, PosLoWorld(p->palo).z);
         bool first = true;
         for (const ABILITY& ability : p->aabil)
@@ -3285,6 +3323,13 @@ bool StartBentleyAbility(ACTOR* pa, int k)
     {
         ABILITY* pe = PabilFind(p, k);   // 0x136A28
         if (!pe) return false;
+        if (k == 4 && p->state == BS3_Jump)
+        {
+            if (p->airBombUsed || p->ploCarried) return false;
+            DropAirBomb(p);
+            if (p->airBombUsed) SpendActorPower(p, k);
+            return p->airBombUsed;
+        }
         if (static_cast<unsigned>(p->jtthrow.state - 4) < 3)
         {
             SetJtThrowState(p, 7);  // 0x2206C8 (+0x11B0, 7): the throw

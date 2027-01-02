@@ -32,9 +32,11 @@ def play(exe, data, buttons):
     return frames, run.stdout
 
 
-def check(exe, data, kick):
+def check(exe, data, kick, repeat=False):
     # Hold through landing on the ordinary jump. A fresh ground press must still use the hold clip.
     buttons = "CROSS@35+24," + ("SQUARE@41+5,TRIANGLE@49+3" if kick else "TRIANGLE@49+40,TRIANGLE@96+4")
+    if repeat:
+        buttons = "CROSS@35+24,TRIANGLE@49+3,TRIANGLE@55+3,TRIANGLE@61+3,TRIANGLE@96+4"
     frames, log = play(exe, data, buttons)
     before = [f for f in frames if 28 <= f["frame"] < 35 and f["state"] == 0]
     first = next((f for f in frames if f["active"]), None)
@@ -45,6 +47,10 @@ def check(exe, data, kick):
     if bomb["state"] != 1 or bomb["pos"][2] <= height or math.dist(first["bpos"], bomb["pos"]) > 250:
         raise ValueError(f"Expected a falling bomb near airborne Bentley, got {bomb}")
     drop = [f for f in frames if first["frame"] <= f["frame"] < 95]
+    if not any(f["state"] == 2 and f["airClip"] for f in drop):
+        raise ValueError("Missing airborne bomb arm animation")
+    if any(f["state"] == 0 and f["airClip"] for f in drop):
+        raise ValueError("Airborne bomb clip survived landing")
     for f in drop:
         rows = f["active"]
         if len(rows) != 1 or rows[0]["row"] != bomb["row"] or rows[0]["held"] or rows[0]["locked"] or f["hold"] != -1:
@@ -72,3 +78,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     for kick in (False, True):
         check(args.exe.resolve(strict=True), args.data.resolve(strict=True), kick)
+    check(args.exe.resolve(strict=True), args.data.resolve(strict=True), False, repeat=True)

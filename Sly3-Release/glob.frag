@@ -31,6 +31,7 @@ flat in uint vLayer;
 noperspective in vec4 vColor;
 in vec2 vUv;
 noperspective in float vFog;
+in vec4 vSpeech;
 #ifdef SLY_MATERIAL
 flat in vec4 vSfLayout; // tile half-texel, normal scale, native vertex color scale
 flat in vec4 vSfColor;
@@ -148,6 +149,11 @@ vec2 SfPaletteTile(vec2 uv) {
 float SfReliefZ(vec2 uv) {
     return 1.0-SfSample(SfPaletteTile(uv)+vec2(.5,0.)).a;
 }
+// Ordinary palette pairs carry a conservative lower bound on 1-height.
+// Edge flags occupy the low three bits. Studio detail controls stay below 8.
+float SfMinDepth() {
+    return floor(abs(vSfParams.w)*.125)*(1./255.);
+}
 vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV,float refinement) {
     vec2 shift=viewDir.xy*depthUV/max(.14,viewDir.z);
     // Cap the height ray at oblique angles. Both palette draws share the
@@ -171,7 +177,11 @@ vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV,float refinement) {
     float lo=0., hi=1.;
     // Intersect the actual upper surface. A binary refinement suppresses
     // step bands on deep grout and at an oblique camera angle.
-    for(int i=1;i<=46;i++) {
+    // Skip only points strictly above the highest possible surface. Start
+    // on the original grid and retain the previous tap for binary refinement.
+    int first=max(1,int(SfMinDepth()*steps));
+    lo=float(first-1)/steps;
+    for(int i=first;i<=46;i++) {
         float t=float(i)/steps;
         if(t>=1. || t>=SfReliefZ(uv-t*shift)) {hi=min(t,1.);break;}
         lo=t;
@@ -190,7 +200,7 @@ vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV,float refinement) {
     return uv-shift*hit;
 }
 float SfReliefHorizon(vec2 uv,vec3 dir,vec2 depthUV,float depth) {
-    if(depth<.02 || dir.z<.02 || max(depthUV.x,depthUV.y)<.00015) return 1.;
+    if(depth<SfMinDepth()+.02 || dir.z<.02 || max(depthUV.x,depthUV.y)<.00015) return 1.;
     if (vSfParams.w<0.) {
         // A lamp grazing a facade can be almost parallel to the tile. Limit
         // its shadow taps to nearby relief, with fine steps near the contact.
@@ -200,6 +210,7 @@ float SfReliefHorizon(vec2 uv,vec3 dir,vec2 depthUV,float depth) {
         for(int i=1;i<=9;i++) {
             float t=float(i)*.1;
             float rise=depth*(.026+.95*t*t);
+            if(depth-rise<=SfMinDepth()+.018+.025*t) break;
             float blocker=depth-rise-SfReliefZ(uv+ray*rise);
             shade=max(shade,smoothstep(.018+.025*t,.135+.21*t,blocker)*(1.-.73*t*t));
         }
@@ -209,6 +220,7 @@ float SfReliefHorizon(vec2 uv,vec3 dir,vec2 depthUV,float depth) {
     float cover=0.;
     for(int j=1;j<=9;j++) {
         float rise=depth*float(j)/10.;
+        if(depth-rise<=SfMinDepth()+.03) break;
         float blocker=depth-rise-SfReliefZ(uv+offset*rise);
         cover=max(cover,smoothstep(.03,.16,blocker)*(1.-.45*rise));
     }
@@ -688,6 +700,84 @@ void main()
 #else
         c = floor(t * vColor / 128.0);
 #endif
+    }
+    if (abs(vSpeech.z)>.06 && fTextured!=0) {
+        // Restore the seam after interpolation, even on broad jaw triangles.
+        float h=vSpeech.y+5.8*vSpeech.x*vSpeech.x;
+        float t=vSpeech.x;
+        float a=abs(t);
+        if (a<1.16 && h>-9.55 && h<10.75) {
+            float opening=clamp((abs(vSpeech.z)-.125)/.58,0.,1.);
+            bool lightness=vSpeech.z<0. && fFogBlack==0;
+
+            // Soften the painted crease as the lips part. Follow the exact
+            // two corner lifts and stay just inside the original feather.
+            float y=h+.78*smoothstep(.68,1.05,t)+.17*smoothstep(.77,1.04,-t);
+            float fillet=.67+1.22*pow(max(0.,1.-t*t),.7);
+            float crease=(1.-smoothstep(fillet-.61,fillet+.49,abs(y)))
+                       * (1.-smoothstep(.93,1.09,a))*smoothstep(.05,.46,opening);
+            float outer=smoothstep(.69,1.035,a);
+            vec3 rose=mix(vec3(135.,45.,59.),vec3(192.,141.,129.),outer);
+            rose+=vec3(24.,14.,14.)*smoothstep(-.30,1.55,y)*(1.-outer);
+            if (lightness) rose=vec3(.5*(rose.r+min(rose.g,rose.b)));
+            c.rgb=mix(c.rgb,floor(rose*vColor.rgb/128.),crease*(.83+.14*outer));
+
+            // Matte transition at the upper bow. Keep the lower lip sheen.
+            float archY = -5.08-1.42*exp(-38.*(a-.22)*(a-.22))+4.55*smoothstep(.22,.91,a);
+            float satin = (1.-smoothstep(.75,2.52,abs(y-archY)))*(1.-smoothstep(.58,.86,a));
+            vec3 wine = mix(vec3(233.,213.,193.),vec3(144.,41.,56.),smoothstep(-1.40,1.30,y-archY));
+            if (lightness) wine=vec3(.5*(wine.r+wine.b));
+            c.rgb=mix(c.rgb,floor(wine*vColor.rgb/128.),.93*satin);
+
+            // The closed crease is darkest at the centre. Taper its outer
+            // third into the local warm cheek shade, favouring the upper edge
+            // so that no upturned line remains past the round commissure.
+            if (a>.68) {
+                float side=smoothstep(.68,.994,a-.018*y)*smoothstep(.68,.74,a);
+                float edge=1.-smoothstep(fillet+.38,fillet+2.52,abs(y));
+                float shoulder=1.-smoothstep(1.055,1.16,a);
+                float blend=side*edge*shoulder*smoothstep(.06,.12,abs(vSpeech.z));
+                vec3 cheek=mix(vec3(197.,142.,125.),vec3(219.,195.,176.),smoothstep(.74,1.02,a));
+                if (lightness) cheek=vec3(.5*(cheek.r+cheek.b));
+                c.rgb=mix(c.rgb,floor(cheek*vColor.rgb/128.),blend);
+            }
+
+            // Feather the pale bevel into the cheek below each mouth corner.
+            // Cap the highlight locally without brightening the lip's interior.
+            float lowerEdge = y - 9.6*(1.-a*sqrt(a));
+            float feather = smoothstep(.20,.52,a)*(1.-smoothstep(.77,.94,a))
+                          * (1.-smoothstep(.39,1.91,abs(lowerEdge)));
+            vec3 blush = mix(vec3(195.,117.,106.),vec3(215.,180.,158.),smoothstep(-1.07,1.15,lowerEdge));
+            if (lightness) blush=vec3(.5*(blush.r+blush.b));
+            c.rgb=mix(c.rgb,min(c.rgb,floor(blush*vColor.rgb/128.)),.82*feather);
+
+            // Keep the ends closed. Only the centre opens, with rounded
+            // sides and a small change of curvature below the upper bow.
+            // Track vowel shaping in the painted lining as well as the lips.
+            float roundLip=max(0.,-vSpeech.w);
+            float stretchLip=max(0.,vSpeech.w);
+            float x=a/(mix(.645,.59,smoothstep(.33,1.,opening))+.109*stretchLip-.145*roundLip);
+            if (x<1.) {
+                float x2=x*x;
+                float arch=sqrt(max(0.,1.-x2))*(1.+(.16*stretchLip-.19*roundLip)*x2);
+                float bow=smoothstep(.02,.42,x)*(1.-smoothstep(.42,.91,x));
+                float top=-opening*arch*(1.93+.26*bow);
+                float bottom=opening*arch*(4.16+.30*x2+.5*roundLip-.39*stretchLip);
+                float cover=smoothstep(-.56,.50,h-top)*smoothstep(-.60,.66,bottom-h)
+                           *(1.-smoothstep(.85,1.,x))*smoothstep(.05,.31,opening);
+                float depth=clamp((h-top)/max(bottom-top,.12),0.,1.);
+                float tongue=smoothstep(.55,.78,depth-.47*x2)*(1.-smoothstep(.83,1.05,depth));
+                vec3 tint=mix(vec3(35.,12.,24.),vec3(77.,25.,39.),depth*arch);
+                tint=mix(tint,vec3(129.,52.,66.),tongue*arch*smoothstep(.36,.87,opening));
+                // The aperture edge masks the teeth once, avoiding a detached highlight.
+                float enamel=1.-smoothstep(.42,.82,h-top+.25*x2);
+                enamel*=1.-smoothstep(.34,.70,x);
+                tint=mix(tint,vec3(182.,157.,135.),enamel*smoothstep(.45,.94,opening));
+                if (lightness)
+                    tint=vec3(.5*(max(tint.r,max(tint.g,tint.b))+min(tint.r,min(tint.g,tint.b))));
+                c.rgb=mix(c.rgb,floor(tint*vColor.rgb/128.),cover);
+            }
+        }
     }
     c = clamp(c, 0.0, 255.0);
 #ifndef NOKILL

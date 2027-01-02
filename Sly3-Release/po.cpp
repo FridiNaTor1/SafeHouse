@@ -6,6 +6,7 @@
 // ports of the original's 0x1C3D70..0x1C4B00), the enable / current player (the world code) and the safe house's
 // slot 79 (0x1D7418 / 0x1D7480).
 #include "po.h"
+#include "debug_cast.h"
 #include "damage.h"
 #include "actor.h"
 #include "guard.h"
@@ -80,6 +81,7 @@ namespace
 {
 std::map<LO*, PODATA> s_mppodata;
 std::list<std::unique_ptr<PADCTL>> s_lpadctl;  // SW +0x3EAC (appended: 0x11A070)
+std::list<std::unique_ptr<PADCTL>> s_parkedGuardPads;
 std::vector<LO*> s_apo;                        // the game state's +0x3EBC (count +0x3EB8, at most 16)
 LO* s_ploCur = nullptr;                        // +0x3EFC
 LO* s_ploOverride = nullptr;                   // +0x3F00
@@ -270,8 +272,12 @@ void SetSafeHouseState(SW* psw, LO* plo, int n)
     }
     sh.nState = n;
     if (n != 1) return;
-    // a job running (and not +0x74) ends
-    if (JOB* pjob = psw->tasks.pjobCur; pjob && !pjob->f74) EndJob(psw, pjob);  // 0x162E38
+    // orig3 0x2134A8: jobs can explicitly allow safe house access (e.g. to change character).
+    if (FScripts3Active())
+    {
+        if (JOB3* job = g_tasks3.pjobCur; job && !job->keepAtSafeHouse) AbandonJob3(psw, job);
+    }
+    else if (JOB* pjob = psw->tasks.pjobCur; pjob && !pjob->f74) EndJob(psw, pjob);
     // the players (0x15E9C8(G, 5, 0x34, 0, 3): the first three of class 0x34): a carried booty put back (0x1433C8:
     // the save's slot, the booty out, the HUD timer stopped), their health / power refilled (0x1440D0(p, 1))
     {
@@ -512,7 +518,9 @@ void SetPoCurrent(SW* psw, LO* plo)
     s_ploCur = plo;
     g_transition.ploPlayer = plo;
     if (pcur != pnew && pnew) SetCmFocusObject(pnew, true);   // vt slot 78 (1)
-    if (!s_debugHandoff && plo && FCidDerivedFrom(plo->Cid(), S3CID(0x34)))
+    const bool campaignPlayer = !s_debugHandoff && plo && FCidDerivedFrom(plo->Cid(), S3CID(0x34)) &&
+        !(plo == debugcast::detail::borrowedGuru && psw && psw->serial == debugcast::detail::guruSerial);
+    if (campaignPlayer)
     {
         CRef ref;
         ref.SetS32(plo->oid);
@@ -521,7 +529,7 @@ void SetPoCurrent(SW* psw, LO* plo)
     // orig3: 0x1F4B38 (a player's character set): an actor (cid 0x33) that becomes player 0's character while no world
     // change is under way (0x25AE28) is the game's value (0x1856E0(GAME, 0, its oid): GAME +0x10), which the next world
     // start's player selection takes (0x25B9C0, transition.cpp). SLY3_NOPLAYERWRITE=1: only a task's start sets it.
-    if (!s_debugHandoff && plo && FCidDerivedFrom(plo->Cid(), S3CID(0x34)) && !g_transition.fPending && !std::getenv("SLY3_NOPLAYERWRITE"))
+    if (campaignPlayer && !g_transition.fPending && !std::getenv("SLY3_NOPLAYERWRITE"))
         g_gametasks3.aoidPlayer[0] = plo->oid;
     // 0x194F70(psw, 0, 0, 0): the tracked interaction targets dropped (R58: the safe house's door kept the previous
     // player's aura, e.g. Murray's emblem with Bentley at the door, because it stayed tracked across the switch)
@@ -553,6 +561,26 @@ int NPoEnabled(const LO* plo)
     return it == s_mppodata.end() || !it->second.ppadctl ? -1 : it->second.ppadctl->nControl;
 }
 
+// A departed debug patrol must not consume one of the 16 pad slots.
+// Keep its allocation alive until ResetPos, even if a job still holds a
+// reference. Only this same clone can reacquire its old pad.
+void ParkDebugGuardPad3(LO* guard)
+{
+    if (!guard || !guard->ploCloneOf || guard->Cid() != sly3::CID_GUARD ||
+        !guard->fRemoved || guard->fInWorld || guard == s_ploCur || guard == s_ploOverride) return;
+    auto* pad = PpadctlOfSo3(guard);
+    if (!pad || pad->plo != guard || pad->nControl > 0) return;
+    const auto registered = std::find(s_apo.begin(), s_apo.end(), guard);
+    const auto node = std::find_if(s_lpadctl.begin(), s_lpadctl.end(),
+        [pad](const auto& p) { return p.get() == pad; });
+    if (registered == s_apo.end() || node == s_lpadctl.end()) return;
+    ClearPadctl(pad);
+    pad->nControl = -1;
+    s_mppodata.at(guard).ppadctl = nullptr;
+    s_apo.erase(registered);
+    s_parkedGuardPads.splice(s_parkedGuardPads.end(), s_lpadctl, node);
+}
+
 // orig: 0x001C3ED8 (vt slot 79 of the POs; the controller state made on first use, up to 16 objects)
 void EnablePo(SW* psw, LO* plo, int n)
 {
@@ -571,12 +599,16 @@ void EnablePo(SW* psw, LO* plo, int n)
         {
             if (s_apo.size() >= 16) return;
             s_apo.push_back(plo);
-            auto ppc = std::make_unique<PADCTL>();  // 0x1C4280: cleared, no state, on the list
-            ClearPadctl(ppc.get());
-            ppc->plo = plo;
-            ppc->nControl = -1;
-            pd.ppadctl = ppc.get();
-            s_lpadctl.push_back(std::move(ppc));
+            const auto parked = std::find_if(s_parkedGuardPads.begin(), s_parkedGuardPads.end(),
+                [plo](const auto& p) { return p->plo == plo; });
+            if (parked != s_parkedGuardPads.end())
+                s_lpadctl.splice(s_lpadctl.end(), s_parkedGuardPads, parked);
+            else
+                s_lpadctl.push_back(std::make_unique<PADCTL>());
+            pd.ppadctl = s_lpadctl.back().get();
+            ClearPadctl(pd.ppadctl);
+            pd.ppadctl->plo = plo;
+            pd.ppadctl->nControl = -1;
         }
         if (n == 1)
         {
@@ -715,6 +747,7 @@ void ResetPos(SW*)
     ResetPlanes3();
     s_mppodata.clear();
     s_lpadctl.clear();
+    s_parkedGuardPads.clear();
     s_apo.clear();
     s_ploCur = nullptr;
     s_ploOverride = nullptr;

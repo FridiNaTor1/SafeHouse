@@ -1,6 +1,9 @@
 // See render.h.
 
 #include "hackgame3.h"
+#include "braid_sim.h"
+#include "studio_face.h"
+#include "studio_acting.h"
 #include "fastpaths.h"
 #include "graphics_quality.h"
 #include "texmod.h"
@@ -5130,6 +5133,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
     const cane::draw::Packets* const ppkStream = cane::gl::ActiveBackend() && cane::gl::ActiveBackend()->packets &&
                                                  cane::gl::ActiveBackend()->packets->mapStream && !s_ring.pb ? cane::gl::ActiveBackend()->packets : nullptr;
     s_amatBone.clear();
+    // Extra local palettes are packed after the complete game skeleton stream.
+    std::vector<glm::mat4> facialBones;
     size_t cmatBone = 0;
     for (DRAWREC& rec : arec)
         if (rec.pamatBone)
@@ -5472,6 +5477,43 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                                                       opts.uFogMax * uFog, opts.fFog ? 1.0f : 0.0f),
                                  glm::uvec4(rec.iboneFirst, rec.pamatBone ? uint32_t(rec.pamatBone->size()) : 0u, uint32_t(pglDraw->baseVertex), 0u)});
             s_arecgpu.back().warp = warpOf(geom);
+            // Both palettes meet along the lower lip. Use identical bind-space
+            // controls. Material records own these slots when bone.w != 0.
+            if(rec.psgs && rec.psgs->oid==28 && rec.psgs->braid && geom.iSpec==-1 && rec.pamatBone) {
+                const auto& st=*rec.psgs->braid;
+                if(int(rec.iglob)==st.faceGroup || int(rec.iglob)==st.bodyGroup) {
+                    const auto& p=st.speech.pose;
+                    auto& r=s_arecgpu.back();
+                    r.specPos=glm::vec4(p.upper,p.lower,p.chin,-2807.f);
+                    r.spec1.x=st.focus;
+                    r.spec1.w=st.speech.accent;
+                    r.spec1.y=(geom.grfMesh3 & 1) ? -1.f : 1.f;
+                    r.spec0=glm::vec4(p.left,p.right,p.spread,p.forward);
+                    static const bool traceFace=std::getenv("SLY3_BRAID_TRACE")!=nullptr;
+                    // A skinned, non-specular record never reads its model
+                    // transform. Store the base of its local control palette.
+                    r.model[0][0]=float(cmatBone+facialBones.size());
+                    const auto joints=studio_face::solve(st.speech,st.focus);
+                    facialBones.insert(facialBones.end(),joints.begin(),joints.end());
+                    static_assert(studio_face::Count==20 && studio_acting::Count==12);
+                    r.model[0][1]=st.expression.visible() ? 1.f : 0.f;
+                    const auto acting=studio_acting::solve(st.expression);
+                    if(st.expression.visible()) facialBones.insert(facialBones.end(),acting.begin(),acting.end());
+                    if(traceFace) {
+                        std::printf("joints: t=%.5f group=%d",st.focusTime,int(rec.iglob));
+                        for(const auto& j:joints) for(int col=0;col<4;col++)
+                            std::printf(" %.7f %.7f %.7f",j[col].x,j[col].y,j[col].z);
+                        std::printf("\n");
+                    }
+                    if(traceFace) {
+                        std::printf("acting: t=%.5f group=%d",st.focusTime,int(rec.iglob));
+                        for(const auto& j:acting) for(int col=0;col<4;col++)
+                            std::printf(" %.7f %.7f %.7f",j[col].x,j[col].y,j[col].z);
+                        std::printf("\n");
+                    }
+                    if(traceFace && st.speech.active) std::printf("lip draw: group=%d bones=%u clock=%.5f\n",int(rec.iglob),r.bone.y,st.speech.time);
+                }
+            }
             // orig: P_G 638 (0x16A000 SPECPARAMS): the view-angle gain. Unlit groups: colour A's alpha (and colour B's
             // RGB); lit groups (orig3 mesh_modulate_material with its flag set): the normals' brightness w, which the
             // cubic shader multiplies into colour A's RGB (light.cpp Decompose's baseIntensity): spec1.w = 1, glob.vert
@@ -5722,6 +5764,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                                 else if (!localMaterial->layered)
                                     studioTagged=slyforge::packs::studioMaterial::apply(r.spec0,pbr,depth);
                             }
+                            // Palette pairs have no emissive channel. Keep the sign and
+                            // the three wrap flags, and never touch packed Studio controls.
+                            if (addTex && !studioTagged && localMaterial->minDepth)
+                                r.spec1.w += (r.spec1.w<0.f ? -8.f : 8.f)*float(localMaterial->minDepth);
                             localRec=uint32_t(s_arecgpu.size());
                             s_arecgpu.push_back(r);
                             break;
@@ -6296,6 +6342,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
     }
     // (each array's place: in the frame's ring segment when the pass fits (all or none), else its own orphaned buffer)
     struct BUFRANGE { GLuint buf; size_t off, cb; };
+    const size_t nativeBones = cmatBone;
+    cmatBone += facialBones.size();
     const size_t cbAll = s_arecgpu.size() * sizeof(RECGPU) + cmatBone * sizeof(glm::mat4) + s_adrawgpu.size() * sizeof(DRAWGPU) +
                          s_awarpst.size() * sizeof(glm::vec4) + s_amatWarp.size() * sizeof(glm::mat4) + s_adei.size() * sizeof(DEICMD) +
                          (g_fGlobBindless || g_fGlobArrays ? s_adrawgpu.size() * sizeof(GLuint64) * (FDrawStateLayout() ? 2 : 1) : 0) + 8 * (s_ring.align + 16);
@@ -6325,6 +6373,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                 const size_t cb = rec.pamatBone->size() * sizeof(glm::mat4);
                 std::memcpy(pb + size_t(rec.iboneFirst) * sizeof(glm::mat4), rec.pamatBone->data(), cb);
             }
+        if (!facialBones.empty())
+            std::memcpy(pb + nativeBones * sizeof(glm::mat4),facialBones.data(),facialBones.size()*sizeof(glm::mat4));
         if (!PpacketsBuf()) glBindBuffer(GL_SHADER_STORAGE_BUFFER, s_ssboBone);   // (the GL binding the GL calls leave)
         brBone = {s_ssboBone, 0, std::max<size_t>(cmatBone * sizeof(glm::mat4), 16)};
     }
@@ -6333,6 +6383,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         if (ppkStream)   // (the ring took the pass after all: the bones gathered now)
             for (const DRAWREC& rec : arec)
                 if (rec.pamatBone) s_amatBone.insert(s_amatBone.end(), rec.pamatBone->begin(), rec.pamatBone->end());
+        s_amatBone.insert(s_amatBone.end(),facialBones.begin(),facialBones.end());
         brBone = upload(GL_SHADER_STORAGE_BUFFER, s_ssboBone, s_amatBone.data(), s_amatBone.size() * sizeof(glm::mat4));
     }
     const BUFRANGE brDraw = upload(GL_SHADER_STORAGE_BUFFER, s_ssboDraw, s_adrawgpu.data(), s_adrawgpu.size() * sizeof(DRAWGPU));
@@ -7011,8 +7062,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         }
         case CMDK_Particles:
 #if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            // Both particle paths expand the same visible quads. Mobile vertex
+            // pulling and single-blend draws exclude the sky replay only.
             slyforge::packs::weather::frame.inParticles = pv.irtgt<0 && !pv.fForeground && !pv.pstereo &&
-                !g_fMultiviewPass && !g_fDrawUniform && !g_fBlend1;
+                !g_fMultiviewPass;
             if (opts.fMeshes && skyCoverage.particles && skyView.sky.stars && skyView.sky.layers && skyView.sky.copied &&
                 g_gl.msaa<=1 && pv.irtgt<0 && !pv.fForeground && !pv.pstereo &&
                 !g_fMultiviewPass && !g_fDrawUniform && !g_fBlend1)

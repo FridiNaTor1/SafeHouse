@@ -111,7 +111,7 @@ void UpdateAsegaIeaCur(ASEGA* pasega);
 bool FAsegaRetracted(const ASEGA* pasega);
 // orig: 0x00130F88 / 0x00131290 / 0x00131100
 void FireAsegaEvents(ASEGA* pasega);
-void FireAsegaEvent(ASEGA* pasega, ASEGEV* pev);
+void FireAsegaEvent(ASEGA* pasega, ASEGEV* pev, bool fTimed);
 void FireAsegaStartEvents(ASEGA* pasega);
 // orig: 0x001317D8 FWrapAsegaTime
 bool FWrapAsegaTime(ASEGA* pasega, float* pt, float* psvt);
@@ -137,7 +137,7 @@ void ResetAsegas();
 // pointer is constant-initialized, so the order of the files' constructors does not matter. (A std::function here was
 // constructed after those assignments on Windows, where MinGW runs the files' constructors in reverse link order, and
 // emptied them: no ASEG events, no camera parameters, so the intro's cutscene camera never took over.)
-extern void (*g_pfnAsegaEventOther)(ASEGA*, ASEGEV*);  // kinds 0-3, 7, 8, 13-20, 22-24
+extern void (*g_pfnAsegaEventOther)(ASEGA*, ASEGEV*, bool fReverseTimed);
 extern void (*g_pfnLoMessage)(LO*, int msgk, void* pv); // an object's vt slot 5 (messages 2, 3, 9)
 // Message 9's argument (orig {the ASEGA, the event's time, its value an[0]}: the objects' slot 5 read +0 / +8)
 struct ASEGMSG9

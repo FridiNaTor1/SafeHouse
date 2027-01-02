@@ -1,6 +1,6 @@
 // The ASEG events the world side handles (asega.h g_pfnAsegaEventOther; orig 0x00131290's kinds): 7 / 8 an
 // object added / removed (0x210338: by its oid around the animation's object, faded over ag[0] when an ALO,
-// 0x1F7C68 / 0x1F7BF8; reversed while the animation plays backwards).
+// 0x1F7C68 / 0x1F7BF8; reversed when crossing a timed event backwards).
 
 #include "activate.h"
 #include "game/sly3.h"
@@ -200,10 +200,9 @@ void StopAsegaSound(ASEGA* pasega, int id)
     MpSndAsega().erase(it);
 }
 
-void OnAsegaEvent(ASEGA* pasega, ASEGEV* pev)
+void OnAsegaEvent(ASEGA* pasega, ASEGEV* pev, bool fReverse)
 {
     LO* ploOwner = pasega->palo ? static_cast<LO*>(pasega->palo) : static_cast<LO*>(pasega->paseg);  // 0x131270
-    const bool fReverse = pasega->svt < 0.0f;
     static const bool s_fPrint = std::getenv("SLY2N_TASKDEBUG") != nullptr;
     if (s_fPrint)
         std::fprintf(stderr, "aseg event kind %d oid %d g %.3f (aseg %d object %d svt %.2f)\n", pev->kind, pev->an[0], pev->ag[0],
@@ -316,7 +315,7 @@ void OnAsegaEvent(ASEGA* pasega, ASEGEV* pev)
     case 25: case 26:
         if (FScripts3Active() && pasega->palo && FCidDerivedFrom(pasega->palo->Cid(), S3CID(0x34)))
             if (ACTOR* pa = PactorFromLo(pasega->palo))
-                sly3::SetCombo3Listed(pa, pev->an[0], (pev->kind == 25) != fReverse);
+                sly3::SetCombo3Listed(pa, pev->an[0], (pev->kind == 25) != (pasega->svt < 0.0f));
         break;
     // 22 / 23: 0x241A38 (the object's +0xA4 picked from its list +0xA0 by id, -1 none)
     default: ++g_cAsegaEventDropped; break;

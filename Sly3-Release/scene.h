@@ -17,8 +17,10 @@
 #include <string>
 #include <vector>
 
+namespace studio_braid { struct State; }
 struct SCENEGLOBSET
 {
+    std::shared_ptr<studio_braid::State> braid;
     size_t ib = 0;                          // stream offset of the LoadGlob
     int oid = -1;                           // the object (debugging; set by the placement)
     std::shared_ptr<GLOBSET> pglobset;      // (shared by the instances of an object: one GLOBSET, several placements)
@@ -28,6 +30,7 @@ struct SCENEGLOBSET
     glm::vec3 posBounds{0.0f};
     float sBoundsRadius = 0.0f, sMRD = 1e10f;
     bool fMrdOriginal = false;              // (QoL draw distance above 1x: a character's tree, its whole fade the original's)
+    bool fCoin = false;                     // Gold pickup, including the moving 3D collection model.
     bool fGuardMrd = false;                 // The guard's groups share the camera distance of its model bounds.
     uint32_t vaGlob = 0;                    // where the reference keeps this glob (ALO+0x80)
     std::vector<glm::mat4> amatGlob;        // per GLOB: its world matrix

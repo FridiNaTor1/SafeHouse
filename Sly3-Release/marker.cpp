@@ -2,6 +2,7 @@
 // 0x22A060, the placement 0x22A220, Draw 0x22A908) and what shows them: L3 (0x140338, from the players' update
 // 0x1403D0) and the binocucom's view (0x150160). See marker.h.
 #include "marker.h"
+#include "vehicle.h"
 #include "game/sly3.h"
 #include "game/task3.h"
 
@@ -512,7 +513,11 @@ void RevealWorldMarkers(LO* rider)
         if (player && screen)
         {
             const glm::vec3 pos = PosWorld(player);
-            float nearest = 1e10f;
+            // The pirate mission car is an SO. Its disc markers have the
+            // default on-foot player filter, even though the car collects them.
+            const bool missionCar = FDrivingMissionRcCar3(player);
+            int bestRank = 3;
+            float nearest = 0.0f;
             for (auto& [plo, marker] : s_mpmarker)
             {
                 LO* candidate = const_cast<LO*>(plo);
@@ -520,16 +525,26 @@ void RevealWorldMarkers(LO* rider)
                 // A shark gets the player's pad but need not match the waypoint's
                 // character filter. This is display only. UpdateMarker still tests
                 // the controlled object for all actual entry/exit events.
-                if (!FIsLoDerivedFrom(player, marker.cidPlayer) &&
+                const bool carObjective = missionCar && marker.kind == 1 && marker.cidPlayer == 0x32 &&
+                                          FAloDrawn(g_psw, static_cast<const ALO*>(candidate));
+                if (!carObjective && !FIsLoDerivedFrom(player, marker.cidPlayer) &&
                     !(rider && marker.kind == 1 && FIsLoDerivedFrom(rider, marker.cidPlayer))) continue;
                 float alpha, label;
                 MarkerAlphas(candidate, marker, &alpha, &label);
                 if (alpha <= 0.0f) continue;
+                // An eligible mission takes precedence over nearby hub utilities.
+                // Some objective markers are scripted without a task binding.
+                const TASK3* task = PtaskMarker3(candidate);
+                const JOB3* job = g_tasks3.pjobCur;
+                if (task && task->pjob && (task->nState != 1 || (job && task->pjob != job))) continue;
+                const bool mission = task && task->pjob;
+                const int rank = mission ? 0 : marker.kind == (job ? 1 : 0) ? 1 : 2;
                 const glm::vec3 delta = PosWorld(marker.ploAnchor ? marker.ploAnchor : candidate) - pos;
                 const float distance = glm::dot(delta, delta);
-                if (distance < nearest)
+                if (rank < bestRank || (rank == bestRank && distance < nearest))
                 {
                     s_ploPingMarker = candidate;
+                    bestRank = rank;
                     nearest = distance;
                 }
             }
@@ -558,7 +573,7 @@ void UpdateMarkerPing(SW* psw)
     LO* screen = PloScreen3(psw, sly3ui::OID_MARKER_PING);
     const float elapsed = g_clock.t - s_tL3;
     auto it = s_mpmarker.find(s_ploPingMarker);
-    if (!screen || it == s_mpmarker.end() || s_ploPingMarker->fRemoved || elapsed >= kMarkerPingDuration)
+    if (!screen || it == s_mpmarker.end() || !s_ploPingMarker->fInWorld || s_ploPingMarker->fRemoved || elapsed >= kMarkerPingDuration)
     {
         if (screen) HideScreenObj(screen);
         s_ploPingMarker = nullptr;

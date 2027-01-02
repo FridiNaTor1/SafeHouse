@@ -106,6 +106,25 @@ class ShaderExamples(unittest.TestCase):
         write(args[-1], {"mod.json": json.dumps(manifest, sort_keys=True), "binaries/main.wasm": module(path, version)})
         return {**manifest, "runtimeTested": False}
 
+    def test_venice_projects_match_across_checkouts(self):
+        source = ROOT / "tools/SlyForgeSDK/shaders"
+        spec = importlib.util.spec_from_file_location("build_venice", source / "build_venice.py")
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        checkout = self.root / "shaders"
+        checkout.mkdir()
+        generator.HERE = checkout
+        for newline in (b"\n", b"\r\n"):
+            for name in ("pipeline.json", "venice-weather.glsl", "venice-adaptive.frag"):
+                data = (source / name).read_bytes().replace(b"\r\n", b"\n")
+                (checkout / name).write_bytes(data.replace(b"\n", newline))
+            for name in VENICE:
+                project = self.root / name
+                data = generator.project(self.sample, project.stem)
+                if project.exists():
+                    self.assertEqual(project.read_bytes(), data, name)
+                project.write_bytes(data)
+
     def test_inventory(self):
         self.assertEqual(self.app.SHADERS, EXAMPLES)
         self.app.add_examples()

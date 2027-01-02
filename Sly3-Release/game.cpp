@@ -149,6 +149,7 @@ int ShaderStudioSelfTest(const std::string& path) { return slyforge::packs::self
 #include "savedata.h"
 #include "../platform/platform.h"
 #include "../platform/frame_pacer.h"
+#include "../platform/skip_transition.h"
 #include "vr.h"
 #include "dance.h"
 #include "pcrc.h"
@@ -969,6 +970,9 @@ static int VrGameView(SW* psw)
 
 int RunGame(const GAMEOPTS& go)
 {
+    // A player can exit while a debug preview is still reading another map.
+    // Cover early returns as well, before the caller can release the disc.
+    struct JoinLibraryReads { ~JoinLibraryReads() { JoinPcKeptReads(); } } joinReads;
 #if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
     sea_intro::Loading seaLoading;
     if (go.fModTestWorld && go.world == "32" && !go.fHeadless && !std::getenv("SLY2N_HIDDENWINDOW"))
@@ -1291,9 +1295,9 @@ int RunGame(const GAMEOPTS& go)
         CBuildSceneFromSw(psw.get(), scene, &apalo);
         // the world's lights natively (lightsw.h: the lights' records from their options and transforms)
         if (UpdateWorldLightsFromSw(psw.get()) > 0) ApplyLighting(scene, WorldLights());
+        else ApproximateBakeLighting(scene);
         // (debug: SLY3_LIGHTCHECK=ram: the world's light records against a reference RAM dump's, lightsw.h)
         if (const char* sz = std::getenv("SLY3_LIGHTCHECK"); sz) CheckLightsAgainstRam(psw.get(), sz, std::getenv("SLY3_LIGHTCHECKV") != nullptr);
-        else ApproximateBakeLighting(scene);
         // (test aid: SLY2N_HIDDENWINDOW=1: a windowed run (input, pacing, VR) with its window never shown)
         static const bool s_fHidden = std::getenv("SLY2N_HIDDENWINDOW") != nullptr;
 #if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
@@ -1352,6 +1356,7 @@ int RunGame(const GAMEOPTS& go)
     auto now = [] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     // the display rates above 60 Hz: 60 Hz steps, the frames drawn between them (frameinterp.h)
     FRAMEACCUM accum;
+    cane::SkipTransition skipTransition;
     std::array<SPLITCAMERASTEPS, split3::kMaxSeats> aSplitCamera;
     auto resetSnapshots = [&]
     {
@@ -1982,6 +1987,7 @@ int RunGame(const GAMEOPTS& go)
         if (static const char* s_szCid = std::getenv("SLY2N_CIDTRACE"); s_szCid && std::strchr(s_szCid, ':') &&
             frame % std::max(1, std::atoi(std::strchr(s_szCid, ':') + 1)) == 0)
             for (const auto& up : psw->aploAll)
+            {
                 if (up->fInWorld && FCidDerivedFrom(up->Cid(), int(std::strtol(s_szCid, nullptr, 16))) && FCidDerivedFrom(up->Cid(), S3CID(0x30)))
                 {
                     const glm::vec3 pos = PosAloCenter(static_cast<ALO*>(up.get()));
@@ -2001,6 +2007,7 @@ int RunGame(const GAMEOPTS& go)
                     std::printf("cidtrace %d %p cid 0x%X t %.3f pos %.1f %.1f %.1f inworld %d\n", up->oid, (void*)up.get(), unsigned(up->Cid()), g_clock.t,
                                 pos.x, pos.y, pos.z, int(up->fInWorld));
                 }
+            }
         // debug: SLY2N_NANOID=oid: the first frame an XF under that object (its own or its parts') has a NaN local or
         // world matrix: each such record (owner, index, kind, mode, state, local translation)
         if (static const char* s_szNan = std::getenv("SLY2N_NANOID"); s_szNan)
@@ -2101,6 +2108,7 @@ int RunGame(const GAMEOPTS& go)
             frame % std::max(1, std::atoi(std::strchr(s_szTrack, ':') + 1)) == 0)
             for (const char* q = s_szTrack; q && *q && *q != ':'; q = std::strchr(q, ',') ? std::strchr(q, ',') + 1 : nullptr)
                 for (const auto& upTrack : psw->aploAll)
+                {
                     if (LO* plo = upTrack.get(); plo->oid == std::atoi(q) && FCidDerivedFrom(plo->Cid(), S3CID(0x03)) && !FCidDerivedFrom(plo->Cid(), S3CID(0x30)))
                     {
                         // (a located object (LOX): its world position, e.g. the RC tank's aim point 72932)
@@ -2148,6 +2156,7 @@ int RunGame(const GAMEOPTS& go)
                                             q->matWorld[2].x, q->matWorld[2].y, q->matWorld[2].z, q->vel.x, q->vel.y, q->vel.z, q->mode, pxf->vel.x, pxf->vel.y, pxf->vel.z, pxf->mode);
                         }
                     }
+                }
         // debug: SLY2N_SLEEPAT=oid@frame (oid 0: all): every in-world guard of that oid gets reaction 8 (asleep, job 0xAF) as from a
         // sleep dart (0x176BE8's 0x80000 path at +0xE88 <= 0)
         if (static const char* s_szSleep = std::getenv("SLY2N_SLEEPAT"); s_szSleep && std::strchr(s_szSleep, '@') &&
@@ -2557,7 +2566,7 @@ int RunGame(const GAMEOPTS& go)
             }
             // (alo.cpp: the hierarchies on the pass helpers where that gives the serial walk's results, the others
             // after them in order)
-            UpdateAloRootsWorlds(s_apaloRoot);
+            UpdateAloRootsWorlds(s_apaloRoot, FSkipCutFastForward());
         }
         DrawSlys(psw.get());
         playerVariant.Animate(psw.get(), g_clock.t);
@@ -2617,7 +2626,9 @@ int RunGame(const GAMEOPTS& go)
 #endif
         }
 #endif
-        // (skipcut.h) a skipped cutscene: the game runs on to its natural end, many steps a frame (up to ~25 ms)
+        // Drive the normal simulation to the scene boundary. Only present the skip
+        // overlay between steps. VR and Wii U own their respective presentation loops.
+        const bool presentSkip = fWindow && !vr::FActive();
         {
             static double s_tPrevSkip = 0.0;
             const double tNowSkip = now();
@@ -2630,20 +2641,19 @@ int RunGame(const GAMEOPTS& go)
             const uint16_t grfSkip = s_fSkipPress ? g_joy.grfbtn : g_grfJoyWindow;
             UpdateSkipCut(dtSkip, grfSkip, uint16_t(grfSkip & ~s_grfSkipPrev));
             s_grfSkipPrev = grfSkip;
-            // (the whole skip within this frame, up to 5 s of real time (a minute's scene takes about 1 s): the last
-            // frame shown stays up meanwhile and the next one is the scene's end, with no blackout; the window's
-            // events are polled meanwhile. Only a longer one (a stuck scene) goes on over more frames, behind
-            // skipcut.cpp's fade. The drawn scene is brought up to date once, after it.)
+            if (presentSkip && FSkipCutFastForward()) skipTransition.begin(tNowSkip);
             const double tEnd = tNowSkip + 5000.0;
             double tPoll = tNowSkip;
             bool fSkipped = false;
 #ifdef __SWITCH__
-            // (the fast-forward draws nothing: the CPU's loading profile while it runs)
+            // Keep the loading CPU profile during the simulation burst.
             const bool fBoostSkip = FSkipCutFastForward();
             if (fBoostSkip) CaneSwitch::BeginLoadingBoost();
 #endif
             while (FSkipCutFastForward() && (go.cframe < 0 || frame + 1 < go.cframe) && (!fWindow || now() < tEnd))
             {
+                // Let the renderer service the capture before advancing its waiting script.
+                if (fDraws && (FAnimatedOverlayNeedsFrame() || FPhotoCapturePending())) break;
                 ++frame;
                 fSkipped = true;
                 const float dtFixedSave = g_dtFixedStep;
@@ -2651,13 +2661,28 @@ int RunGame(const GAMEOPTS& go)
                 stepSim(frame);
                 g_dtFixedStep = dtFixedSave;
                 if (failedPort) return 1;
-                if (fWindow && now() - tPoll > 50.0) { glfwPollEvents(); tPoll = now(); }
                 if (!FSkipCutStep()) break;
+                if (fWindow)
+                {
+                    const double tick = now();
+                    if (tick - tPoll >= 16.0)
+                    {
+                        glfwPollEvents();
+                        tPoll = tick;
+                        if (glfwWindowShouldClose(g_gl.window)) break;
+                    }
+                    if (presentSkip && !FAnimatedOverlayNeedsFrame() && !FPhotoCapturePending() && skipTransition.due(tick))
+                    {
+                        skipTransition.drawCover(tick);
+                        g_gl.Present(false);
+                        cane::gl::SwapBuffers(g_gl.window);
+                    }
+                }
             }
 #ifdef __SWITCH__
             if (fBoostSkip) CaneSwitch::EndLoadingBoost();
 #endif
-            if (fSkipped && std::getenv("SLY2N_SKIPPRINT")) std::printf("skipcut: %.1f ms of fast-forward this frame\n", now() - tNowSkip);
+            if (fSkipped && std::getenv("SLY2N_SKIPPRINT")) std::printf("skipcut: %.1f ms of fast-forward this frame (transition draws %u)\n", now() - tNowSkip, skipTransition.pulseCount());
             if (fSkipped && accum.fActive && !accum.fpsVirtual)
                 accum.tLast = now() / 1000.0;   // (the skip's real time is no gameplay time to catch up)
             if (fSkipped && accum.fActive && fDraws)
@@ -2997,8 +3022,7 @@ int RunGame(const GAMEOPTS& go)
             // the editor camera, while light origins stay on the authored lenses.
             const sly3::ModVehicleHeadlightDrawScope drawVehicleHeadlights(scene, psw.get(), cam.pos);
             {
-                void PlaceSkiesAtCamera(SCENE& scene, const std::vector<ALO*>& apalo, const glm::vec3& posCam);   // sky.cpp
-                PlaceSkiesAtCamera(scene, apalo, cam.pos);
+                PlaceSkiesAtCamera(scene, apalo, cam);
                 SetPeCameraOf(cam);   // (pe.cpp: the drawn camera)
             }
             // (debug: SLY3_DRAWMATPRINT=oid,oid...: each drawn frame's first glob matrix of those ALOs (the drawn pose;
@@ -3056,6 +3080,10 @@ int RunGame(const GAMEOPTS& go)
             }
             STEREOVIEW sv;
             const bool fEyes = fVr && FAnimatedOverlayDrawNormal() && !FAnimatedOverlayNeedsFrame() && vr::FEyeViews(cam, &sv);
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            // Split views, menu frames and skipped passes keep the native fades.
+            slyforge::packs::weather::storm = {};
+#endif
             if (FAnimatedOverlayDrawNormal()) {
                 if (fEyes)
                 {
@@ -3112,8 +3140,7 @@ int RunGame(const GAMEOPTS& go)
                         g_display.renderWidth = rs.dx, g_display.renderHeight = rs.dy;
                         g_display.rAspectPicture = float(rs.dx) / float(rs.dy);
                         {
-                            void MoveSkies(SCENE& scene, const std::vector<ALO*>& apalo, const glm::vec3& d);   // sky.cpp
-                            MoveSkies(scene, apalo, camView.pos - posSkyCam);   // (s3-plane: from the last view's camera)
+                            MoveSkies(scene, apalo, camView.pos - posSkyCam, camView);   // (s3-plane: from the last view's camera)
                             posSkyCam = camView.pos;
                         }
                         g_iviewScene3 = iv;   // (hudwidget.h: the view's sky fades)
@@ -3205,8 +3232,7 @@ int RunGame(const GAMEOPTS& go)
                     }
                     SetPeCameraOf(cam);
                     {
-                        void MoveSkies(SCENE& scene, const std::vector<ALO*>& apalo, const glm::vec3& d);   // sky.cpp
-                        MoveSkies(scene, apalo, cam.pos - posSkyCam);   // (back at the world camera)
+                        MoveSkies(scene, apalo, cam.pos - posSkyCam, cam);   // (back at the world camera)
                     }
                     if (!fHudViews) DrawHud(psw.get(), g_gl.renderWidth, g_gl.renderHeight);
                     split3::DrawOverlay(g_gl.renderWidth, g_gl.renderHeight);
@@ -3338,6 +3364,8 @@ int RunGame(const GAMEOPTS& go)
 #endif
             g_gl.BeginNativeUi(false);   // (upscaling: the overlay's own frames at the picture's size too)
             DrawAnimatedOverlayFrame();  // orig: 0x1477D8, capture then clear/draw the exclusive surfaces
+            if (presentSkip && (skipTransition.visible() || FSkipCutFastForward()))
+                skipTransition.finishFrame(FSkipCutFastForward(), now());
             if (!go.screenshot.empty() && frame + 1 == go.cframe)
             {
                 glFinish();
@@ -3355,7 +3383,7 @@ int RunGame(const GAMEOPTS& go)
             if (fWindow)
             {
                 if (FGpuMarks()) GpuMark("present");
-                g_gl.Present();
+                g_gl.Present(!FSkipCutFastForward());
                 if (s_fFpsLog && s_aqGpu[0]) glEndQuery(GL_TIME_ELAPSED), ++s_iqGpu;
 #ifdef __SWITCH__
                 // (SaltyNX's overlays: the scene's render size, which the internal resolution sets)

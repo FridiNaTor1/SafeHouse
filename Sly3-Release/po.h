@@ -86,6 +86,7 @@ void SetPoCurrent(SW* psw, LO* plo);         // orig 0x001C4940
 // Temporary debug handoff. A script-forced camera/controller keeps priority.
 bool FCanDebugHandoff3();
 bool FDebugHandoff3(SW* psw, LO* plo);
+void ParkDebugGuardPad3(LO* guard); // only after removal of a private debug patrol
 void SetPoForced(SW* psw, LO* plo);          // orig 0x001C4A60 (SW +0x3F00; TODO(splice): the world's EOPIDs 927 / 928)
 void EnablePo(SW* psw, LO* plo, int n);
 // (PC, splitscreen3.h) another player's character takes its seat's pad: its controller state made and on (control 1)

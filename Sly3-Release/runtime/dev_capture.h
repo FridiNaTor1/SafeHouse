@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dev_entry.h"
 #include "dev_snapshot.h"
 #include <atomic>
 #include <optional>
@@ -46,7 +47,7 @@ public:
             sample->skipped += mod.work.skipped;
         }
         previous = std::move(sample);
-        std::atomic_store(&entries[previous->sequence % entries.size()], previous);
+        entries[previous->sequence % entries.size()].store(previous);
         published.store(previous->sequence);
     }
 
@@ -60,7 +61,7 @@ public:
         samples.reserve(frames + 1);
         for (unsigned i = 0; i <= frames; ++i) {
             const auto sequence = end - frames + i;
-            auto next = std::atomic_load(&entries[sequence % entries.size()]);
+            auto next = entries[sequence % entries.size()].load();
             if (!next || next->sequence != sequence || next->epoch != snapshot.worldEpoch ||
                 next->serial != snapshot.worldSerial) return {};
             if (i) {
@@ -76,7 +77,7 @@ public:
     }
 private:
     Entry previous;
-    std::array<Entry, Capacity + 1> entries{};
+    std::array<PublishedEntry<Entry>, Capacity + 1> entries{};
     std::atomic<uint64_t> published{};
 };
 }

@@ -13,12 +13,14 @@
 // 0..4: the guard's start / challenge / pass / fail / timeout lines) and the two id bags of 0x25EC70 (+0x60 the tones
 // of the shown buttons, 0x269..0x272; +0x64 the player's wrong answers, 0x273..0x279); the right answer is the
 // challenge row's line (the rows D_00344FC8[episode]). The guard state 0x40 (Sly 3's state 64) is the synthetic native
-// 40 (s3fix5-ai). Not natively: the proxy row lock (0x1FC118 / 0x1FC060), the talking animations (vt slots 94 / 95), the guard's own
+// 40 (s3fix5-ai). Not natively: the proxy row lock (0x1FC118 / 0x1FC060), the guard's own
 // line table (+0x17C4).
 
 #include "aipassword3.h"
 
 #include "actor.h"
+#include "basic.h"
+#include "binoc.h"
 #include "cm.h"
 #include "cplcy.h"
 #include "alo.h"
@@ -165,7 +167,13 @@ LO* PasswordBubble(LO* player)
 const glm::vec2 c_posShown(0.55f, -0.62f), c_posAnswer(0.3f, 0.7f);
 }  // namespace
 
-JOBPASSWORD3::~JOBPASSWORD3() { if (s_pjobHold == this) s_pjobHold = nullptr; }
+JOBPASSWORD3::~JOBPASSWORD3()
+{
+    if (s_pjobHold == this) {
+        s_pjobHold = nullptr;
+        StopLine();
+    }
+}
 
 // orig3 0x18B6C0 (slot 7)
 void JOBPASSWORD3::Init()
@@ -265,12 +273,18 @@ void JOBPASSWORD3::Update()
     } while (stSeen != stFace);
 }
 
+// Dialog target 5 is the mouth SM (1761). Keep the password camera,
+// stance and guard AI in charge of the body while the line owns the lips.
+static constexpr uint32_t kPasswordMouth = 1u << 5;
+
 // orig3 0x18C1A8: the line playing stopped
 void JOBPASSWORD3::StopLine()
 {
     // Another script can replace this line before the guard's next update.
     if (idLine != -1 && FDialogPlaying(idLine)) StopDialog();
     idLine = -1;
+    if (FBasicLive(mouthOwner)) HoldActorEffects(mouthOwner, false, false, kPasswordMouth);
+    mouthOwner = nullptr;
 }
 
 // orig3 0x18C0F8: a line (with its speaker: the guard, the player or none)
@@ -278,8 +292,14 @@ void JOBPASSWORD3::PlayLine(int id, LO* ploSpeaker)
 {
     idLine = id;
     if (id == -1) return;
-    // SetSource alone positions the audio, after the facial animation has already been bound.
+    // BindDialogTargets searches *running* state machines at dialog start.
+    // The full Binocucom talk pose would also change the actor's state.
+    if (ploSpeaker) {
+        HoldActorEffects(ploSpeaker, true, false, kPasswordMouth);
+        mouthOwner = ploSpeaker;
+    }
     CSndVoice* p = PsndStartDialog(id, 0, ploSpeaker);
+    if (!p) StopLine();
     if (p && ploSpeaker) p->SetSource(ploSpeaker);
     if (FPrint()) std::printf("password: guard %d line %d%s\n", pguard->palo->oid, id, p ? "" : " (none)");
 }

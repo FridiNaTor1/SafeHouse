@@ -14,7 +14,7 @@
 // releases the ride: 0x22D2B0 -> 0x1F5CF0).
 //
 // Ported here: the start / end (broadcasts 0x1A / 0x1B, the guard state 0x41), the rider's pad to the guard and back,
-// the states 0 / 1 / 2 / 6 and the Triangle; the walk's feet (natively the move's root velocity by the stick's deflection
+// the states 0 / 1 / 2 / 6 and the Triangle; the walk's feet (the move's root velocity
 // in the stick's heading, applied after the move's steering, as aicarm3's); (s3-ai round 18) the jump (state 3: Sly 3's
 // job 0xCB kind 5, 0x131E10 / 0x132C58 / 0x132438 / 0x132A50: the take-off velocity up to the kind object's height
 // +0x7C (0x250418, gravity D_003209E0 -2275), the flight's ground speed +0x80 over its time sqrt(8 h / g) toward the
@@ -40,10 +40,10 @@ struct JOBRIDE3 : AIJOB
     int st = -1;                  // +0x30 the state (0x1F6148)
     float tSt = 0;                // +0x34
     LO* ploRider = nullptr;       // +0x38 the rider (a PO: its +0x130 the player index)
+    bool directControl = false;   // Debug patrol copy, controlled without a rider
     uint32_t u164 = 0;            // +0x3C the guard's +0x164 at the start
     // (native) the feet / heading the update wants after the move's steering (SteerRide3)
     bool fSteer = false;
-    float uStick = 0.0f;
     bool fHeading = false;
     float radHeading = 0.0f;
     // (round 18) the jump (state 3, Sly 3's 0xCB kind 5) and the attack (state 5, 0xCC)

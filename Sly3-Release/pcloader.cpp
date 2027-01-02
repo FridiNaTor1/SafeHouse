@@ -324,6 +324,14 @@ CSnd* PsndNewPcKept(int iwrec, int sfxid)
     return PsndNewPlain(sfxid);
 }
 
+// The kept libraries outlive the playing world. Their asynchronous reads
+// still use g_disc, including its world-part and mod indices, until finished.
+void JoinPcKeptReads()
+{
+    for (const KEPT* p : s_akept)
+        if (p->fut.valid()) p->fut.wait();
+}
+
 // Character libraries normally omit level geometry. A separate cache key
 // keeps their filtering, scripted job context and references unchanged.
 static void RequestWorldSource(int iwrec, bool geometry)
@@ -345,10 +353,7 @@ static void RequestWorldSource(int iwrec, bool geometry)
     // (the disc's reads open their own file: safe beside the game thread's)
     const FK fk = pk->fk;
 #ifdef __SWITCH__
-    static const int s_atGameEnd = CaneSwitch::AtGameEnd([] {
-        for (KEPT* p : s_akept)
-            if (p->fut.valid()) p->fut.wait();   // (ends its thread)
-    });
+    static const int s_atGameEnd = CaneSwitch::AtGameEnd([] { JoinPcKeptReads(); });
     (void)s_atGameEnd;
 #endif
     pk->fut = std::async(std::launch::async, [fk, geometry] {

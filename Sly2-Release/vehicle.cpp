@@ -80,7 +80,7 @@ void TraceVehicle(const VEHICLE& v,const char* phase) {
         append("%s{\"index\":%d,\"ready\":%d,\"active\":%d,\"angle\":%.9g,\"speed\":%.9g}",
             i?",":"",a.index,FVehicleAttachmentReady(a),a.active,a.angle,a.speed);
     }
-    append("]}\n");
+    line += "]}\n";
     std::fwrite(line.data(),1,line.size(),stdout); std::fflush(stdout);
 }
 

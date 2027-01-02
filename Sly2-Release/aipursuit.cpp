@@ -754,11 +754,7 @@ void JOBACT::Exit()
 void JOBACT::SetActState(int n)
 {
     if (st == n) return;
-    if (st == 0)
-    {
-        // (0x133448: no longer the target's listener; 0x20AC28(p, 0, 0, 0): the held attachment cleared)
-        ptarget = ptarget;
-    }
+    // On leaving state 0 the original unregisters the target listener (0x133448) and clears the held attachment (0x20AC28).
     EndChildJob(&pchild);
     st = n;
     tSt = g_clock.t;

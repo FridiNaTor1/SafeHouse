@@ -13,6 +13,9 @@ inline constexpr int kDebugChopperWorld = 15;  // h_ext
 inline constexpr int kDebugChopperUsa = 68717;
 inline constexpr int kDebugChopperBody = 38010;
 
+struct ALO;
+bool FPcRcBomb(const ALO* shot);
+bool FPcRcHook(const ALO* shot);
 bool FPcRcActive();                       // flying (or waiting for the chopper's file)
 bool FPcRcPending();                      // waiting for the chopper's file
 const char* PchzPcRcStatus();             // the menu row's value: "Off", "Loading", "Flying", "Not available"

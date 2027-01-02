@@ -565,8 +565,8 @@ void BlastCarry(LO* plo, float r)
             OXA* po = Poxa(pe->palo);
             if (po && (po->grf & 4)) continue;
             if (std::getenv("SLY2N_CARRYDEBUG"))
-                std::printf("carry %d: blast entry of %d (cid 0x%X) oxa %p own %p grf 0x%X\n", plo->oid, pe->palo->oid, pe->palo->Cid(), (void*)po,
-                            (void*)poxaOwn, po ? po->grf : 0);
+                std::printf("carry %d: blast entry of %d (cid 0x%X) oxa %p own %p grf 0x%llX\n", plo->oid, pe->palo->oid, pe->palo->Cid(), (void*)po,
+                            (void*)poxaOwn, po ? static_cast<unsigned long long>(po->grf) : 0ull);
             if (po == poxaOwn) continue;
             if (apsoe.size() < 0x100) apsoe.push_back(pe);
         }

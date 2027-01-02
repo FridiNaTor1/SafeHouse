@@ -7,10 +7,9 @@
 //
 // A skip never cuts anything: the game itself runs to the cutscene's natural end, fast (its 60 Hz steps, sound
 // muted, its dialog lines timed by the frame clock instead of the audio device), so the tasks, positions, spawned
-// objects and music end exactly as at the natural end (tools/skipcheck.py compares them). The whole fast-forward runs
-// within one displayed frame (game.cpp, up to 5 s; about 1 s for a minute of scene): the last picture stays up, the
-// next one is the scene's end with the normal camera and HUD, with no blackout; only a longer one (a stuck scene)
-// goes on behind a fade. (Ending each line at once would be instant, but the world (guards' patrols and spawns) and
+// objects and music end exactly as at the natural end (tools/skipcheck.py compares them). Long skips show a lightweight
+// transition between simulation steps and reveal the next completed picture.
+// (Ending each line at once would be instant, but the world (guards' patrols and spawns) and
 // scripted walks then end elsewhere: skipcheck's DIFFs; so the lines play out.) Eligible scenes: binocucom
 // conversations, and the scenes of scripts that pause the game (SCPT 0x12) with a dialogue line or a binocucom talk
 // in them or in the scripts they start, or a cinematic of three or more camera shots (scpt.h SceneSkipKind). Pad

@@ -2791,7 +2791,7 @@ void updateShots(float dt) {
             enemyDamaged(*met, s.damage, true, s.kind == Kind::Missile ? "missile" : "shot");
             g_hitAtSet = false;
         } else if (hit && s.kind == Kind::EnemyShot && playerMet >= 0 && g.mode == Mode::Play) {
-            ForPlayer scope(size_t(playerMet));
+            ForPlayer scope{size_t(playerMet)};
             playerHit(s.damage, "shot", true);
         }
         if (!hit) placeActor(s);

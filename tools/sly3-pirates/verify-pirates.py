@@ -51,6 +51,20 @@ JOLLY_WHEELS = (
     "task3: state 4051 -> 1 (state 0)",
 )
 
+# A cannon hit alone cannot clear an armoured skiff. Require the bow contact,
+# armour break and follow-up shot on the same target before the task advances.
+JOLLY_RAM = (
+    PORT,
+    "task3: state 4053 -> 1 (state 0)",
+    "scpt3: method 130 contact {pad} -> {boat} filter 0x200 amount 10 kill 0",
+    "breakable {boat} hit by {pad} (filter 0x200 bytes 0x2), event 0 ",
+    "event 4 of {boat} ",
+    "row3: jolly 50641 shot {shot} (cid 0x59)",
+    "breakable {boat} hit by {shot} (filter 0x100 bytes 0x2), event 1 ",
+    "event 5 of {boat} ",
+    "task3: state 4053 -> 2 (state 1)",
+)
+
 JOLLY_BOARD = (
     PORT,
     "exec 4040 [27] 36 ",
@@ -183,7 +197,10 @@ RC_MARKER = (
     "flow: world 31 p_ext loaded ",
     "route: step 1's player 38546 current ",
     "route: step 3 at frame ",
-    "markers: L3 at ",  # The same action as the on-foot stick reveal.
+    "RC waypoint selected",
+    "active objective marker",
+    "route: step 5 at frame ",
+    "RC waypoint selected",
     "active objective marker",
 )
 
@@ -257,10 +274,24 @@ DIVE_RETURN = (
     "task3: state 4118 -> 3 (state -1)",
 )
 
+# Enter the shark area with the pad and wait without firing. A lunge
+# alone isn't enough: check contact, recovery and a second damaging bite.
+SHARK_BITES = (
+    "flow: world 33 p_dive loaded ",
+    "task3: state 4116 -> 1 ",
+    *(event for hp in (30, 20) for event in (
+        "dive3: creature {shark} state 0 -> 1 (hp 40,",
+        "dive3: creature {shark} state 1 -> 2 (hp 40,",
+        f"dive3: 27666 hit by {{shark}} (10): hp {hp} ",
+        "dive3: creature {shark} state 2 -> 3 (hp 40,",
+    )),
+)
+
+SHARK_KO = "shark defeated"
 DIVE = (
     "flow: world 33 p_dive loaded ",
     "task3: state 4116 -> 1 (state 0)",
-    *(f"dive3: creature 54519 state {state} -> 4 (hp -10," for state in (1, 3, 1, 2, 2)),
+    *(SHARK_KO for _ in range(5)),
     *DIVE_RETURN,
 )
 
@@ -824,6 +855,8 @@ SCENARIOS = {
     "duo-keep": ("31:3938", 9100, dict(SLY2_LANGUAGE="dutch", SLY3_ALARMPRINT="1"), DUO_KEEP),
     "jolly-wheels": ("31:4044", 5300, dict(SLY3_ROWPRINT="1", SLY2N_BRKDEBUG="2",
                                            SLY2N_EVENTPRINT="1"), JOLLY_WHEELS),
+    "jolly-ram": ("31:4051", 2820, dict(SLY2_LANGUAGE="english", SLY3_ROWPRINT="1",
+                                        SLY2N_BRKDEBUG="2", SLY2N_EVENTPRINT="1"), JOLLY_RAM),
     "jolly-board": ("31:4039", 7100, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1"), JOLLY_BOARD),
     "sea-chest": ("32:4012", 1100, dict(SLY3_SHIPPRINT="1", SLY2N_PICKUPPRINT="1", SLY2N_SNDLOG="1",
                                       SLY2N_TRACKOID="44111,44092:1", SLY2_LANGUAGE="dutch"), SEA_CHEST),
@@ -853,7 +886,7 @@ SCENARIOS = {
     "heist-entry": ("32:4146", 480, dict(SLY2N_EXITPRINT="1"), HEIST_ENTRY),
     "island": ("32:4012", 8530, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), ISLAND),
     "rowboat-hit": ("31:4062", 1750, dict(SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1", SLY2N_BRKDEBUG="2"), ROWBOAT_HIT),
-    "squid": ("32:4092", 9100, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1", SLY2N_OPTWATCH="2115"), SQUID),
+    "squid": ("32:4092", 10600, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1", SLY2N_OPTWATCH="2115"), SQUID),
     "rowboat": ("31:4062", 2670, dict(SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1"), ROWBOAT),
     "duel": ("31:4186", 9560, dict(SLY3_COMBODBG="1", SLY2N_HITDEBUG="1", SLY3_TRIGPRINT="1"), DUEL),
     "battle": ("32:4121", 8600, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), BATTLE),
@@ -865,12 +898,15 @@ SCENARIOS = {
     "water-recovery": ("31:4062", 1650, dict(SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1"), WATER_RECOVERY),
     "dive-intro": ("32:4102", 4230, {}, DIVE_INTRO),
     "ext-sail": ("31:4005", 6000, dict(SLY2_LANGUAGE="dutch"), EXT_SAIL),
+    "shark-bites": ("33:4116", 2460, dict(SLY3_DIVEPRINT="1"), SHARK_BITES),
     "dive": ("33:4116", 7200, dict(SLY3_DIVEPRINT="1", SLY2_LANGUAGE="dutch"), DIVE),
     "deck": ("32:4121", 1500, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), DECK),
 }
 
 
 def verify(lines, expected, *, usa=False):
+    if expected is SHARK_BITES:
+        expected = tuple(event.format(shark=54516 if usa else 54519) for event in expected)
     if expected is JOLLY_BOARD:
         lines = verify_boarding(lines)
     if expected is SEA_CHEST:
@@ -880,8 +916,10 @@ def verify(lines, expected, *, usa=False):
     if expected is RC_SENTRY:
         lines = verify_sentry(lines)
     if expected is RC_MARKER:
-        # A stick click alone is insufficient if no job objective is live.
-        lines = ("active objective marker" if line.startswith("  marker ") and
+        # A reveal can list live discs yet fail to select one (waypoint -1).
+        # Exercise each stick independently after the previous reveal expires.
+        lines = ("RC waypoint selected" if re.match(r"^markers: L3 at \S+ waypoint \d+\s*$", line)
+                 else "active objective marker" if line.startswith("  marker ") and
                  " kind 1 inworld 1 removed 0 " in line else line for line in lines)
     triggers = escort_triggers(usa)
     if expected is ESCORT or expected is ESCORT_ROUTE:
@@ -894,6 +932,11 @@ def verify(lines, expected, *, usa=False):
         strict_events = SEA_CHEST[3:]
     if expected is RC_SENTRY:
         strict_events = ("sentry: targeted shot", "rc3: 38546 hit by ", "sentry: hit confirmed")
+    if expected is JOLLY_RAM:
+        boat = 64276 if usa else 64279
+        strict_events = (f"event 4 of {boat} ", f"event 5 of {boat} ", "task3: state 4053 -> 2 ")
+        expected = tuple(event.format(pad=62561 if usa else 62564, boat=boat, shot=62589 if usa else 62592)
+                         for event in expected)
     if expected is JOLLY_WHEELS:
         strict_events = ("event 5 of 45199 ", *(f"task3: state {n} -> 2 " for n in range(4044, 4048)))
         if usa:
@@ -905,6 +948,13 @@ def verify(lines, expected, *, usa=False):
     if usa and (expected is ESCORT or expected is ESCORT_ROUTE):
         names = dict(zip(ESCORT_TRIGGERS, triggers))
         expected = tuple(names.get(event, event) for event in expected)
+    if expected is DIVE:
+        # The shot can land while the shark turns, lunges or returns.
+        # Only the five 40 HP sharks finish at -10. Fish start at 1 HP.
+        shark = 54516 if usa else 54519
+        ko = re.compile(rf"^dive3: creature {shark} state [0-3] -> 4 \(hp -10,")
+        lines = (SHARK_KO if ko.match(line) else line for line in lines)
+        strict_events = (SHARK_KO,)
     if expected is SQUID_TAR_HIGH:
         lines = verify_tar_damage(lines, 4082, 31)
     if expected is SQUID_REDUX_HIGH:
@@ -919,4 +969,5 @@ def verify(lines, expected, *, usa=False):
 
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"},
-                  usa_scenarios={"escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "sea-chart", "rc-marker", "rc-sentry"})
+                  usa_scenarios={"dive", "shark-bites", "escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "jolly-ram", "sea-chart", "rc-marker", "rc-sentry",
+                                 "squid-intro", "squid-tar-high", "squid-clear", "squid-redux-high", "squid", "squid-ending"})

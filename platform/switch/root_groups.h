@@ -95,11 +95,13 @@ struct RootGroups
                 // Read the current local and reference matrices every frame.
                 for (size_t i = 0; i < steps.size(); ++i)
                 {
+#if defined(__GNUC__) || defined(__clang__)
                     if (i + 6 < steps.size())
                     {
                         __builtin_prefetch(&steps[i + 6].xf->mat);
                         __builtin_prefetch(&steps[i + 6].xf->matWorld, 1);
                     }
+#endif
                     const auto [xf, ref] = steps[i];
                     xf->matWorld = ref ? MulMat4(ref->matWorld, xf->mat) : xf->mat;
                 }

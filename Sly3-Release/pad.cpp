@@ -338,6 +338,7 @@ struct PAD3 : TRIGGERSTATE
     int sfxEnter = -1;        // +0x224 (PAL 0x15C6EC)
     std::vector<int> acid;    // +0x18C
     std::vector<int> excludedSoeTags;  // +0x228/+0x22C, EOPID 467
+    glm::vec3 contactVelocity{0.0f};  // +0x240, EOPID 477
     // Sly 3's launch pad (cid 0x5E, vt 0x3546C8, size 0x270, derived from 0x5D): the pad its toucher stands on throws
     // it up / toward a target (e.g. m_ext's 30844 on the post beside the factory, the Intro's way up to the tower)
     bool fLaunch = false;
@@ -601,6 +602,9 @@ void UpdatePad3(LO* plo)
                         if (n.z < 0.7f || zToucher < pxp->axpd[i].pos.z) continue;
                     }
                     p.ploFound = po;
+                    // PAL 0x15C848 / USA 0x15C850: preserve the overlap's relative velocity
+                    // for the deferred enter script, before collision response slows the hulls.
+                    p.contactVelocity = pxp->dv;
                     if (std::getenv("SLY2N_PADDEBUG")) std::printf("pad3 %d: touched by %d t %.3f\n", plo->oid, po->oid, g_clock.t);
                     PostDeferredCall(plo, FN3_TAG | 0x15CAD0, DeferredPad3Touched);
                     return;
@@ -646,6 +650,13 @@ struct INITPAD
             CRef r;
             PAD3* pp = MpPad3().count(plo) ? &MpPad3()[plo] : nullptr;
             r.SetBasic(pp ? pp->ploFound : nullptr);
+            return r;
+        });
+        RegisterObjectGetter3(477, [](LO* plo) {
+            const auto& pads = MpPad3();
+            const auto it = pads.find(plo);
+            CRef r;
+            r.SetVector(it == pads.end() ? glm::vec3(0.0f) : it->second.contactVelocity);
             return r;
         });
         RegisterObjectMethod3(0x106238, [](LO* plo, const std::vector<CRef>&) {

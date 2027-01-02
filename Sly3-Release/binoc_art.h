@@ -15,6 +15,58 @@ struct Layout {
     float inner;
     float outer;
 
+    static constexpr Layout panel(float extra, float ink, bool tray, bool bentley)
+    {
+        // Bentley's notches meet the frame near x=82 and x=558. Extend
+        // only the straight rails between those corners and the lamps.
+        // The entire centre trim and the waveform keep their native width.
+        if (bentley) return {extra, ink, 244.f, 250.f};
+        return {extra, ink, tray ? 186.f : 104.f, tray ? 212.f : 204.f};
+    }
+
+    // The swimmer's own screen (27682) also carries the reticle, the
+    // animated gauges and the surface splash. Move the gauge assemblies
+    // intact. Only split the plain upper rail, glass and hose runs.
+    static constexpr Layout dive(float extra, int elem, bool gaugeMask)
+    {
+        switch (elem) {
+        case 3: case 29: case 31: return {extra, 0, 166, 222};
+        case 30: return {extra, 0, 52, 118};
+        case 4: case 5: case 11: case 12: case 13: case 14: case 16:
+        case 18: case 19: case 21: case 23: case 24: case 25: case 28:
+            return {extra, 0, 96, 116};
+        case 26: // The surface tint and the gauge fill share this sprite.
+            if (gaugeMask) return {extra, 0, 96, 116};
+            break;
+        }
+        return {0, 0, 0, 1};
+    }
+
+    // Repeat the ribbed middle section of each air hose. Odd counts
+    // preserve both ends, alternating directions give identical seams.
+    template<class V, class Emit> void hoseBand(V a, V b, V c, Emit emit) const
+    {
+        const float side = a.pos.x < 320.f ? -1.f : 1.f;
+        const float start = 320.f + side * inner;
+        const float width = outer - inner;
+        const float span = width + extra;
+        auto t = [&](const V& v) { return (v.pos.x - start) * side / span; };
+        const float u = t(a), v = t(b), w = t(c);
+        if (std::min({u,v,w}) < -0.0001f || std::max({u,v,w}) > 1.0001f) {
+            emit(a,b,c);
+            return;
+        }
+        const int copies = 1 + 2 * std::clamp(int(span / (2 * width)), 0, 12);
+        for (int i = 0; i < copies; ++i) {
+            auto pos = [&](float f) {
+                return start + side * span * (float(i) + ((i & 1) ? 1.f-f : f)) / float(copies);
+            };
+            a.pos.x = pos(u); b.pos.x = pos(v); c.pos.x = pos(w);
+            if (i & 1) emit(a,c,b);
+            else emit(a,b,c);
+        }
+    }
+
     template<class V> V place(V v) const
     {
         const float x = v.pos.x - 320.0f;

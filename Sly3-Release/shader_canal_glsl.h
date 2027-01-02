@@ -103,6 +103,11 @@ float sfCanalMask(vec2 uv) {
 // A ray must meet a real foreground surface above the channel. Reject
 // jumps across thin silhouettes and screen borders instead of stretching
 // the last valid pixel over water. All coordinates use centimetres.
+vec3 sfCanalHit(vec2 uv, float depth) {
+    // The trace has already rejected sky samples and depths below 1e-6.
+    vec4 h=clipToWorld*vec4(uv*2.-1.,depth,1.);
+    return h.xyz/max(h.w,1e-12);
+}
 float sfCanalTrace(vec3 p, vec3 direction, float start, out vec3 radiance) {
     radiance = vec3(0.);
     if (direction.z <= .005) return 0.;
@@ -115,8 +120,9 @@ float sfCanalTrace(vec3 p, vec3 direction, float start, out vec3 radiance) {
         vec2 st = .5 + .5*q.xy/q.w;
         vec2 edge = min(st,1.-st);
         if (any(lessThanEqual(edge,pixel))) return 0.;
-        if (sfDepth(st) > .000001) {
-            vec3 hit = sfWorld(st);
+        float z = sfDepth(st);
+        if (z > .000001) {
+            vec3 hit = sfCanalHit(st,z);
             vec3 pos = p+direction*hi;
             if (dot(pos-hit,pos-camera.xyz) >= 0.) {
                 // Refine the first depth crossing. A single coarse hit
@@ -126,12 +132,18 @@ float sfCanalTrace(vec3 p, vec3 direction, float start, out vec3 radiance) {
                     vec4 cm = origin + ray*mid;
                     vec2 uv = .5 + .5*cm.xy/cm.w;
                     vec3 test = p+direction*mid;
-                    if (sfDepth(uv) > .000001 && dot(test-sfWorld(uv),test-camera.xyz) >= 0.) {
-                        hi = mid;
-                        st = uv;
-                    } else lo = mid;
+                    float zm = sfDepth(uv);
+                    if (zm > .000001) {
+                        vec3 candidate = sfCanalHit(uv,zm);
+                        if (dot(test-candidate,test-camera.xyz) >= 0.) {
+                            hi = mid;
+                            st = uv;
+                            hit = candidate;
+                            continue;
+                        }
+                    }
+                    lo = mid;
                 }
-                hit = sfWorld(st);
                 if (hit.z <= p.z+.5) return 0.;
                 float miss = length(hit-(p+direction*hi));
                 float quality = 1.-smoothstep(1.+.008*hi,3.+.035*hi,miss);
